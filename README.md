@@ -10,21 +10,40 @@ Controle o rebanho, registre cada gasto e compare o seu custo com a cotação do
   <img src="docs/marketing/img/02-problema.png" alt="O problema: o boleto chega antes do controle, a nota de papel some, ninguém sabe o custo por arroba e a venda sai no olho." width="100%">
 </p>
 
+## Cada gasto conta na conta do boi
+
+Um lote leva de 2 a 3 anos do pasto ao frigorífico. Nesse tempo, o dinheiro sai aos poucos, em gastos que ninguém soma: o saco de ração, a dose de vacina, o aluguel do pasto. Registre cada um deles no lote ou no animal e veja o investimento real de cada cabeça.
+
+| Lance cada gasto | Exemplos |
+| --- | --- |
+| Compra dos animais | aquisição de bezerros e garrotes |
+| Ração e suplementos | sal mineral, ração, silagem |
+| Medicamentos e vacinas | vermífugo, aftosa, carrapaticida |
+| Locação de pasto | aluguel da área onde o gado fica |
+| Outros | frete, manutenção, mão de obra e as categorias que você criar |
+
+Com os gastos somados, o sistema mostra quanto custou cada animal e cada lote, quanto custa cada arroba produzida e quanto voltou na venda. Assim você vê o lucro de verdade e descobre qual gasto pesa mais.
+
+<p align="center">
+  <img src="docs/marketing/img/03-investimento.png" alt="Investimento e retorno: o custo por animal dividido entre compra, ração, pasto, medicamentos e outros, comparado ao valor recebido na venda e ao lucro por animal." width="100%">
+</p>
+
 ## O que você ganha
 
 - **Saiba o que tem no pasto.** Cadastre o gado por lote ou por cabeça e veja o saldo de cada lote.
-- **Saiba quanto gastou.** Fotografe a nota no celular e lance o custo no lote certo, na hora da compra.
-- **Saiba quanto ganha.** Veja o custo por arroba, o ponto de equilíbrio e a margem bruta e líquida de cada venda.
+- **Saiba quanto gastou.** Fotografe a nota no celular e lance cada gasto (ração, remédio, pasto) no lote ou no animal certo, na hora da compra.
+- **Saiba quanto investiu.** Veja o custo acumulado de cada animal e lote, separado por categoria.
+- **Saiba quanto voltou.** Compare o investimento com o valor da venda e veja o custo por arroba, o ponto de equilíbrio e a margem bruta e líquida de cada venda.
 - **Saiba quando vender.** Compare a cotação com o seu custo e simule preço, peso e data antes de fechar.
 - **Planeje o mês.** Programe os gastos que se repetem e receba o alerta antes do boleto vencer.
 
 ## As telas que mais importam
 
 <p align="center">
-  <img src="docs/marketing/img/03-painel.png" alt="Tela de resumo: cabeças em estoque, custos do mês, margem estimada, custo acumulado por lote e próximos vencimentos." width="100%">
-  <img src="docs/marketing/img/04-custos.png" alt="Tela de custos: foto da nota de papel e lançamento com fornecedor, categoria sugerida, lote, valor e recorrência." width="100%">
-  <img src="docs/marketing/img/05-mercado.png" alt="Tela de mercado: cotação do boi gordo em MG comparada ao ponto de equilíbrio do lote, com simulação de venda e lucro estimado." width="100%">
-  <img src="docs/marketing/img/06-passos.png" alt="Três passos: registre, acompanhe e decida." width="100%">
+  <img src="docs/marketing/img/04-painel.png" alt="Tela de resumo: cabeças em estoque, custos do mês, margem estimada, custo acumulado por lote e próximos vencimentos." width="100%">
+  <img src="docs/marketing/img/05-custos.png" alt="Tela de custos: foto da nota de papel e lançamento com fornecedor, categoria sugerida, lote, valor e recorrência." width="100%">
+  <img src="docs/marketing/img/06-mercado.png" alt="Tela de mercado: cotação do boi gordo em MG comparada ao ponto de equilíbrio do lote, com simulação de venda e lucro estimado." width="100%">
+  <img src="docs/marketing/img/07-passos.png" alt="Três passos: registre, acompanhe e decida." width="100%">
 </p>
 
 > As telas acima são ilustrações com dados de exemplo, feitas a partir do protótipo e da identidade visual do sistema. As fontes das artes ficam em [docs/marketing](docs/marketing) e são exportadas por `docs/marketing/render.sh`.
@@ -34,7 +53,7 @@ Controle o rebanho, registre cada gasto e compare o seu custo com a cotação do
 | | |
 | --- | --- |
 | Para quem | Produtor de pecuária de corte familiar e quem gere a propriedade com ele. Pensado para quem tem pouca afinidade com tecnologia e usa o celular no campo. |
-| Caso real | Propriedade de cerca de 70 ha e 150 cabeças em Piedade de Ponte Nova (MG), com ciclo de produção de cerca de 3 anos. |
+| Caso real | Propriedade de cerca de 70 ha e 150 cabeças em Piedade de Ponte Nova (MG), com ciclo de produção de 2 a 3 anos. |
 | O que entra na v1.0 | Acesso e propriedades com papéis e convites, rebanho por lote ou por cabeça, notas fiscais por foto e custos com categorias, recorrência e vencimentos, vendas com margens, cotação do boi gordo com simulação e painel de resumo. |
 | O que fica para depois | Cotação automática, leitura da nota por OCR, integração com NF-e, DDA e Open Finance, rateio de custos gerais e modo offline. |
 | Tecnologia | React, TypeScript e Vite no front-end; FastAPI, SQLAlchemy, Alembic e PostgreSQL no back-end; Docker e GitHub Actions. |
