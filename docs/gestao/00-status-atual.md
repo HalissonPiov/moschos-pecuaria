@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 24/11/2026 (semana 3, fim do pacote 3) |
+| Atualizado em | 26/11/2026 (semana 3, fim do pacote 4) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -13,14 +13,15 @@
 | 1 Gerenciamento | Concluído até a S2 | A revisão semanal continua a cada domingo |
 | 2 Fundação | Concluído | ADRs 0001 a 0007; modelo v2 com migration 0001; Vitest no CI |
 | 3 Acesso e propriedade | Concluído | Validado no navegador contra a API real e integrado à develop |
-| 4 a 10 | Não iniciados | Próximo: 4 Rebanho |
+| 4 Rebanho | Concluído | Validado no navegador contra a API real e integrado à develop |
+| 5 a 10 | Não iniciados | Próximo: 5 Custos |
 
-O que o pacote 3 entrega:
+O que os pacotes 3 e 4 entregam:
 
-- **Acesso:** cadastro, login, renovação da sessão e logout (ADR 0001).
-- **Propriedade:** cadastro com declaração do papel e aceite do termo, que cria as categorias sugeridas (RN35).
-- **Propriedade ativa e isolamento:** seletor de propriedade ativa e rotas protegidas. Quem não é membro, ou acessa uma propriedade inexistente ou inativa, recebe 404 (RNF05, ADR 0002).
-- **Testes:** 94 no back-end e 254 no front-end.
+- **Acesso (3):** cadastro, login, renovação da sessão e logout (ADR 0001).
+- **Propriedade (3):** cadastro com declaração do papel e aceite do termo, que cria as categorias sugeridas (RN35); seletor de propriedade ativa e rotas protegidas, com 404 para quem não é membro (RNF05, ADR 0002).
+- **Rebanho (4):** cadastro de lote ou animal com um animal por cabeça (RF03, RN01, RN06); lista com saldo, filtros por status e modo e inativos; detalhe com a lista de animais; edição; troca entre "Em produção" e "Pronto para venda" (RF05); inativação, reativação e exclusão só sem custos, vendas ou movimentações (RN04). O status exibido é derivado do saldo, por consulta testada contra a função do domínio (ADR 0003).
+- **Testes:** 138 no back-end e 274 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
 
 ## Decisões e mudanças de escopo aprovadas
 
@@ -41,6 +42,7 @@ O que o pacote 3 entrega:
 
 ## Estado transitório e pendências
 
-- As telas dos pacotes 4 a 9 ainda não foram integradas. Para uma propriedade real, mostram estados vazios, mas alguns dados de demonstração globais ainda aparecem: a cotação de R$ 318,00 e os contadores "A confirmar" e "A pagar". Eles saem nos pacotes 5 e 8.
+- As telas dos pacotes 5 a 9 ainda não foram integradas. Para uma propriedade real, mostram estados vazios, mas alguns dados de demonstração globais ainda aparecem: a cotação de R$ 318,00 e os contadores "A confirmar" e "A pagar". Eles saem nos pacotes 5 e 8.
+- No rebanho e no detalhe do lote, custos, margem, cotação, pastos, movimentações e pesagens ficam ocultos até o pacote de cada um (escopo.md, seção 5.5). Lotes vendidos ou encerrados só aparecem quando os pacotes 7 e A4 existirem.
 - O CI no GitHub precisa ser conferido depois do push da develop.
 - Limitação aceita (ADR 0001): o logout não invalida um refresh token já copiado, que vale até expirar (7 dias).

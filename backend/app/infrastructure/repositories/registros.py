@@ -1,0 +1,207 @@
+"""Consultas do rebanho. O saldo e o status são calculados por SQL (ADR 0003)."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+
+from sqlalchemy import Select, and_, case, delete, exists, func, literal, or_, select
+from sqlalchemy.orm import Session
+
+from app.domain.herd.enums import ModoRegistro, TipoMovimentacao
+from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
+from app.infrastructure.database.models import (
+    Animal,
+    Custo,
+    MovimentacaoEstoque,
+    OfertaFrigorifico,
+    Recorrencia,
+    RegistroEstoque,
+    Venda,
+)
+
+_em_estoque = and_(Animal.venda_id.is_(None), Animal.movimentacao_baixa_id.is_(None))
+
+_total = (
+    select(func.count(Animal.id))
+    .where(Animal.registro_estoque_id == RegistroEstoque.id)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+_saldo = (
+    select(func.count(Animal.id))
+    .where(Animal.registro_estoque_id == RegistroEstoque.id, _em_estoque)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+_tem_venda = exists(
+    select(Venda.id).where(
+        Venda.registro_estoque_id == RegistroEstoque.id, Venda.estornada_em.is_(None)
+    )
+).correlate(RegistroEstoque)
+_racas = (
+    select(func.array_agg(func.distinct(Animal.raca)))
+    .where(Animal.registro_estoque_id == RegistroEstoque.id, _em_estoque, Animal.raca.is_not(None))
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+_peso_medio = (
+    select(func.round(func.avg(Animal.peso_inicial_kg), 2))
+    .where(Animal.registro_estoque_id == RegistroEstoque.id, _em_estoque)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+_vinculos = or_(
+    *(
+        exists(select(tabela.id).where(tabela.registro_estoque_id == RegistroEstoque.id)).correlate(
+            RegistroEstoque
+        )
+        for tabela in (Custo, Venda, MovimentacaoEstoque, Recorrencia, OfertaFrigorifico)
+    )
+)
+
+# Mesma tabela da função status_do_registro (domain/herd/regras.py).
+STATUS_SQL = case(
+    (and_(_tem_venda, _saldo == 0), literal(StatusRegistro.VENDIDO.value)),
+    (_tem_venda, literal(StatusRegistro.PARCIALMENTE_VENDIDO.value)),
+    (_saldo == 0, literal(StatusRegistro.ENCERRADO.value)),
+    else_=RegistroEstoque.situacao_producao,
+)
+
+
+@dataclass(frozen=True)
+class RegistroResumo:
+    registro: RegistroEstoque
+    cabecas_total: int
+    saldo: int
+    tem_venda: bool
+    status: StatusRegistro
+    racas: list[str]
+    peso_medio_kg: Decimal | None
+    tem_vinculos: bool
+
+
+@dataclass(frozen=True)
+class AnimalDoRegistro:
+    animal: Animal
+    ordem: int
+    situacao: SituacaoAnimal
+
+
+class RegistroRepository:
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def _consulta(self) -> Select:
+        return select(
+            RegistroEstoque,
+            _total.label("total"),
+            _saldo.label("saldo"),
+            _tem_venda.label("tem_venda"),
+            STATUS_SQL.label("status"),
+            _racas.label("racas"),
+            _peso_medio.label("peso_medio"),
+            _vinculos.label("vinculos"),
+        )
+
+    @staticmethod
+    def _resumo(linha) -> RegistroResumo:
+        return RegistroResumo(
+            registro=linha[0],
+            cabecas_total=linha.total,
+            saldo=linha.saldo,
+            tem_venda=linha.tem_venda,
+            status=StatusRegistro(linha.status),
+            racas=sorted(linha.racas or []),
+            peso_medio_kg=linha.peso_medio,
+            tem_vinculos=linha.vinculos,
+        )
+
+    def listar(
+        self,
+        propriedade_id: int,
+        *,
+        status: StatusRegistro | None = None,
+        modo: ModoRegistro | None = None,
+        incluir_inativos: bool = False,
+    ) -> list[RegistroResumo]:
+        consulta = self._consulta().where(RegistroEstoque.propriedade_id == propriedade_id)
+        if not incluir_inativos:
+            consulta = consulta.where(RegistroEstoque.ativo.is_(True))
+        if status is not None:
+            consulta = consulta.where(STATUS_SQL == status.value)
+        if modo is not None:
+            consulta = consulta.where(RegistroEstoque.modo_registro == modo)
+        consulta = consulta.order_by(
+            RegistroEstoque.data_formacao.desc(), RegistroEstoque.id.desc()
+        )
+        return [self._resumo(linha) for linha in self.session.execute(consulta)]
+
+    def obter(self, propriedade_id: int, registro_id: int) -> RegistroResumo | None:
+        linha = self.session.execute(
+            self._consulta().where(
+                RegistroEstoque.id == registro_id,
+                RegistroEstoque.propriedade_id == propriedade_id,
+            )
+        ).one_or_none()
+        return None if linha is None else self._resumo(linha)
+
+    def identificacao_em_uso(
+        self, propriedade_id: int, identificacao: str, exceto_id: int | None = None
+    ) -> bool:
+        """A identificação é única na propriedade, sem diferenciar maiúsculas."""
+        consulta = select(RegistroEstoque.id).where(
+            RegistroEstoque.propriedade_id == propriedade_id,
+            func.lower(RegistroEstoque.identificacao) == identificacao.lower(),
+        )
+        if exceto_id is not None:
+            consulta = consulta.where(RegistroEstoque.id != exceto_id)
+        return self.session.scalar(consulta.limit(1)) is not None
+
+    def brinco_em_uso(self, propriedade_id: int, brinco: str) -> bool:
+        """Brinco único na propriedade, inclusive entre animais vendidos (modelo, B5)."""
+        return (
+            self.session.scalar(
+                select(Animal.id)
+                .where(Animal.propriedade_id == propriedade_id, Animal.brinco == brinco)
+                .limit(1)
+            )
+            is not None
+        )
+
+    def animais(self, registro_id: int) -> list[AnimalDoRegistro]:
+        situacao = case(
+            (Animal.venda_id.is_not(None), literal(SituacaoAnimal.VENDIDO.value)),
+            (
+                MovimentacaoEstoque.tipo == TipoMovimentacao.BAIXA_MORTE.value,
+                literal(SituacaoAnimal.BAIXADO_MORTE.value),
+            ),
+            (
+                MovimentacaoEstoque.tipo == TipoMovimentacao.BAIXA_DESCARTE.value,
+                literal(SituacaoAnimal.BAIXADO_DESCARTE.value),
+            ),
+            else_=literal(SituacaoAnimal.EM_ESTOQUE.value),
+        )
+        linhas = self.session.execute(
+            select(Animal, situacao.label("situacao"))
+            .outerjoin(MovimentacaoEstoque, MovimentacaoEstoque.id == Animal.movimentacao_baixa_id)
+            .where(Animal.registro_estoque_id == registro_id)
+            .order_by(Animal.id)
+        ).all()
+        return [
+            AnimalDoRegistro(animal=linha[0], ordem=indice, situacao=SituacaoAnimal(linha.situacao))
+            for indice, linha in enumerate(linhas, start=1)
+        ]
+
+    def adicionar(self, registro: RegistroEstoque, animais: Sequence[Animal]) -> None:
+        self.session.add(registro)
+        self.session.flush()
+        for animal in animais:
+            animal.registro_estoque_id = registro.id
+            animal.propriedade_id = registro.propriedade_id
+        self.session.add_all(animais)
+        self.session.flush()
+
+    def excluir(self, registro: RegistroEstoque) -> None:
+        self.session.execute(delete(Animal).where(Animal.registro_estoque_id == registro.id))
+        self.session.delete(registro)
+        self.session.flush()

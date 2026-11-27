@@ -1,12 +1,24 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { alterarAtivo, listarRegistros } from "@/features/herd/api";
+import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
 const rebanho = "/fazenda/baixada/rebanho";
 
+beforeEach(() => {
+  // "Este ano" e "Últimos 30 dias" contam a partir de hoje: 20/11/2026, como no protótipo.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 async function abrir(query = "") {
   const view = renderRoute(`${rebanho}${query}`);
   await screen.findByRole("heading", { level: 1, name: /^rebanho$/i });
+  await screen.findByText(/resultados?$|cadastre seu primeiro/i);
   return view;
 }
 
@@ -24,7 +36,13 @@ function cartao(nome: string) {
   return within(card);
 }
 
-describe("Rebanho: lista", () => {
+describe("Rebanho: lista vinda da API (RF04)", () => {
+  it("busca os registros da propriedade ativa, inclusive os inativos", async () => {
+    await abrir();
+
+    expect(listarRegistros).toHaveBeenCalledWith("baixada");
+  });
+
   it("filtro de status oferece só os cinco status atuais", async () => {
     await abrir();
 
@@ -42,7 +60,7 @@ describe("Rebanho: lista", () => {
     ]);
   });
 
-  it("mostra os cinco registros ativos, sem o inativo e sem agrupar por propriedade", async () => {
+  it("mostra os cinco registros ativos pela formação mais recente, sem o inativo", async () => {
     await abrir();
 
     expect(cartoes()).toEqual([
@@ -53,36 +71,57 @@ describe("Rebanho: lista", () => {
       "Lote Descarte 22",
     ]);
     expect(screen.queryByText("Lote Teste 21")).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /fazenda/i })).not.toBeInTheDocument();
   });
 
-  it("cartão do Lote Safra 24 mostra saldo, custo por cabeça, pastos e origem", async () => {
+  it("cartão mostra modo, status, saldo, origem e raça", async () => {
     await abrir();
 
     const safra = cartao("Lote Safra 24");
-    expect(safra.getByText("31 de 38")).toBeInTheDocument();
-    expect(safra.getByText("Custo por cabeça")).toBeInTheDocument();
-    expect(safra.getByText("2.230,14")).toBeInTheDocument();
-    expect(safra.getByText("3 pastos")).toBeInTheDocument();
-    expect(safra.getByText("Aquisição")).toBeInTheDocument();
+    expect(safra.getByText("Lote")).toBeInTheDocument();
     expect(safra.getByText("Parcialmente vendido")).toBeInTheDocument();
+    expect(safra.getByText("31 de 38")).toBeInTheDocument();
+    expect(safra.getByText("Aquisição")).toBeInTheDocument();
+    expect(safra.getByText("Nelore e cruzados")).toBeInTheDocument();
   });
 
-  it("cartão do Boi 047 avisa que a cotação está abaixo do equilíbrio", async () => {
+  it("lista vazia convida a cadastrar o primeiro lote", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce([]);
+    const { user, pathname } = await abrir();
+
+    await user.click(screen.getByRole("button", { name: "Cadastrar no rebanho" }));
+
+    expect(pathname()).toBe("/fazenda/baixada/rebanho/novo");
+  });
+
+  it("falha ao carregar mostra o erro e tenta de novo", async () => {
+    vi.mocked(listarRegistros).mockRejectedValueOnce(new Error("rede"));
+    const { user } = renderRoute(rebanho);
+
+    await user.click(await screen.findByRole("button", { name: /tentar de novo/i }));
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Lote Safra 24" })).toBeInTheDocument();
+    expect(listarRegistros).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Rebanho: partes de outros pacotes ficam ocultas", () => {
+  it("cartão não mostra custo, cotação, pasto nem ações de custos e vendas", async () => {
     await abrir();
 
     const boi = cartao("Boi 047");
-    expect(boi.getByText("Pronto para venda")).toBeInTheDocument();
-    expect(boi.getByText("R$ 27,50 / @ abaixo do equilíbrio")).toBeInTheDocument();
-    expect(boi.getByText("Piquete 3")).toBeInTheDocument();
+    expect(boi.queryByText(/custo/i)).not.toBeInTheDocument();
+    expect(boi.queryByText(/equilíbrio/i)).not.toBeInTheDocument();
+    expect(boi.queryByText("Piquete 3")).not.toBeInTheDocument();
+    expect(boi.queryByRole("button", { name: /custos|painel|vender|vendas/i })).not.toBeInTheDocument();
   });
 
-  it("usa o termo Pasto, não Local", async () => {
-    await abrir();
+  it("não há pastos (A3) nem ordenação por custo (5)", async () => {
+    await abrir("?pastos=1");
 
-    expect(screen.getByRole("combobox", { name: /filtrar por pasto/i })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: /local/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/^local$/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Pastos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: /filtrar por pasto/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /maior custo acumulado/i })).not.toBeInTheDocument();
   });
 });
 
@@ -108,7 +147,7 @@ describe("Rebanho: filtros na URL", () => {
 
   it.each([
     ["?modo=Individual", ["Boi 047"]],
-    ["?pasto=Piquete%203", ["Boi 047", "Lote Safra 24"]],
+    ["?busca=angus", ["Lote Recria 23"]],
     ["?origem=Aquisi%C3%A7%C3%A3o&status=Em%20produ%C3%A7%C3%A3o", []],
     ["?periodo=Este%20ano&inativos=1", ["Lote Teste 21"]],
   ])("%s filtra os registros", async (query, esperado) => {
@@ -120,17 +159,6 @@ describe("Rebanho: filtros na URL", () => {
     }
   });
 
-  it("Mostrar inativos revela o Lote Teste 21 com o selo Inativo", async () => {
-    const { user, router } = await abrir();
-
-    await user.click(screen.getByRole("checkbox", { name: /mostrar inativos/i }));
-
-    expect(new URLSearchParams(router.state.location.search).get("inativos")).toBe("1");
-    const teste = cartao("Lote Teste 21");
-    expect(teste.getByText("Inativo")).toBeInTheDocument();
-    expect(teste.getByRole("button", { name: /reativar/i })).toBeInTheDocument();
-  });
-
   it("Limpar filtros volta a mostrar todos os registros", async () => {
     const { user, router } = await abrir("?status=Vendido&modo=Lote");
 
@@ -138,5 +166,37 @@ describe("Rebanho: filtros na URL", () => {
 
     expect(router.state.location.search).toBe("");
     expect(cartoes()).toHaveLength(5);
+  });
+});
+
+describe("Rebanho: inativos (RN04)", () => {
+  it("Mostrar inativos revela o Lote Teste 21, que pode ser reativado", async () => {
+    const { user, router } = await abrir();
+
+    await user.click(screen.getByRole("checkbox", { name: /mostrar inativos/i }));
+
+    expect(new URLSearchParams(router.state.location.search).get("inativos")).toBe("1");
+    const teste = cartao("Lote Teste 21");
+    expect(teste.getByText("Inativo")).toBeInTheDocument();
+
+    await user.click(teste.getByRole("button", { name: /reativar/i }));
+
+    expect(alterarAtivo).toHaveBeenCalledWith("baixada", "lote-teste-21", true);
+    expect(await screen.findByText("Lote Teste 21 reativado.")).toBeInTheDocument();
+    expect(cartao("Lote Teste 21").queryByText("Inativo")).not.toBeInTheDocument();
+  });
+});
+
+describe("Rebanho: com os pacotes 5, 7, 8 e A3 ligados", () => {
+  comRecursos("custosDoLote", "vendasDoLote", "pastos");
+
+  it("o cartão volta a ter as ações de custos, painel e venda", async () => {
+    await abrir();
+
+    const bezerros = cartao("Lote Bezerros Sul");
+    expect(bezerros.getByRole("button", { name: /custos/i })).toBeInTheDocument();
+    expect(bezerros.getByRole("button", { name: /painel/i })).toBeInTheDocument();
+    expect(bezerros.getByRole("button", { name: /vender/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pastos" })).toBeInTheDocument();
   });
 });

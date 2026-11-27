@@ -8,21 +8,25 @@
  *   ?raca=          raça
  *   ?dados=         Com dados | Sem dados
  *   ?animal=07      abre o detalhe do animal #07
- * Estados da aba (vazio, carregando, erro) ficam no LotDetailPage: ?aba=animais&estado=empty|loading|error
+ * Os animais vêm da API pelo LotDetailPage (pacote 4). Na v1.0 a aba só lista e mostra os dados:
+ * edição, seleção e edição em massa chegam com o A3, pastos com o A3 e pesagens com o C1.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Beef, Check, ChevronDown, Edit3, Plus, Scale, Search, TrendingUp, X } from 'lucide-react'
 import { TODAY, decimal, salesForRecord, type LivestockRecord } from '@/shared/demo/data'
 import { pastures, safraAnimals, type LotAnimal } from '@/shared/demo/livestock'
+import { recursoLigado } from '@/shared/config/recursos'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 
 // ---------------------------------------------------------------------------
 // Animais por registro
 // ---------------------------------------------------------------------------
 
-/** Animais de cada registro. Só o Lote Safra 24 tem dados individuais nos dados de exemplo. */
-// TODO(integração): buscar os animais do registro na API.
+/**
+ * Animais de demonstração de cada registro, usados pela aba Movimentações (A4) enquanto
+ * ela não é integrada. Só o Lote Safra 24 tem dados individuais nos dados de exemplo.
+ */
 export function animalsForRecord(record: Pick<LivestockRecord, 'slug' | 'original' | 'status' | 'pasture' | 'balance'>): LotAnimal[] {
   if (record.slug === 'lote-safra-24') return safraAnimals
   const situation: LotAnimal['situation'] =
@@ -103,19 +107,31 @@ const breedOptions = ['Nelore', 'Cruzado', 'Angus x Nelore']
 
 // ---------------------------------------------------------------------------
 
-export default function LotAnimals({ record }: { record: LivestockRecord }) {
+export default function LotAnimals({
+  record,
+  animals,
+}: {
+  record: LivestockRecord
+  animals: LotAnimal[]
+}) {
+  const editOn = recursoLigado('edicaoDosAnimais')
+  const pasturesOn = recursoLigado('pastos')
   const [params, setParams] = useSearchParams()
   const [selected, setSelected] = useState<number[]>([])
   const [bulkOpen, setBulkOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const animals = useMemo(() => animalsForRecord(record), [record])
+  const breedOptions = useMemo(
+    () => Array.from(new Set(animals.map((animal) => animal.breed).filter(Boolean))).sort(),
+    [animals],
+  )
   const query = params.get('buscaAnimal') || ''
   const situation = params.get('situacao') || ''
   const pasture = params.get('pastoAnimal') || ''
   const breed = params.get('raca') || ''
   const dataState = params.get('dados') || ''
-  const openId = Number(params.get('animal')) || 0
-  const detail = animals.find((animal) => animal.id === openId) ?? null
+  // ?animal= é a ordem do animal no lote (#07 → 07), não o id do banco.
+  const openOrder = Number(params.get('animal')) || 0
+  const detail = animals.find((animal) => Number(animal.order.slice(1)) === openOrder) ?? null
 
   function update(key: string, value: string) {
     const next = new URLSearchParams(params)
@@ -136,12 +152,12 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
     return (
       `${animal.name} ${animal.tag} ${animal.order}`.toLowerCase().includes(query.toLowerCase()) &&
       (!situation || animal.situation === situation) &&
-      (!pasture || animal.pasture === pasture) &&
+      (!pasturesOn || !pasture || animal.pasture === pasture) &&
       (!breed || animal.breed === breed) &&
       (!dataState || (dataState === 'Com dados' ? hasData : !hasData))
     )
   })
-  const filterCount = [query, situation, pasture, breed, dataState].filter(Boolean).length
+  const filterCount = [query, situation, pasturesOn && pasture, breed, dataState].filter(Boolean).length
 
   if (animals.length === 0) {
     return (
@@ -166,7 +182,7 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
             {animals.length} animais no lote. Os dados abaixo não alteram custo, saldo ou margem.
           </p>
         </div>
-        {inStock.length > 0 && !record.locked && (
+        {editOn && inStock.length > 0 && !record.locked && (
           <Button
             variant="secondary"
             onClick={() => setSelected(inStock.map((animal) => animal.id))}
@@ -196,12 +212,14 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
           options={['Em estoque', 'Vendido', 'Baixado (morte)', 'Baixado (descarte)']}
           onChange={(value) => update('situacao', value)}
         />
-        <AnimalFilter
-          label="Pasto"
-          value={pasture}
-          options={pastureOptions}
-          onChange={(value) => update('pastoAnimal', value)}
-        />
+        {pasturesOn && (
+          <AnimalFilter
+            label="Pasto"
+            value={pasture}
+            options={pastureOptions}
+            onChange={(value) => update('pastoAnimal', value)}
+          />
+        )}
         <AnimalFilter
           label="Raça"
           value={breed}
@@ -220,7 +238,7 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
           </button>
         )}
       </div>
-      {selected.length > 0 && (
+      {editOn && selected.length > 0 && (
         <div className="bulk-bar">
           <span>
             <Check aria-hidden="true" />
@@ -244,7 +262,11 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
           </Button>
         </div>
       ) : (
-        <div className="animal-table" role="table" aria-label={`Animais do ${record.name}`}>
+        <div
+          className={`animal-table ${pasturesOn ? '' : 'animal-table--sem-pasto'}`}
+          role="table"
+          aria-label={`Animais do ${record.name}`}
+        >
           <div className="animal-table__head" role="row">
             <span role="columnheader">
               <span className="sr-only">Selecionar</span>
@@ -252,36 +274,38 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
             <span role="columnheader">Animal</span>
             <span role="columnheader">Sexo</span>
             <span role="columnheader">Raça</span>
-            <span role="columnheader">Pasto</span>
+            {pasturesOn && <span role="columnheader">Pasto</span>}
             <span role="columnheader">Peso atual</span>
             <span role="columnheader">Situação</span>
           </div>
           {filtered.map((animal) => {
             const hasData = animalHasData(animal)
-            const readonly = animal.situation !== 'Em estoque' || record.locked
+            const readonly = !editOn || animal.situation !== 'Em estoque' || record.locked
             return (
               <article key={animal.id} className={readonly ? 'readonly' : ''} role="row">
                 <label role="cell">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(animal.id)}
-                    disabled={readonly}
-                    aria-label={`Selecionar ${animal.order}`}
-                    onChange={(event) =>
-                      setSelected(
-                        event.target.checked
-                          ? [...selected, animal.id]
-                          : selected.filter((id) => id !== animal.id),
-                      )
-                    }
-                  />
+                  {editOn && (
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(animal.id)}
+                      disabled={readonly}
+                      aria-label={`Selecionar ${animal.order}`}
+                      onChange={(event) =>
+                        setSelected(
+                          event.target.checked
+                            ? [...selected, animal.id]
+                            : selected.filter((id) => id !== animal.id),
+                        )
+                      }
+                    />
+                  )}
                   <span className="animal-order">{animal.order}</span>
                 </label>
                 <button
                   type="button"
                   role="cell"
                   className="animal-identity"
-                  onClick={() => update('animal', String(animal.id).padStart(2, '0'))}
+                  onClick={() => update('animal', animal.order.slice(1))}
                 >
                   <strong>
                     {hasData ? animal.name || `Brinco ${animal.tag}` : 'Sem identificação'}
@@ -298,7 +322,11 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
                 </button>
                 <span role="cell" data-label="Sexo">{animal.sex || '—'}</span>
                 <span role="cell" data-label="Raça">{animal.breed || '—'}</span>
-                <span role="cell" data-label="Pasto">{animal.pasture || '—'}</span>
+                {pasturesOn && (
+                  <span role="cell" data-label="Pasto">
+                    {animal.pasture || '—'}
+                  </span>
+                )}
                 <strong role="cell" data-label="Peso">
                   {animal.currentWeight ? `${animal.currentWeight} kg` : '—'}
                 </strong>
@@ -345,6 +373,7 @@ export default function LotAnimals({ record }: { record: LivestockRecord }) {
           animal={detail}
           animals={animals}
           locked={record.locked}
+          editable={editOn}
           recordSlug={record.slug}
           onClose={() => update('animal', '')}
           onSaved={(message) => {
@@ -512,6 +541,7 @@ function AnimalDetail({
   animal,
   animals,
   locked,
+  editable,
   recordSlug,
   onClose,
   onSaved,
@@ -519,11 +549,13 @@ function AnimalDetail({
   animal: LotAnimal
   animals: LotAnimal[]
   locked: boolean
+  /** Edição dos dados do animal: A3. Até lá o detalhe só mostra os dados. */
+  editable: boolean
   recordSlug: string
   onClose: () => void
   onSaved: (message: string) => void
 }) {
-  const readonly = animal.situation !== 'Em estoque' || locked
+  const readonly = !editable || animal.situation !== 'Em estoque' || locked
   const [name, setName] = useState(animal.name)
   const [tag, setTag] = useState(animal.tag)
   const [sex, setSex] = useState(animal.sex)
@@ -566,7 +598,7 @@ function AnimalDetail({
             onSaved('Dados do animal salvos.')
           }}
         >
-          {readonly && (
+          {readonly && (editable || animal.situation !== 'Em estoque' || locked) && (
             <div className="readonly-animal">
               <Beef aria-hidden="true" />
               <span>
@@ -628,15 +660,17 @@ function AnimalDetail({
             Data aproximada
             {age && !birthError ? ` · idade calculada: ${approximate ? 'cerca de ' : ''}${age}` : ''}
           </label>
-          <label className="select-field">
-            <span>Pasto</span>
-            <select value={pasture} onChange={(e) => setPasture(e.target.value)} disabled={readonly}>
-              <option value="">Não informado</option>
-              {pastureOptions.map((option) => (
-                <option key={option}>{option}</option>
-              ))}
-            </select>
-          </label>
+          {recursoLigado('pastos') && (
+            <label className="select-field">
+              <span>Pasto</span>
+              <select value={pasture} onChange={(e) => setPasture(e.target.value)} disabled={readonly}>
+                <option value="">Não informado</option>
+                {pastureOptions.map((option) => (
+                  <option key={option}>{option}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="textarea-field">
             <span>Observação</span>
             <textarea
@@ -648,51 +682,61 @@ function AnimalDetail({
             />
             <small aria-live="polite">{note.length}/200 caracteres</small>
           </label>
-          <section className="weighing-section" aria-labelledby={`pesagens-${animal.id}`}>
-            <div className="detail-panel__heading">
-              <div>
-                <span className="eyebrow">EVOLUÇÃO</span>
-                <h2 id={`pesagens-${animal.id}`}>Pesagens</h2>
+          {recursoLigado('pesagens') ? (
+            <section className="weighing-section" aria-labelledby={`pesagens-${animal.id}`}>
+              <div className="detail-panel__heading">
+                <div>
+                  <span className="eyebrow">EVOLUÇÃO</span>
+                  <h2 id={`pesagens-${animal.id}`}>Pesagens</h2>
+                </div>
+                {!readonly && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    icon={<Plus />}
+                    onClick={() => setWeightOpen(true)}
+                  >
+                    Registrar pesagem
+                  </Button>
+                )}
               </div>
-              {!readonly && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  icon={<Plus />}
-                  onClick={() => setWeightOpen(true)}
-                >
-                  Registrar pesagem
-                </Button>
+              <p className="weighing-note">A pesagem é por animal; o lote não tem pesagem coletiva.</p>
+              <div className="weight-current">
+                <Scale aria-hidden="true" />
+                <span>
+                  <small>Peso atual {items.length ? '(última pesagem)' : current ? '(peso inicial)' : ''}</small>
+                  <strong>{current ? `${decimal(current, 0)} kg` : 'Não informado'}</strong>
+                </span>
+              </div>
+              {items.length === 0 ? (
+                <p className="rb-empty-line">
+                  Nenhuma pesagem registrada ainda.
+                  {!readonly && ' Use “Registrar pesagem” para acompanhar o ganho de peso.'}
+                </p>
+              ) : (
+                <>
+                  <WeightChart items={items} />
+                  <div className="weighing-list">
+                    {[...items].reverse().map((item) => (
+                      <div key={item.date + item.weight}>
+                        <time>{item.date}</time>
+                        <strong>{item.weight} kg</strong>
+                        <span>{item.note || '—'}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
-            </div>
-            <p className="weighing-note">A pesagem é por animal; o lote não tem pesagem coletiva.</p>
+            </section>
+          ) : (
             <div className="weight-current">
               <Scale aria-hidden="true" />
               <span>
-                <small>Peso atual {items.length ? '(última pesagem)' : current ? '(peso inicial)' : ''}</small>
+                <small>Peso inicial</small>
                 <strong>{current ? `${decimal(current, 0)} kg` : 'Não informado'}</strong>
               </span>
             </div>
-            {items.length === 0 ? (
-              <p className="rb-empty-line">
-                Nenhuma pesagem registrada ainda.
-                {!readonly && ' Use “Registrar pesagem” para acompanhar o ganho de peso.'}
-              </p>
-            ) : (
-              <>
-                <WeightChart items={items} />
-                <div className="weighing-list">
-                  {[...items].reverse().map((item) => (
-                    <div key={item.date + item.weight}>
-                      <time>{item.date}</time>
-                      <strong>{item.weight} kg</strong>
-                      <span>{item.note || '—'}</span>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </section>
+          )}
           <div className="modal__actions">
             <Button type="button" variant="ghost" onClick={onClose}>
               {readonly ? 'Fechar' : 'Cancelar'}

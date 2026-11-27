@@ -207,8 +207,8 @@ A regra de integração é:
 | Minhas propriedades e cadastro | Lista, cadastro com declaração e termo, e seletor de propriedade ativa (3) | Logo e capa: M2. "Mostrar inativas", alterar titular e inativar: A5. Editar dados: sem requisito. |
 | Convite | — | A5 |
 | Resumo | Cabeças, lotes por status, custos do mês, custo acumulado, margem, custo por categoria e comparativo com a cotação (9) | Vencimentos e "Marcar como pago": A2. Previstos e "A confirmar": A6. Evolução do custo mensal: sem requisito. |
-| Rebanho, novo registro e edição | Lista com saldo e filtros por status e modo; registro com criação dos animais; edição e inativação (4) | Pastos e filtro por pasto: A3. |
-| Detalhe do lote | Visão geral e lista de animais (4); Custos (5); Vendas e Painel (7) | Edição dos animais: A3. Movimentações e Histórico: A4. Correção justificada: A13. Características, documentos e anotações: M3 a M5. |
+| Rebanho, novo registro e edição | Lista com saldo e filtros por status e modo; registro com criação dos animais e, no individual, os dados opcionais do animal (RF03); edição, inativação e exclusão sem vínculos (4) | Custo no cartão: 5. Comparativo com a cotação: 8. Pastos, filtro por pasto e dados para todos os animais do lote: A3. |
+| Detalhe do lote | Visão geral, status e lista de animais (4); Custos e números de custo do topo (5); Vendas, Painel e margem (7); comparativo com a cotação (8) | Edição, seleção e edição em massa dos animais: A3. Movimentações, Histórico e atividade recente: A4. Correção justificada: A13. Pesagens: C1. Características, documentos e anotações: M3 a M5. |
 | Custos | Lançamentos e Categorias (5); Notas (6) | A pagar: A2. A confirmar e "Lançar previsto": A6. Recorrência: A7. Projeção: A8. Filtros por período, fornecedor, pagamento e destino: A9. Cor da categoria: M6. |
 | Registrar compra | Nota com foto e lançamentos (5 e 6) | Sugestão pelo fornecedor: A12. Rascunho: A14. |
 | Vendas | Registrar venda e lista de vendas (7) | Editar e estornar: A1. Simulador: A10. Ofertas: C2. |

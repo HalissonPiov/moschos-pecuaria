@@ -1,16 +1,15 @@
 /*
- * Detalhe do lote ou animal (Etapa 2.3), com as sete abas.
+ * Detalhe do lote ou animal (Etapa 2.3), integrado no pacote 4 (RF04, RF05, RN02, RN04).
  *
  * Rota: /fazenda/:propriedadeId/rebanho/:registroId
  * Parâmetros de URL (abrem direto por link):
  *   ?aba=geral | animais | custos | painel | vendas | movimentacoes | historico
- *   ?tipo=        filtro do Histórico (Todos, Custos, Notas, Vendas, Entradas, Baixas, Estornos,
- *                 Previstos, Status, Correções)
- *   ?periodo=     filtro do Histórico (Todo o período | Últimos 30 dias | Este ano)
+ *        Na v1.0 aparecem Visão geral e Animais (4). Custos (5), Painel e Vendas (7),
+ *        Movimentações e Histórico (A4) ficam ocultas até o pacote delas (recursos.ts).
+ *   ?salvo=lote | animal | editado   aviso de quem acabou de salvar o registro
+ *   ?tipo= ?periodo=                 filtros do Histórico (A4)
  *   Aba Animais: ?buscaAnimal= ?situacao= ?pastoAnimal= ?raca= ?dados= ?animal=07
  *   Aba Movimentações: ?estornadas=1
- * Estados de demonstração (valem para a aba aberta):
- *   ?estado=loading | error | empty
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
@@ -48,13 +47,15 @@ import {
   TODAY,
   daysBetween,
   decimal,
-  getRecord,
   money,
   referenceQuote,
   salesForRecord,
   type LivestockRecord,
 } from '@/shared/demo/data'
 import { useCorrections } from '@/shared/demo/corrections'
+import { ApiError } from '@/shared/api/client'
+import type { AnimalApi } from '@/shared/api/contracts'
+import { recursoLigado } from '@/shared/config/recursos'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import {
   CalculationContent,
@@ -67,6 +68,16 @@ import {
 } from '@/shared/ui/BusinessRules'
 import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
+import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } from '@/features/herd/api'
+import { useRegistro } from '@/features/herd/hooks'
+import {
+  idade,
+  idadeMedia,
+  isoParaBr,
+  paraLivestockRecord,
+  paraLotAnimal,
+  rotuloSexo,
+} from '@/features/herd/model'
 
 const allTabs = [
   ['geral', 'Visão geral'],
@@ -77,6 +88,20 @@ const allTabs = [
   ['movimentacoes', 'Movimentações'],
   ['historico', 'Histórico'],
 ] as const
+
+/** Abas visíveis na v1.0: cada uma aparece quando o pacote dela é integrado. */
+function tabOn(key: (typeof allTabs)[number][0]) {
+  if (key === 'custos') return recursoLigado('custosDoLote')
+  if (key === 'painel' || key === 'vendas') return recursoLigado('vendasDoLote')
+  if (key === 'movimentacoes' || key === 'historico') return recursoLigado('movimentacoes')
+  return true
+}
+
+const savedMessages: Record<string, (registro: RegistroDetalhe) => string> = {
+  lote: (registro) => `Lote cadastrado. ${registro.cabecas_total} animais criados.`,
+  animal: () => 'Animal cadastrado.',
+  editado: () => 'Alterações salvas.',
+}
 
 type CostEntry = {
   date: string
@@ -89,7 +114,7 @@ type CostEntry = {
 }
 
 /** Últimos custos confirmados lançados em cada registro (detalhe; o total vem de costsByCategory). */
-// TODO(integração): buscar os lançamentos do registro na API.
+// TODO(integração, pacote 5): buscar os lançamentos do registro na API.
 const recentCosts: Record<string, CostEntry[]> = {
   'lote-safra-24': [
     { date: '05/11/2026', category: 'Suplemento', supplier: 'Agropecuária Ponte Nova', item: 'Sal mineral proteinado', value: 2184.7, note: true, author: 'João Batista' },
@@ -117,27 +142,80 @@ const lotOffer = { buyer: 'Frigorífico União', price: 312, date: '12/11/2026' 
 
 const sortKey = (date: string) => date.split('/').reverse().join('')
 
-function hasLinks(record: LivestockRecord) {
-  return (
-    record.costsByCategory.length > 0 ||
-    record.hasSale ||
-    record.writeOffs.length > 0 ||
-    record.original > 0
-  )
-}
-
 export default function LotDetailPage() {
   const navigate = useNavigate()
   const { registroId } = useParams()
   const { base, id: propertyId, found } = useActiveProperty()
-  const record = getRecord(registroId)
+  const { carga, definir, recarregar } = useRegistro(propertyId, registroId)
+
+  if (!found) {
+    return (
+      <AppShell>
+        <StateView
+          type="empty"
+          title={propertyNotFoundCopy.title}
+          text={propertyNotFoundCopy.text}
+          actionLabel={propertyNotFoundCopy.actionLabel}
+          onAction={() => navigate(propertyNotFoundCopy.to)}
+        />
+      </AppShell>
+    )
+  }
+  if (carga.estado === 'carregando') {
+    return (
+      <AppShell>
+        <StateView type="loading" title="Carregando o registro" text="Buscando o lote ou animal." />
+      </AppShell>
+    )
+  }
+  if (carga.estado === 'erro') {
+    return (
+      <AppShell>
+        {carga.naoEncontrado ? (
+          <StateView
+            type="empty"
+            title="Lote ou animal não encontrado"
+            text="Este registro não existe nesta propriedade. Volte ao rebanho e escolha outro."
+            actionLabel="Voltar para o rebanho"
+            onAction={() => navigate(`${base}/rebanho`)}
+          />
+        ) : (
+          <StateView type="error" onAction={recarregar} />
+        )}
+      </AppShell>
+    )
+  }
+  return <LotDetail key={carga.dados.id} registro={carga.dados} onChange={definir} />
+}
+
+function LotDetail({
+  registro,
+  onChange,
+}: {
+  registro: RegistroDetalhe
+  onChange: (registro: RegistroDetalhe) => void
+}) {
+  const navigate = useNavigate()
+  const { base, id: propertyId } = useActiveProperty()
+  const record = paraLivestockRecord(registro, propertyId)
   const [params, setParams] = useSearchParams()
   const [helpOpen, setHelpOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [dangerOpen, setDangerOpen] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(() => {
+    const saved = params.get('salvo')
+    return saved && saved in savedMessages ? savedMessages[saved](registro) : null
+  })
   const menuRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
+
+  useEffect(() => {
+    // O aviso de "salvo" vale uma vez: some do endereço para não voltar num recarregar.
+    if (!params.has('salvo')) return
+    const updated = new URLSearchParams(params)
+    updated.delete('salvo')
+    setParams(updated, { replace: true })
+  }, [params, setParams])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -156,48 +234,22 @@ export default function LotDetailPage() {
     }
   }, [menuOpen])
 
-  if (!found) {
-    return (
-      <AppShell>
-        <StateView
-          type="empty"
-          title={propertyNotFoundCopy.title}
-          text={propertyNotFoundCopy.text}
-          actionLabel={propertyNotFoundCopy.actionLabel}
-          onAction={() => navigate(propertyNotFoundCopy.to)}
-        />
-      </AppShell>
-    )
-  }
-  if (!record || record.propertyId !== propertyId) {
-    return (
-      <AppShell>
-        <StateView
-          type="empty"
-          title="Lote ou animal não encontrado"
-          text="Este registro não existe nesta propriedade. Volte ao rebanho e escolha outro."
-          actionLabel="Voltar para o rebanho"
-          onAction={() => navigate(`${base}/rebanho`)}
-        />
-      </AppShell>
-    )
-  }
-
   const individual = record.kind === 'Individual'
   const noun = individual ? 'animal' : 'lote'
-  const tabs = individual ? allTabs.filter(([key]) => key !== 'animais') : allTabs
+  const tabs = allTabs.filter(([key]) => tabOn(key) && !(individual && key === 'animais'))
   const requested = params.get('aba') || 'geral'
   const tab = tabs.some(([key]) => key === requested) ? requested : 'geral'
-  const forcedState = params.get('estado') as 'loading' | 'error' | 'empty' | null
-  const linked = hasLinks(record)
+  const linked = registro.tem_vinculos
   const sales = salesForRecord(record.slug)
-  const canSell = record.balance > 0 && !record.inactive && !record.locked
-  const manualStatus = record.status === 'Em produção' || record.status === 'Pronto para venda'
+  const costsOn = recursoLigado('custosDoLote')
+  const salesOn = recursoLigado('vendasDoLote')
+  const quoteOn = recursoLigado('cotacaoNoLote')
+  const canSell = salesOn && record.balance > 0 && !record.inactive && !record.locked
+  const canBuy = costsOn && record.balance > 0 && !record.inactive && !record.locked
 
   function changeTab(next: string) {
     const updated = new URLSearchParams(params)
     updated.set('aba', next)
-    updated.delete('estado')
     setParams(updated)
   }
 
@@ -215,7 +267,55 @@ export default function LotDetailPage() {
     tabRefs.current[key]?.focus()
   }
 
+  async function changeStatus(next: string) {
+    try {
+      onChange(
+        await alterarSituacao(
+          propertyId,
+          registro.id,
+          next === 'Pronto para venda' ? 'pronto_para_venda' : 'em_producao',
+        ),
+      )
+      return true
+    } catch (erro) {
+      setToast(
+        erro instanceof ApiError && erro.status === 409
+          ? erro.message
+          : 'Não foi possível mudar o status agora. Tente de novo.',
+      )
+      return false
+    }
+  }
+
+  async function reactivate() {
+    setMenuOpen(false)
+    try {
+      onChange(await alterarAtivo(propertyId, registro.id, true))
+      setToast(`${record.name} reativado.`)
+    } catch {
+      setToast(`Não foi possível reativar ${record.name}. Tente de novo.`)
+    }
+  }
+
+  async function confirmDanger() {
+    try {
+      if (linked) await alterarAtivo(propertyId, registro.id, false)
+      else await excluirRegistro(propertyId, registro.id)
+      navigate(`${base}/rebanho`, {
+        state: { aviso: linked ? `${record.name} inativado.` : `${record.name} excluído.` },
+      })
+    } catch (erro) {
+      setDangerOpen(false)
+      setToast(
+        erro instanceof ApiError && erro.status === 409
+          ? erro.message
+          : `Não foi possível ${linked ? 'inativar' : 'excluir'} agora. Tente de novo.`,
+      )
+    }
+  }
+
   const marginValue = record.netMargin
+  const showNumbers = costsOn || salesOn
 
   return (
     <AppShell>
@@ -225,6 +325,7 @@ export default function LotDetailPage() {
         </button>
         {record.locked && (
           <SoldLockBanner
+            canCorrect={recursoLigado('correcaoJustificada')}
             item="Lote"
             recordSlug={record.slug}
             target={sales[0] ? `Venda de ${sales[0].date}` : 'Dados do lote'}
@@ -242,7 +343,7 @@ export default function LotDetailPage() {
               <strong>{individual ? 'Animal inativo' : 'Lote inativo'}</strong>
               <span>Ele não aparece nas listas de escolha. Reative para voltar a usá-lo.</span>
             </p>
-            <Button variant="secondary" onClick={() => setToast(`${record.name} reativado.`)}>
+            <Button variant="secondary" onClick={reactivate}>
               Reativar
             </Button>
           </div>
@@ -256,14 +357,14 @@ export default function LotDetailPage() {
             <p>
               <span>{record.origin}</span>
               <span>Formado em {record.formationDate}</span>
-              {record.pasture !== '—' && (
+              {recursoLigado('pastos') && record.pasture !== '—' && (
                 <span>
                   <MapPin aria-hidden="true" />{' '}
                   {record.pastureCount > 1 ? `${record.pastureCount} pastos` : record.pasture}
                 </span>
               )}
             </p>
-            {!manualStatus && <StatusBadge status={record.status} />}
+            <StatusBadge status={record.status} />
             <div className="balance-tag">
               <strong>{record.balance}</strong>
               <span>
@@ -306,14 +407,7 @@ export default function LotDetailPage() {
                     </button>
                   )}
                   {record.inactive ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false)
-                        setToast(`${record.name} reativado.`)
-                      }}
-                    >
+                    <button type="button" role="menuitem" onClick={reactivate}>
                       <RotateCcw aria-hidden="true" /> Reativar
                     </button>
                   ) : (
@@ -334,64 +428,77 @@ export default function LotDetailPage() {
               )}
             </div>
           </div>
-          <div className="lot-numbers">
-            <LotNumber
-              label="Custo acumulado"
-              amount={record.accumulatedCost}
-              note={<small>aquisição + custos confirmados − estornos</small>}
-            />
-            <LotNumber
-              label="Custo por cabeça no saldo"
-              amount={record.balance > 0 ? record.costPerHead : null}
-              note={
-                <small>
-                  {record.balance > 0
-                    ? `${money(record.balanceCost)} ÷ ${record.balance} no saldo`
-                    : 'saldo zerado'}
-                </small>
-              }
-            />
-            <LotNumber
-              label="Custo por @ do saldo"
-              amount={record.costPerArroba}
-              suffix=" / @"
-              note={
-                <small>
-                  {record.costPerArroba !== null
-                    ? `custo do saldo ÷ ${decimal(record.balanceArrobas)} @ estimadas`
-                    : 'saldo zerado'}
-                </small>
-              }
-            />
-            <LotNumber
-              label="Margem líquida"
-              amount={marginValue}
-              signed
-              positive={marginValue !== null && marginValue > 0}
-              negative={marginValue !== null && marginValue < 0}
-              note={
+          {showNumbers && (
+            <div className="lot-numbers">
+              {costsOn && (
                 <>
-                  {marginValue === null && <small>sem venda ainda</small>}
-                  <MarginLabel
-                    balance={record.balance}
-                    hasSale={record.hasSale}
-                    onHelp={() => setHelpOpen(true)}
+                  <LotNumber
+                    label="Custo acumulado"
+                    amount={record.accumulatedCost}
+                    note={<small>aquisição + custos confirmados − estornos</small>}
+                  />
+                  <LotNumber
+                    label="Custo por cabeça no saldo"
+                    amount={record.balance > 0 ? record.costPerHead : null}
+                    note={
+                      <small>
+                        {record.balance > 0
+                          ? `${money(record.balanceCost)} ÷ ${record.balance} no saldo`
+                          : 'saldo zerado'}
+                      </small>
+                    }
+                  />
+                  <LotNumber
+                    label="Custo por @ do saldo"
+                    amount={record.costPerArroba}
+                    suffix=" / @"
+                    note={
+                      <small>
+                        {record.costPerArroba !== null
+                          ? `custo do saldo ÷ ${decimal(record.balanceArrobas)} @ estimadas`
+                          : 'saldo zerado'}
+                      </small>
+                    }
                   />
                 </>
-              }
-            />
-          </div>
+              )}
+              {salesOn && (
+                <LotNumber
+                  label="Margem líquida"
+                  amount={marginValue}
+                  signed
+                  positive={marginValue !== null && marginValue > 0}
+                  negative={marginValue !== null && marginValue < 0}
+                  note={
+                    <>
+                      {marginValue === null && <small>sem venda ainda</small>}
+                      <MarginLabel
+                        balance={record.balance}
+                        hasSale={record.hasSale}
+                        onHelp={() => setHelpOpen(true)}
+                      />
+                    </>
+                  }
+                />
+              )}
+            </div>
+          )}
         </header>
         <div className="lot-status-row">
-          <StatusAction key={record.slug} status={record.status} kind={record.kind} />
+          {record.inactive ? (
+            <p className="status-explainer">Reative o {noun} para mudar o status.</p>
+          ) : (
+            <StatusAction status={record.status} kind={record.kind} onChange={changeStatus} />
+          )}
         </div>
-        {record.balance > 0 ? (
-          <QuoteComparison record={record} breakEvenLabel="Ponto de equilíbrio do saldo" />
-        ) : (
-          <p className="rb-muted-line">
-            Sem animais no saldo: não há comparativo com a cotação de referência.
-          </p>
-        )}
+        {quoteOn &&
+          (record.balance > 0 ? (
+            <QuoteComparison record={record} breakEvenLabel="Ponto de equilíbrio do saldo" />
+          ) : (
+            <p className="rb-muted-line">
+              Sem animais no saldo: não há comparativo com a cotação de referência.
+            </p>
+          ))}
 
         <div className="lot-tabs" aria-label={`Informações do ${noun}`} role="tablist">
           {tabs.map(([key, label], index) => (
@@ -426,58 +533,42 @@ export default function LotDetailPage() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22 }}
         >
-          {forcedState === 'loading' || forcedState === 'error' ? (
-            <StateView
-              type={forcedState}
-              onAction={() => {
-                const updated = new URLSearchParams(params)
-                updated.delete('estado')
-                setParams(updated)
-              }}
-            />
-          ) : forcedState === 'empty' ? (
-            <StateView
-              type="empty"
-              title="Nada por aqui ainda"
-              text="Quando houver lançamentos neste registro, eles aparecem nesta aba."
-              actionLabel=""
-            />
-          ) : (
-            <>
-              {tab === 'geral' && <Overview onTab={changeTab} record={record} />}
-              {tab === 'custos' && (
-                <Costs record={record} onAll={() => navigate(`${base}/custos?lote=${record.slug}`)} />
-              )}
-              {tab === 'animais' && !individual && <LotAnimals record={record} />}
-              {tab === 'painel' && <LotPanel record={record} onHelp={() => setHelpOpen(true)} />}
-              {tab === 'vendas' && (
-                <Sales
-                  record={record}
-                  onHelp={() => setHelpOpen(true)}
-                  onSale={(price) =>
-                    navigate(
-                      `${base}/vendas?acao=registrar&lote=${record.slug}${price ? `&preco=${price}` : ''}`,
-                    )
-                  }
-                  onSimulate={() => navigate(`${base}/vendas?aba=simulador&lote=${record.slug}`)}
-                  onOffers={() => navigate(`${base}/vendas?aba=ofertas&lote=${record.slug}`)}
-                />
-              )}
-              {tab === 'movimentacoes' && <LotMovements key={record.slug} record={record} />}
-              {tab === 'historico' && <History record={record} />}
-            </>
+          {tab === 'geral' && <Overview onTab={changeTab} record={record} registro={registro} />}
+          {tab === 'custos' && (
+            <Costs record={record} onAll={() => navigate(`${base}/custos?lote=${record.slug}`)} />
           )}
+          {tab === 'animais' && !individual && (
+            <LotAnimals record={record} animals={registro.animais.map(paraLotAnimal)} />
+          )}
+          {tab === 'painel' && <LotPanel record={record} onHelp={() => setHelpOpen(true)} />}
+          {tab === 'vendas' && (
+            <Sales
+              record={record}
+              onHelp={() => setHelpOpen(true)}
+              onSale={(price) =>
+                navigate(
+                  `${base}/vendas?acao=registrar&lote=${record.slug}${price ? `&preco=${price}` : ''}`,
+                )
+              }
+              onSimulate={() => navigate(`${base}/vendas?aba=simulador&lote=${record.slug}`)}
+              onOffers={() => navigate(`${base}/vendas?aba=ofertas&lote=${record.slug}`)}
+            />
+          )}
+          {tab === 'movimentacoes' && <LotMovements key={record.slug} record={record} />}
+          {tab === 'historico' && <History record={record} />}
         </motion.div>
 
-        {!record.locked && !record.inactive && record.balance > 0 && (
+        {(canBuy || canSell) && (
           <div className="lot-fixed-actions">
-            <Button
-              variant="secondary"
-              icon={<Camera />}
-              onClick={() => window.dispatchEvent(new Event('mochos:purchase'))}
-            >
-              Registrar compra
-            </Button>
+            {canBuy && (
+              <Button
+                variant="secondary"
+                icon={<Camera />}
+                onClick={() => window.dispatchEvent(new Event('mochos:purchase'))}
+              >
+                Registrar compra
+              </Button>
+            )}
             {canSell && (
               <Button icon={<TrendingUp />} onClick={() => changeTab('vendas')}>
                 Vender / Simular
@@ -498,22 +589,13 @@ export default function LotDetailPage() {
         <p className="modal-copy">
           {linked
             ? `O ${noun} sai das listas de escolha, mas animais, custos, vendas e movimentações são preservados. Você pode reativá-lo com “Mostrar inativos” no Rebanho.`
-            : `O ${noun} não tem custos, vendas nem movimentações e será removido. Esta ação não pode ser desfeita.`}
+            : `O ${noun} não tem custos, vendas nem movimentações e será removido com os animais dele. Esta ação não pode ser desfeita.`}
         </p>
         <div className="modal__actions">
           <Button variant="ghost" onClick={() => setDangerOpen(false)}>
             Cancelar
           </Button>
-          <Button
-            variant="danger"
-            icon={linked ? <Power /> : <Trash2 />}
-            onClick={() => {
-              // TODO(integração): inativar ou excluir o registro na API.
-              setDangerOpen(false)
-              setToast(linked ? `${record.name} inativado.` : `${record.name} excluído.`)
-              window.setTimeout(() => navigate(`${base}/rebanho`), 800)
-            }}
-          >
+          <Button variant="danger" icon={linked ? <Power /> : <Trash2 />} onClick={confirmDanger}>
             {linked ? `Inativar ${noun}` : `Excluir ${noun}`}
           </Button>
         </div>
@@ -570,13 +652,24 @@ function DocIcon({ type }: { type: 'pdf' | 'foto' | 'planilha' }) {
   return <FileText aria-hidden="true" />
 }
 
-function Overview({ onTab, record }: { onTab: (tab: string) => void; record: LivestockRecord }) {
+function Overview({
+  onTab,
+  record,
+  registro,
+}: {
+  onTab: (tab: string) => void
+  record: LivestockRecord
+  registro: RegistroDetalhe
+}) {
   const individual = record.kind === 'Individual'
+  const animal: AnimalApi | undefined = individual ? registro.animais[0] : undefined
   const maxValue = Math.max(...record.costsByCategory.map((line) => line.value), 1)
   const lines = [...record.costsByCategory].sort((a, b) =>
     a.kind === b.kind ? b.value - a.value : a.kind === 'aquisicao' ? -1 : 1,
   )
   const events = useHistoryEvents(record).slice(0, 3)
+  const age = individual ? idade(animal?.data_nascimento ?? null) : idadeMedia(registro)
+  const weight = record.avgWeightKg
   return (
     <div className="overview-grid">
       <section className="detail-panel">
@@ -593,12 +686,14 @@ function Overview({ onTab, record }: { onTab: (tab: string) => void; record: Liv
           </div>
           <div>
             <dt>{individual ? 'Idade' : 'Idade média'}</dt>
-            <dd>{record.age}</dd>
+            <dd>{age ? `${animal?.nascimento_estimado ? 'cerca de ' : ''}${age}` : '—'}</dd>
           </div>
-          <div>
-            <dt>Pasto</dt>
-            <dd>{record.pastureCount > 1 ? `${record.pastureCount} pastos` : record.pasture}</dd>
-          </div>
+          {recursoLigado('pastos') && (
+            <div>
+              <dt>Pasto</dt>
+              <dd>{record.pastureCount > 1 ? `${record.pastureCount} pastos` : record.pasture}</dd>
+            </div>
+          )}
           <div>
             <dt>Origem</dt>
             <dd>{record.origin === 'Aquisição' ? 'Compra (aquisição)' : 'Nascimento na propriedade'}</dd>
@@ -608,132 +703,158 @@ function Overview({ onTab, record }: { onTab: (tab: string) => void; record: Liv
             <dd>{record.formationDate}</dd>
           </div>
           <div>
-            <dt>Peso médio atual</dt>
-            <dd>{record.avgWeightKg ? `${record.avgWeightKg} kg` : '—'}</dd>
+            <dt>{individual ? 'Peso inicial' : 'Peso médio inicial'}</dt>
+            <dd>{weight ? `${decimal(weight, 0)} kg` : '—'}</dd>
           </div>
+          {Number(registro.custo_aquisicao) > 0 && (
+            <div>
+              <dt>Custo de aquisição</dt>
+              <dd>{money(Number(registro.custo_aquisicao))}</dd>
+            </div>
+          )}
         </dl>
-        {individual && (
+        {animal && (
           <dl className="lot-facts individual-overview" aria-label="Dados do animal">
             <div>
               <dt>Nome</dt>
-              <dd>{record.name}</dd>
+              <dd>{animal.nome ?? '—'}</dd>
             </div>
             <div>
               <dt>Brinco</dt>
-              <dd>{record.attributes.find((a) => a.name === 'Brinco')?.value ?? '—'}</dd>
+              <dd>{animal.brinco ?? '—'}</dd>
             </div>
             <div>
               <dt>Sexo</dt>
-              <dd>Macho</dd>
+              <dd>{animal.sexo ? rotuloSexo[animal.sexo] : '—'}</dd>
+            </div>
+            <div>
+              <dt>Cor</dt>
+              <dd>{animal.cor ?? '—'}</dd>
             </div>
             <div>
               <dt>Nascimento</dt>
-              <dd>15/04/2024 · aproximada</dd>
-            </div>
-            <div>
-              <dt>Peso atual</dt>
               <dd>
-                {record.avgWeightKg} kg · {decimal(record.balanceArrobas)} @
+                {animal.data_nascimento
+                  ? `${isoParaBr(animal.data_nascimento)}${animal.nascimento_estimado ? ' · aproximada' : ''}`
+                  : '—'}
               </dd>
             </div>
+            {animal.observacao && (
+              <div>
+                <dt>Observação</dt>
+                <dd>{animal.observacao}</dd>
+              </div>
+            )}
           </dl>
         )}
-        <div className="lot-note">
-          <strong>Anotações</strong>
-          <p>{record.notes || 'Nenhuma anotação.'}</p>
-        </div>
-        <div className="free-characteristics">
-          <strong>Características livres</strong>
-          {record.attributes.length === 0 ? (
-            <p className="rb-muted-line">Nenhuma característica cadastrada.</p>
+        {recursoLigado('anotacoesDoLote') && (
+          <div className="lot-note">
+            <strong>Anotações</strong>
+            <p>{record.notes || 'Nenhuma anotação.'}</p>
+          </div>
+        )}
+        {recursoLigado('caracteristicasDoLote') && (
+          <div className="free-characteristics">
+            <strong>Características livres</strong>
+            {record.attributes.length === 0 ? (
+              <p className="rb-muted-line">Nenhuma característica cadastrada.</p>
+            ) : (
+              record.attributes.map((attribute) => (
+                <span key={attribute.name}>
+                  <Tag aria-hidden="true" />
+                  {attribute.name}: {attribute.value}
+                </span>
+              ))
+            )}
+          </div>
+        )}
+        {recursoLigado('documentosDoLote') && (
+          <div className="record-documents">
+            <strong>Documentos anexos</strong>
+            {record.documents.length === 0 ? (
+              <p className="rb-muted-line">Nenhum documento anexado.</p>
+            ) : (
+              <ul className="rb-doc-list">
+                {record.documents.map((doc) => (
+                  <li key={doc.name}>
+                    <DocIcon type={doc.type} />
+                    <span>
+                      {doc.name}
+                      <small>
+                        {doc.type === 'pdf' ? 'PDF' : doc.type === 'foto' ? 'Foto' : 'Planilha'} ·{' '}
+                        {doc.size}
+                      </small>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>
+      {recursoLigado('custosDoLote') && (
+        <section className="detail-panel">
+          <div className="detail-panel__heading">
+            <div>
+              <span className="eyebrow">CUSTOS POR CATEGORIA</span>
+              <h2>{money(record.accumulatedCost)}</h2>
+            </div>
+            <button type="button" className="text-link" onClick={() => onTab('custos')}>
+              Ver custos
+            </button>
+          </div>
+          {lines.length === 0 ? (
+            <p className="rb-muted-line">Nenhum custo lançado.</p>
           ) : (
-            record.attributes.map((attribute) => (
-              <span key={attribute.name}>
-                <Tag aria-hidden="true" />
-                {attribute.name}: {attribute.value}
-              </span>
-            ))
+            <div className="category-bars">
+              {lines.map((line) => (
+                <CategoryBar
+                  key={line.category}
+                  label={line.category}
+                  value={money(line.value)}
+                  width={`${Math.max(4, Math.round((line.value / maxValue) * 100))}%`}
+                />
+              ))}
+            </div>
           )}
-        </div>
-        <div className="record-documents">
-          <strong>Documentos anexos</strong>
-          {record.documents.length === 0 ? (
-            <p className="rb-muted-line">Nenhum documento anexado.</p>
+        </section>
+      )}
+      {recursoLigado('cotacaoNoLote') && (
+        <section className="detail-panel detail-panel--wide">
+          <ReferenceQuote />
+        </section>
+      )}
+      {recursoLigado('movimentacoes') && (
+        <section className="detail-panel detail-panel--wide">
+          <div className="detail-panel__heading">
+            <div>
+              <span className="eyebrow">ATIVIDADE RECENTE</span>
+              <h2>Últimos acontecimentos</h2>
+            </div>
+            <button type="button" className="text-link" onClick={() => onTab('historico')}>
+              Ver histórico
+            </button>
+          </div>
+          {events.length === 0 ? (
+            <p className="rb-muted-line">Nada registrado ainda.</p>
           ) : (
-            <ul className="rb-doc-list">
-              {record.documents.map((doc) => (
-                <li key={doc.name}>
-                  <DocIcon type={doc.type} />
-                  <span>
-                    {doc.name}
-                    <small>
-                      {doc.type === 'pdf' ? 'PDF' : doc.type === 'foto' ? 'Foto' : 'Planilha'} ·{' '}
-                      {doc.size}
-                    </small>
+            <ul className="recent-list">
+              {events.map(({ id, date, title, text, icon: Icon }) => (
+                <li key={id}>
+                  <span aria-hidden="true">
+                    <Icon />
                   </span>
+                  <p>
+                    <strong>{title}</strong>
+                    <small>{text}</small>
+                  </p>
+                  <time>{date}</time>
                 </li>
               ))}
             </ul>
           )}
-        </div>
-      </section>
-      <section className="detail-panel">
-        <div className="detail-panel__heading">
-          <div>
-            <span className="eyebrow">CUSTOS POR CATEGORIA</span>
-            <h2>{money(record.accumulatedCost)}</h2>
-          </div>
-          <button type="button" className="text-link" onClick={() => onTab('custos')}>
-            Ver custos
-          </button>
-        </div>
-        {lines.length === 0 ? (
-          <p className="rb-muted-line">Nenhum custo lançado.</p>
-        ) : (
-          <div className="category-bars">
-            {lines.map((line) => (
-              <CategoryBar
-                key={line.category}
-                label={line.category}
-                value={money(line.value)}
-                width={`${Math.max(4, Math.round((line.value / maxValue) * 100))}%`}
-              />
-            ))}
-          </div>
-        )}
-      </section>
-      <section className="detail-panel detail-panel--wide">
-        <ReferenceQuote />
-      </section>
-      <section className="detail-panel detail-panel--wide">
-        <div className="detail-panel__heading">
-          <div>
-            <span className="eyebrow">ATIVIDADE RECENTE</span>
-            <h2>Últimos acontecimentos</h2>
-          </div>
-          <button type="button" className="text-link" onClick={() => onTab('historico')}>
-            Ver histórico
-          </button>
-        </div>
-        {events.length === 0 ? (
-          <p className="rb-muted-line">Nada registrado ainda.</p>
-        ) : (
-          <ul className="recent-list">
-            {events.map(({ id, date, title, text, icon: Icon }) => (
-              <li key={id}>
-                <span aria-hidden="true">
-                  <Icon />
-                </span>
-                <p>
-                  <strong>{title}</strong>
-                  <small>{text}</small>
-                </p>
-                <time>{date}</time>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   )
 }

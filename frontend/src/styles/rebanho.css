@@ -553,3 +553,22 @@
     border-right: 0;
   }
 }
+
+/* ---- Pacote 4: sem os números de custo (ocultos até o pacote 5), os botões do topo
+   não podem esticar até a altura do bloco de identificação. ---- */
+.lot-hero__actions {
+  align-items: flex-start;
+}
+
+/* Com os painéis de custos, cotação e atividade ocultos, o resumo ocupa a linha toda. */
+.overview-grid > .detail-panel:only-child {
+  grid-column: 1 / -1;
+}
+
+/* Sem a coluna Pasto (A3), a tabela de animais tem seis colunas. */
+@media (min-width: 761px) {
+  .animal-table--sem-pasto .animal-table__head,
+  .animal-table--sem-pasto article {
+    grid-template-columns: 88px 1.4fr 0.7fr 0.9fr 0.8fr 1fr;
+  }
+}
