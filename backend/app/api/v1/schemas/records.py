@@ -1,0 +1,146 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
+
+from app.application.herd.casos_de_uso import RegistroComAnimais
+from app.domain.herd.enums import ModoRegistro, OrigemRegistro, Sexo, SituacaoProducao
+from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
+from app.infrastructure.repositories.registros import AnimalDoRegistro, RegistroResumo
+
+
+def _texto(tamanho: int) -> StringConstraints:
+    return StringConstraints(strip_whitespace=True, min_length=1, max_length=tamanho)
+
+
+def _opcional(tamanho: int) -> StringConstraints:
+    return StringConstraints(strip_whitespace=True, max_length=tamanho)
+
+
+Dinheiro = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+Peso = Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+
+
+class DadosDoAnimalIn(BaseModel):
+    """RN06: todos opcionais. Texto vazio vale como não informado."""
+
+    nome: Annotated[str, _opcional(80)] | None = None
+    brinco: Annotated[str, _opcional(40)] | None = None
+    sexo: Sexo | None = None
+    raca: Annotated[str, _opcional(60)] | None = None
+    cor: Annotated[str, _opcional(40)] | None = None
+    data_nascimento: date | None = None
+    nascimento_estimado: bool = False
+    observacao: Annotated[str, _opcional(200)] | None = None
+
+
+class DadosDoRegistroIn(BaseModel):
+    identificacao: Annotated[str, _texto(80)]
+    data_formacao: date
+    origem: OrigemRegistro
+    custo_aquisicao: Dinheiro = Decimal(0)
+
+
+class NovoRegistroIn(DadosDoRegistroIn):
+    """RF03: modo, quantidade e, no individual, os dados opcionais do animal."""
+
+    modo_registro: ModoRegistro
+    quantidade: Annotated[int, Field(ge=1)]
+    peso_inicial_kg: Peso | None = None
+    animal: DadosDoAnimalIn | None = None
+
+
+class SituacaoIn(BaseModel):
+    situacao_producao: SituacaoProducao
+
+
+class AtivoIn(BaseModel):
+    ativo: bool
+
+
+class RegistroOut(BaseModel):
+    id: int
+    identificacao: str
+    modo_registro: ModoRegistro
+    origem: OrigemRegistro
+    data_formacao: date
+    custo_aquisicao: Decimal
+    situacao_producao: SituacaoProducao
+    status: StatusRegistro
+    ativo: bool
+    cabecas_total: int
+    saldo: int
+    tem_venda: bool
+    racas: list[str]
+    peso_medio_kg: Decimal | None
+    tem_vinculos: bool = Field(
+        description="Com custos, vendas ou movimentações: só inativa (RN04)."
+    )
+    criado_em: datetime
+
+    @classmethod
+    def de(cls, resumo: RegistroResumo) -> "RegistroOut":
+        r = resumo.registro
+        return cls(
+            id=r.id,
+            identificacao=r.identificacao,
+            modo_registro=r.modo_registro,
+            origem=r.origem,
+            data_formacao=r.data_formacao,
+            custo_aquisicao=r.custo_aquisicao,
+            situacao_producao=r.situacao_producao,
+            status=resumo.status,
+            ativo=r.ativo,
+            cabecas_total=resumo.cabecas_total,
+            saldo=resumo.saldo,
+            tem_venda=resumo.tem_venda,
+            racas=resumo.racas,
+            peso_medio_kg=resumo.peso_medio_kg,
+            tem_vinculos=resumo.tem_vinculos,
+            criado_em=r.criado_em,
+        )
+
+
+class AnimalOut(BaseModel):
+    id: int
+    ordem: int
+    nome: str | None
+    brinco: str | None
+    sexo: Sexo | None
+    raca: str | None
+    cor: str | None
+    data_nascimento: date | None
+    nascimento_estimado: bool
+    peso_inicial_kg: Decimal | None
+    observacao: str | None
+    situacao: SituacaoAnimal
+
+    @classmethod
+    def de(cls, item: AnimalDoRegistro) -> "AnimalOut":
+        a = item.animal
+        return cls(
+            id=a.id,
+            ordem=item.ordem,
+            nome=a.nome,
+            brinco=a.brinco,
+            sexo=a.sexo,
+            raca=a.raca,
+            cor=a.cor,
+            data_nascimento=a.data_nascimento,
+            nascimento_estimado=a.nascimento_estimado,
+            peso_inicial_kg=a.peso_inicial_kg,
+            observacao=a.observacao,
+            situacao=item.situacao,
+        )
+
+
+class RegistroDetalheOut(RegistroOut):
+    animais: list[AnimalOut]
+
+    @classmethod
+    def com_animais(cls, dados: RegistroComAnimais) -> "RegistroDetalheOut":
+        return cls(
+            **RegistroOut.de(dados.resumo).model_dump(),
+            animais=[AnimalOut.de(item) for item in dados.animais],
+        )
