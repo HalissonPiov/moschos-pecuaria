@@ -1,22 +1,21 @@
 /*
- * Rebanho (Etapa 2.1).
+ * Rebanho (Etapa 2.1), integrado no pacote 4 (RF04).
  *
  * Parâmetros de URL (tudo abre direto por link):
- *   ?busca=        nome, brinco, raça ou pasto
+ *   ?busca=        nome ou raça
  *   ?status=       Em produção | Pronto para venda | Parcialmente vendido | Vendido | Encerrado
  *   ?modo=         Lote | Individual
- *   ?pasto=        nome do pasto (casa com qualquer pasto onde o registro tenha animais)
+ *   ?pasto=        nome do pasto (A3, oculto na v1.0 até o pacote)
  *   ?origem=       Nascimento | Aquisição
  *   ?periodo=      Últimos 30 dias | Este ano | Todo o período  (data de formação)
- *   ?inativos=1    mostra os inativos (ex.: Lote Teste 21)
- *   ?ordem=        recentes | nome | custo
+ *   ?inativos=1    mostra os inativos
+ *   ?ordem=        recentes | nome | custo (custo: pacote 5)
  *   ?visual=lista  lista em vez de cartões
- *   ?pastos=1      abre a folha de pastos (veja PastureSheet.tsx para os estados dela)
- * Estados de demonstração:
- *   ?estado=loading | error | empty
+ *   ?pastos=1      abre a folha de pastos (A3)
+ * Busca e filtros rodam no navegador sobre a lista vinda da API.
  */
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { useLocation, useNavigate, useSearchParams } from 'react-router'
 import {
   BarChart3,
   Beef,
@@ -36,16 +35,12 @@ import {
   X,
 } from 'lucide-react'
 import { motion } from 'motion/react'
-import {
-  TODAY,
-  daysBetween,
-  decimal,
-  money,
-  recordsForProperty,
-  type LivestockRecord,
-  type RecordStatus,
-} from '@/shared/demo/data'
-import { pastures, safraAnimals } from '@/shared/demo/livestock'
+import { daysBetween, decimal, money, type LivestockRecord, type RecordStatus } from '@/shared/demo/data'
+import { pastures } from '@/shared/demo/livestock'
+import { recursoLigado } from '@/shared/config/recursos'
+import { alterarAtivo } from '@/features/herd/api'
+import { useRegistros } from '@/features/herd/hooks'
+import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import { StatusBadge } from '@/shared/ui/BusinessRules'
 import AppShell from '@/shared/layout/AppShell'
@@ -66,30 +61,21 @@ const filters = {
   period: ['Últimos 30 dias', 'Este ano', 'Todo o período'],
 }
 
-/** Pastos onde o registro tem animais em estoque. */
-function recordPastures(record: LivestockRecord) {
-  if (record.slug === 'lote-safra-24') {
-    return Array.from(
-      new Set(safraAnimals.filter((a) => a.situation === 'Em estoque').map((a) => a.pasture)),
-    )
-  }
-  return record.balance > 0 && record.pasture !== '—' ? [record.pasture] : []
+/** Pastos onde o registro tem animais em estoque: chegam com o A3. */
+function recordPastures(_record: LivestockRecord): string[] {
+  return []
 }
 
-/** Texto pesquisável: nome, raça, pastos, brincos e nomes dos animais, características. */
+/** Texto pesquisável: nome e raças do registro. */
 function searchText(record: LivestockRecord) {
-  const animals =
-    record.slug === 'lote-safra-24'
-      ? safraAnimals.map((animal) => `${animal.name} ${animal.tag}`).join(' ')
-      : ''
-  const attributes = record.attributes.map((a) => `${a.name} ${a.value}`).join(' ')
-  return `${record.name} ${record.breed} ${record.pasture} ${recordPastures(record).join(' ')} ${animals} ${attributes}`.toLowerCase()
+  return `${record.name} ${record.breed}`.toLowerCase()
 }
 
 function inPeriod(record: LivestockRecord, period: string) {
   if (!period || period === 'Todo o período') return true
-  if (period === 'Últimos 30 dias') return daysBetween(record.formationDate) <= 30
-  return record.formationDate.slice(-4) === TODAY.slice(-4)
+  const today = isoParaBr(hojeIso())
+  if (period === 'Últimos 30 dias') return daysBetween(record.formationDate, today) <= 30
+  return record.formationDate.slice(-4) === today.slice(-4)
 }
 
 const sortKey = (date: string) => date.split('/').reverse().join('')
@@ -98,7 +84,11 @@ export default function HerdPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const { id: propertyId, base, found } = useActiveProperty()
-  const [toast, setToast] = useState<string | null>(null)
+  const location = useLocation()
+  // Aviso de quem acabou de inativar ou excluir um registro (AnimalFormPage, LotDetailPage).
+  const [toast, setToast] = useState<string | null>(
+    (location.state as { aviso?: string } | null)?.aviso ?? null,
+  )
   const view = params.get('visual') === 'lista' ? 'list' : 'cards'
   const query = params.get('busca') || ''
   const status = params.get('status') || ''
@@ -108,8 +98,10 @@ export default function HerdPage() {
   const period = params.get('periodo') || ''
   const order = params.get('ordem') || 'recentes'
   const showInactive = params.get('inativos') === '1'
-  const forcedState = params.get('estado')
-  const pasturesOpen = params.get('pastos') === '1'
+  const pasturesOn = recursoLigado('pastos')
+  const pasturesOpen = pasturesOn && params.get('pastos') === '1'
+  const costsOn = recursoLigado('custosDoLote')
+  const { carga, definir, recarregar } = useRegistros(propertyId)
   const pastureState = params.get('estadoPastos') as 'empty' | 'loading' | 'error' | null
 
   function update(key: string, value: string) {
@@ -139,7 +131,10 @@ export default function HerdPage() {
     )
   }
 
-  const allRecords = recordsForProperty(propertyId, { includeInactive: true })
+  const allRecords =
+    carga.estado === 'pronto'
+      ? carga.dados.map((registro) => paraLivestockRecord(registro, propertyId))
+      : []
   const activeRecords = allRecords.filter((record) => !record.inactive)
   const filtered = allRecords
     .filter(
@@ -148,20 +143,33 @@ export default function HerdPage() {
         searchText(item).includes(query.trim().toLowerCase()) &&
         (!status || item.status === status) &&
         (!mode || item.kind === mode) &&
-        (!pasture || recordPastures(item).includes(pasture)) &&
+        (!pasturesOn || !pasture || recordPastures(item).includes(pasture)) &&
         (!origin || item.origin === origin) &&
         inPeriod(item, period),
     )
     .sort((a, b) =>
       order === 'nome'
         ? a.name.localeCompare(b.name, 'pt-BR')
-        : order === 'custo'
+        : costsOn && order === 'custo'
           ? b.accumulatedCost - a.accumulatedCost
           : sortKey(b.formationDate).localeCompare(sortKey(a.formationDate)),
     )
 
-  const activeCount = [query, status, mode, pasture, origin, period, showInactive].filter(Boolean).length
-  const isEmpty = forcedState === 'empty' || (activeRecords.length === 0 && !showInactive)
+  async function reactivate(item: LivestockRecord) {
+    if (carga.estado !== 'pronto') return
+    try {
+      const atualizado = await alterarAtivo(propertyId, item.slug, true)
+      definir(carga.dados.map((registro) => (registro.id === atualizado.id ? atualizado : registro)))
+      setToast(`${item.name} reativado.`)
+    } catch {
+      setToast(`Não foi possível reativar ${item.name}. Tente de novo.`)
+    }
+  }
+
+  const activeCount = [query, status, mode, pasturesOn && pasture, origin, period, showInactive].filter(
+    Boolean,
+  ).length
+  const isEmpty = activeRecords.length === 0 && !showInactive
 
   return (
     <AppShell>
@@ -173,17 +181,21 @@ export default function HerdPage() {
             <p>Lotes e animais da propriedade ativa, sem misturar fazendas.</p>
           </div>
           <div className="herd-heading-actions">
-            <Button variant="secondary" icon={<MapPin />} onClick={() => update('pastos', '1')}>
-              Pastos
-            </Button>
+            {pasturesOn && (
+              <Button variant="secondary" icon={<MapPin />} onClick={() => update('pastos', '1')}>
+                Pastos
+              </Button>
+            )}
             <Button icon={<Plus />} onClick={() => navigate(`${base}/rebanho/novo`)}>
               Novo animal ou lote
             </Button>
           </div>
         </header>
 
-        {forcedState === 'loading' || forcedState === 'error' ? (
-          <StateView type={forcedState} onAction={() => update('estado', '')} />
+        {carga.estado === 'carregando' ? (
+          <StateView type="loading" title="Carregando o rebanho" text="Buscando lotes e animais." />
+        ) : carga.estado === 'erro' ? (
+          <StateView type="error" onAction={recarregar} />
         ) : isEmpty ? (
           <div className="no-results herd-empty">
             <Beef aria-hidden="true" />
@@ -213,7 +225,9 @@ export default function HerdPage() {
               <div className="filter-chips">
                 <FilterSelect label="Status" value={status} options={filters.status} onChange={(v) => update('status', v)} />
                 <FilterSelect label="Modo" value={mode} options={filters.mode} onChange={(v) => update('modo', v)} />
-                <FilterSelect label="Pasto" value={pasture} options={filters.pasture} onChange={(v) => update('pasto', v)} />
+                {pasturesOn && (
+                  <FilterSelect label="Pasto" value={pasture} options={filters.pasture} onChange={(v) => update('pasto', v)} />
+                )}
                 <FilterSelect label="Origem" value={origin} options={filters.origin} onChange={(v) => update('origem', v)} />
                 <FilterSelect label="Formação" value={period} options={filters.period} onChange={(v) => update('periodo', v)} />
                 <label className={`filter-chip ${showInactive ? 'active' : ''}`}>
@@ -262,7 +276,7 @@ export default function HerdPage() {
                 <select value={order} onChange={(event) => update('ordem', event.target.value)}>
                   <option value="recentes">Formação mais recente</option>
                   <option value="nome">Nome</option>
-                  <option value="custo">Maior custo acumulado</option>
+                  {costsOn && <option value="custo">Maior custo acumulado</option>}
                 </select>
               </label>
             </div>
@@ -291,7 +305,7 @@ export default function HerdPage() {
                     onCosts={() => navigate(`${base}/rebanho/${item.slug}?aba=custos`)}
                     onSales={() => navigate(`${base}/rebanho/${item.slug}?aba=vendas`)}
                     onSell={() => navigate(`${base}/vendas?acao=registrar&lote=${item.slug}`)}
-                    onReactivate={() => setToast(`${item.name} reativado.`)}
+                    onReactivate={() => reactivate(item)}
                   />
                 ))}
               </motion.div>
@@ -299,6 +313,7 @@ export default function HerdPage() {
           </>
         )}
       </div>
+      {pasturesOn && (
       <PastureSheet
         open={pasturesOpen}
         onClose={() => {
@@ -311,6 +326,7 @@ export default function HerdPage() {
         onShowInactive={(value) => update('pastosInativos', value ? '1' : '')}
         onRetry={() => update('estadoPastos', '')}
       />
+      )}
       <Toast message={toast} onClose={() => setToast(null)} />
     </AppShell>
   )
@@ -362,9 +378,12 @@ function HerdCard({
   onSell: () => void
   onReactivate: () => void
 }) {
-  const difference = item.quoteDifference
+  const costsOn = recursoLigado('custosDoLote')
+  const salesOn = recursoLigado('vendasDoLote')
+  const difference = recursoLigado('cotacaoNoLote') ? item.quoteDifference : null
   const tone = difference === null ? null : difference < 0 ? 'loss' : difference > 0 ? 'gain' : 'even'
   const pastureList = recordPastures(item)
+  const hasActions = item.inactive || costsOn || salesOn
   return (
     <motion.article
       className={`herd-card ${item.inactive ? 'rb-inactive-card' : ''}`}
@@ -387,12 +406,14 @@ function HerdCard({
         <div className="herd-meta">
           <span>{item.origin}</span>
           {item.breed !== '—' && <span>{item.breed}</span>}
-          <span>
-            <MapPin aria-hidden="true" />
-            {pastureList.length > 1
-              ? `${pastureList.length} pastos`
-              : pastureList[0] ?? 'Sem animais em pasto'}
-          </span>
+          {recursoLigado('pastos') && (
+            <span>
+              <MapPin aria-hidden="true" />
+              {pastureList.length > 1
+                ? `${pastureList.length} pastos`
+                : pastureList[0] ?? 'Sem animais em pasto'}
+            </span>
+          )}
         </div>
         <dl>
           <div>
@@ -401,13 +422,15 @@ function HerdCard({
               {item.balance} de {item.original}
             </dd>
           </div>
-          <div>
-            <dt>{item.balance > 0 ? 'Custo por cabeça' : 'Custo acumulado'}</dt>
-            <dd>
-              <i>R$</i>{' '}
-              {money(item.balance > 0 ? item.costPerHead : item.accumulatedCost).replace('R$ ', '')}
-            </dd>
-          </div>
+          {costsOn && (
+            <div>
+              <dt>{item.balance > 0 ? 'Custo por cabeça' : 'Custo acumulado'}</dt>
+              <dd>
+                <i>R$</i>{' '}
+                {money(item.balance > 0 ? item.costPerHead : item.accumulatedCost).replace('R$ ', '')}
+              </dd>
+            </div>
+          )}
         </dl>
         {tone && difference !== null && (
           <span className={`market-comparison-chip ${tone === 'loss' ? 'loss' : 'gain'}`}>
@@ -424,32 +447,38 @@ function HerdCard({
           </span>
         )}
       </button>
-      <div className="herd-actions">
-        <button type="button" onClick={onCosts}>
-          <CircleDollarSign aria-hidden="true" />
-          Custos
-        </button>
-        <button type="button" onClick={onPanel}>
-          <BarChart3 aria-hidden="true" />
-          Painel
-        </button>
-        {item.inactive ? (
-          <button type="button" onClick={onReactivate}>
-            <Power aria-hidden="true" />
-            Reativar
-          </button>
-        ) : item.balance > 0 ? (
-          <button type="button" onClick={onSell}>
-            <Beef aria-hidden="true" />
-            Vender
-          </button>
-        ) : (
-          <button type="button" onClick={onSales}>
-            <ReceiptText aria-hidden="true" />
-            Vendas
-          </button>
-        )}
-      </div>
+      {hasActions && (
+        <div className="herd-actions">
+          {costsOn && (
+            <button type="button" onClick={onCosts}>
+              <CircleDollarSign aria-hidden="true" />
+              Custos
+            </button>
+          )}
+          {salesOn && (
+            <button type="button" onClick={onPanel}>
+              <BarChart3 aria-hidden="true" />
+              Painel
+            </button>
+          )}
+          {item.inactive ? (
+            <button type="button" onClick={onReactivate}>
+              <Power aria-hidden="true" />
+              Reativar
+            </button>
+          ) : !salesOn ? null : item.balance > 0 ? (
+            <button type="button" onClick={onSell}>
+              <Beef aria-hidden="true" />
+              Vender
+            </button>
+          ) : (
+            <button type="button" onClick={onSales}>
+              <ReceiptText aria-hidden="true" />
+              Vendas
+            </button>
+          )}
+        </div>
+      )}
     </motion.article>
   )
 }

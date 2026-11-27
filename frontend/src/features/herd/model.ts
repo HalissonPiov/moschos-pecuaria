@@ -1,0 +1,154 @@
+import type {
+  AnimalApi,
+  OrigemRegistro,
+  Sexo,
+  SituacaoAnimal,
+  StatusRegistro,
+} from '@/shared/api/contracts'
+import type { LivestockRecord, RecordStatus } from '@/shared/demo/data'
+import type { AnimalSituation, LotAnimal } from '@/shared/demo/livestock'
+import type { Registro, RegistroDetalhe } from '@/features/herd/api'
+
+export const rotuloStatus: Record<StatusRegistro, RecordStatus> = {
+  em_producao: 'Em produção',
+  pronto_para_venda: 'Pronto para venda',
+  parcialmente_vendido: 'Parcialmente vendido',
+  vendido: 'Vendido',
+  encerrado: 'Encerrado',
+}
+
+export const rotuloOrigem: Record<OrigemRegistro, LivestockRecord['origin']> = {
+  nascimento: 'Nascimento',
+  aquisicao: 'Aquisição',
+}
+
+export const rotuloSexo: Record<Sexo, string> = { macho: 'Macho', femea: 'Fêmea' }
+
+export const rotuloSituacao: Record<SituacaoAnimal, AnimalSituation> = {
+  em_estoque: 'Em estoque',
+  vendido: 'Vendido',
+  baixado_morte: 'Baixado (morte)',
+  baixado_descarte: 'Baixado (descarte)',
+}
+
+/** Data local de hoje em ISO (a data de formação não pode ser futura). */
+export function hojeIso(agora: Date = new Date()) {
+  const mes = String(agora.getMonth() + 1).padStart(2, '0')
+  const dia = String(agora.getDate()).padStart(2, '0')
+  return `${agora.getFullYear()}-${mes}-${dia}`
+}
+
+/** "2026-10-01" → "01/10/2026". */
+export function isoParaBr(iso: string | null) {
+  return iso ? iso.split('-').reverse().join('/') : ''
+}
+
+/** Aceita "41.800,00", "41800" ou "41800,5". */
+export const padraoDecimal = /^(\d{1,3}(\.\d{3})*|\d+)(,\d{1,2})?$/
+
+/** "41.800,00" → "41800.00" (decimal com ponto, como a API espera). */
+export function decimalParaApi(texto: string): string {
+  return Number(texto.trim().replace(/\./g, '').replace(',', '.')).toFixed(2)
+}
+
+/** "41800.00" → "41.800,00" (para preencher o campo na edição). */
+export function decimalParaCampo(valor: string): string {
+  return Number(valor).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+/** Idade em anos e meses a partir da data de nascimento; vazio sem data. */
+export function idade(nascimento: string | null, hoje = hojeIso()) {
+  if (!nascimento) return ''
+  const [ano, mes] = nascimento.split('-').map(Number)
+  const [anoHoje, mesHoje] = hoje.split('-').map(Number)
+  const meses = (anoHoje - ano) * 12 + (mesHoje - mes)
+  if (meses < 0) return ''
+  const anos = Math.floor(meses / 12)
+  const resto = meses % 12
+  const partes = [
+    anos ? `${anos} ${anos === 1 ? 'ano' : 'anos'}` : '',
+    resto ? `${resto} ${resto === 1 ? 'mês' : 'meses'}` : '',
+  ]
+  return partes.filter(Boolean).join(' e ') || 'menos de 1 mês'
+}
+
+/** Raças dos animais em estoque: uma, várias ou nenhuma informada. */
+export function descreverRacas(racas: string[]) {
+  if (racas.length === 0) return '—'
+  if (racas.length === 1) return racas[0]
+  return `${racas.length} raças`
+}
+
+/**
+ * Converte o registro da API para o formato das telas do protótipo.
+ * Os números de custo, venda e cotação ficam zerados: essas partes da tela ficam ocultas
+ * até os pacotes 5, 7 e 8 (shared/config/recursos.ts). Pastos chegam com o A3.
+ */
+export function paraLivestockRecord(registro: Registro, propriedadeId: string): LivestockRecord {
+  return {
+    slug: registro.id,
+    name: registro.identificacao,
+    kind: registro.modo_registro === 'lote' ? 'Lote' : 'Individual',
+    breed: descreverRacas(registro.racas),
+    age: '—',
+    pasture: '—',
+    balance: registro.saldo,
+    original: registro.cabecas_total,
+    status: rotuloStatus[registro.status],
+    propertyId: propriedadeId as LivestockRecord['propertyId'],
+    origin: rotuloOrigem[registro.origem],
+    formationDate: isoParaBr(registro.data_formacao),
+    pastureCount: 0,
+    inactive: !registro.ativo,
+    acquisitionCost: Number(registro.custo_aquisicao),
+    accumulatedCost: 0,
+    allocatedCost: 0,
+    balanceCost: 0,
+    costPerHead: 0,
+    avgWeightKg: registro.peso_medio_kg === null ? null : Number(registro.peso_medio_kg),
+    balanceArrobas: 0,
+    costPerArroba: null,
+    breakEven: null,
+    quoteDifference: null,
+    hasSale: registro.tem_venda,
+    netMargin: null,
+    marginPartial: false,
+    locked: registro.status === 'vendido',
+    costsByCategory: [],
+    notes: '',
+    attributes: [],
+    documents: [],
+    writeOffs: [],
+  }
+}
+
+/** Animal da API no formato da aba Animais. O peso atual é o inicial até haver pesagens (C1). */
+export function paraLotAnimal(animal: AnimalApi): LotAnimal {
+  const peso = animal.peso_inicial_kg === null ? null : Number(animal.peso_inicial_kg)
+  return {
+    id: animal.id,
+    order: `#${String(animal.ordem).padStart(2, '0')}`,
+    name: animal.nome ?? '',
+    tag: animal.brinco ?? '',
+    sex: animal.sexo ? rotuloSexo[animal.sexo] : '',
+    breed: animal.raca ?? '',
+    color: animal.cor ?? '',
+    birthDate: animal.data_nascimento ?? '',
+    approximateDate: animal.nascimento_estimado,
+    pasture: '',
+    initialWeight: peso,
+    currentWeight: peso,
+    note: animal.observacao ?? '',
+    situation: rotuloSituacao[animal.situacao],
+  }
+}
+
+/** Idade média dos animais em estoque que têm data de nascimento; vazio sem nenhuma. */
+export function idadeMedia(registro: RegistroDetalhe, hoje = hojeIso()) {
+  const nascimentos = registro.animais
+    .filter((animal) => animal.situacao === 'em_estoque' && animal.data_nascimento)
+    .map((animal) => new Date(`${animal.data_nascimento}T12:00:00`).getTime())
+  if (nascimentos.length === 0) return ''
+  const media = new Date(nascimentos.reduce((soma, data) => soma + data, 0) / nascimentos.length)
+  return idade(hojeIso(media), hoje)
+}

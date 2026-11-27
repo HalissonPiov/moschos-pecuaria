@@ -59,7 +59,21 @@ describe("apiClient", () => {
     const erro = await apiClient("/properties/9").catch((e: unknown) => e);
 
     expect(erro).toBeInstanceOf(ApiError);
-    expect(erro).toMatchObject({ status: 404, message: "Registro não encontrado." });
+    expect(erro).toMatchObject({ status: 404, message: "Registro não encontrado.", campo: null });
+  });
+
+  it("guarda o campo do formulário quando a API informa", async () => {
+    mockFetch(
+      Response.json(
+        { detail: "Este brinco já está em uso nesta propriedade.", campo: "brinco" },
+        { status: 409 },
+      ),
+    );
+
+    await expect(apiClient("/properties/9/records", { method: "POST", body: {} })).rejects.toMatchObject({
+      status: 409,
+      campo: "brinco",
+    });
   });
 
   it("usa uma mensagem padrão quando a resposta de erro não é JSON", async () => {

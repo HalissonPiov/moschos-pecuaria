@@ -6,6 +6,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    /** Campo do formulário que causou o erro, quando a API informa. */
+    public readonly campo: string | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -80,9 +82,13 @@ export async function apiClient<T>(path: string, options: RequestOptions = {}): 
   }
 
   if (!response.ok) {
-    const payload = (await response.json().catch(() => null)) as { detail?: unknown } | null;
+    const payload = (await response.json().catch(() => null)) as {
+      detail?: unknown;
+      campo?: unknown;
+    } | null;
     const detail = typeof payload?.detail === "string" ? payload.detail : MENSAGEM_PADRAO;
-    throw new ApiError(detail, response.status);
+    const campo = typeof payload?.campo === "string" ? payload.campo : null;
+    throw new ApiError(detail, response.status, campo);
   }
 
   if (response.status === 204) return undefined as T;

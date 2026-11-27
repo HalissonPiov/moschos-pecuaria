@@ -44,8 +44,11 @@ export function StatusAction({
   status: RecordStatus
   /** Define o sujeito do aviso: "Lote …" ou "Animal …". */
   kind?: 'Lote' | 'Individual'
-  /** Sem onChange, o componente guarda o status localmente e avisa com um toast. */
-  onChange?: (next: RecordStatus) => void
+  /**
+   * Sem onChange, o componente guarda o status localmente e avisa com um toast.
+   * Se onChange devolver false (ou uma promessa de false), a troca falhou e não há aviso.
+   */
+  onChange?: (next: RecordStatus) => void | boolean | Promise<boolean>
 }) {
   const [localStatus, setLocalStatus] = useState<RecordStatus>(status)
   const [toast, setToast] = useState<string | null>(null)
@@ -63,9 +66,10 @@ export function StatusAction({
       {!onChange && <StatusBadge status={current} />}
       <Button
         variant="secondary"
-        onClick={() => {
-          if (onChange) onChange(next)
-          else setLocalStatus(next)
+        onClick={async () => {
+          if (onChange) {
+            if ((await onChange(next)) === false) return
+          } else setLocalStatus(next)
           setToast(
             next === 'Pronto para venda'
               ? `${kind === 'Individual' ? 'Animal marcado' : 'Lote marcado'} como pronto para venda.`
@@ -295,7 +299,10 @@ export function SoldLockBanner({
   recordSlug = 'lote-recria-23',
   target = 'Venda total do lote',
   before = '19 animais · 03/06/2026',
+  canCorrect = true,
 }: {
+  /** false enquanto a correção justificada (A13) não estiver integrada. */
+  canCorrect?: boolean
   item?: string
   /** Registro que recebe a correção no Histórico. */
   recordSlug?: string
@@ -318,9 +325,11 @@ export function SoldLockBanner({
           <strong>{item} vendido. Os dados estão travados para manter o resultado correto.</strong>
           <small>Custos e vendas ficam somente leitura.</small>
         </div>
-        <Button variant="secondary" onClick={() => setOpen(true)}>
-          Corrigir com justificativa
-        </Button>
+        {canCorrect && (
+          <Button variant="secondary" onClick={() => setOpen(true)}>
+            Corrigir com justificativa
+          </Button>
+        )}
       </section>
       <Modal open={open} onClose={() => setOpen(false)} title="Corrigir com justificativa">
         <form

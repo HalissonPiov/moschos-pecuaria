@@ -1,14 +1,14 @@
 /*
- * Cadastro e edição de lote ou animal (Etapa 2.2).
+ * Cadastro e edição de lote ou animal (Etapa 2.2), integrados no pacote 4 (RF03, RF04, RN01, RN06).
  *
  * Rotas: /fazenda/:propriedadeId/rebanho/novo  e  /fazenda/:propriedadeId/rebanho/:registroId/editar
  * Parâmetros de URL:
- *   ?passo=1..4     passo do cadastro (na edição começa no 2; modo e quantidade não mudam)
+ *   ?passo=1..4     passo do cadastro (na edição começa no 2; modo e quantidade não mudam).
+ *                   O passo 3 (características, documentos e anotações: M3 a M5) fica oculto
+ *                   na v1.0 e a revisão vira o passo seguinte aos dados.
  *   ?modo=animal    começa o cadastro em "Um animal"
- * Estados de demonstração:
- *   ?estado=loading | error
  */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   Beef,
@@ -23,12 +23,29 @@ import {
   X,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
-import { TODAY, getRecord, recordsForProperty, type LivestockRecord } from '@/shared/demo/data'
+import { ApiError } from '@/shared/api/client'
+import type { DadosDoAnimalApi, OrigemRegistro, Sexo } from '@/shared/api/contracts'
+import { recursoLigado } from '@/shared/config/recursos'
 import { pastures } from '@/shared/demo/livestock'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import AppShell from '@/shared/layout/AppShell'
 import { SoldLockBanner } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
+import {
+  alterarAtivo,
+  cadastrarRegistro,
+  editarRegistro,
+  excluirRegistro,
+  type RegistroDetalhe,
+} from '@/features/herd/api'
+import { useRegistro } from '@/features/herd/hooks'
+import {
+  decimalParaApi,
+  decimalParaCampo,
+  hojeIso,
+  isoParaBr,
+  padraoDecimal,
+} from '@/features/herd/model'
 
 type Attribute = { id: number; name: string; value: string }
 type Attachment = {
@@ -38,81 +55,52 @@ type Attachment = {
   type: 'image' | 'pdf' | 'sheet'
 }
 
-const TODAY_ISO = TODAY.split('/').reverse().join('-')
-const brToIso = (br: string) => br.split('/').reverse().join('-')
-const isoToBr = (iso: string) => (iso ? iso.split('-').reverse().join('/') : '—')
+/** Dados opcionais do animal no cadastro individual (RF03, RN06). */
+type AnimalFields = {
+  nome: string
+  brinco: string
+  sexo: '' | Sexo
+  raca: string
+  cor: string
+  nascimento: string
+  estimado: boolean
+  peso: string
+  observacao: string
+}
+
+/** Campos que a API pode recusar, com o passo onde cada um aparece. */
+type ServerField = 'quantidade' | 'identificacao' | 'data_formacao' | 'custo_aquisicao' | 'brinco' | 'data_nascimento'
+const stepOfField: Record<ServerField, number> = {
+  quantidade: 1,
+  identificacao: 2,
+  data_formacao: 2,
+  custo_aquisicao: 2,
+  brinco: 2,
+  data_nascimento: 2,
+}
+
+const emptyAnimal: AnimalFields = {
+  nome: '',
+  brinco: '',
+  sexo: '',
+  raca: '',
+  cor: '',
+  nascimento: '',
+  estimado: false,
+  peso: '',
+  observacao: '',
+}
+
 const pastureOptions = pastures.map((pasture) => pasture.name)
 const breedOptions = ['Nelore', 'Cruzado', 'Angus x Nelore']
-/** Aceita "41.800,00", "41800" ou "41800,5". */
-const decimalPattern = /^(\d{1,3}(\.\d{3})*|\d+)(,\d{1,2})?$/
-
-function hasLinks(record: LivestockRecord) {
-  return (
-    record.costsByCategory.length > 0 ||
-    record.hasSale ||
-    record.writeOffs.length > 0 ||
-    record.original > 0
-  )
-}
-
-function money(value: number) {
-  return value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
 
 export default function AnimalFormPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const { registroId } = useParams()
-  const [params, setParams] = useSearchParams()
   const editing = location.pathname.endsWith('/editar')
   const { id: propertyId, base, found } = useActiveProperty()
-  const record = editing ? getRecord(registroId) : undefined
-  const recordOk = !editing || (record && record.propertyId === propertyId)
-
-  const step = Math.min(4, Math.max(editing ? 2 : 1, Number(params.get('passo')) || (editing ? 2 : 1)))
-  function setStep(next: number) {
-    const updated = new URLSearchParams(params)
-    updated.set('passo', String(next))
-    setParams(updated)
-  }
-
-  const [mode, setMode] = useState<'individual' | 'lot'>(
-    record?.kind === 'Individual' || params.get('modo') === 'animal' ? 'individual' : 'lot',
-  )
-  const [quantity, setQuantity] = useState(record ? record.original : mode === 'individual' ? 1 : 38)
-  const [identification, setIdentification] = useState(record?.name ?? '')
-  const [formationDate, setFormationDate] = useState(record ? brToIso(record.formationDate) : TODAY_ISO)
-  const [origin, setOrigin] = useState<'birth' | 'purchase'>(
-    record?.origin === 'Nascimento' ? 'birth' : 'purchase',
-  )
-  const [acquisition, setAcquisition] = useState(
-    record?.acquisitionCost ? money(record.acquisitionCost) : '',
-  )
-  const [weight, setWeight] = useState('')
-  const [notes, setNotes] = useState(record?.notes ?? '')
-  const [attributes, setAttributes] = useState<Attribute[]>(
-    (record?.attributes ?? []).map((attribute, index) => ({ id: index + 1, ...attribute })),
-  )
-  const [files, setFiles] = useState<Attachment[]>(
-    (record?.documents ?? []).map((doc, index) => ({
-      id: index + 1,
-      name: doc.name,
-      size: doc.size,
-      type: doc.type === 'foto' ? 'image' : doc.type === 'planilha' ? 'sheet' : 'pdf',
-    })),
-  )
-  const [submitted, setSubmitted] = useState(false)
-  const [dangerOpen, setDangerOpen] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
-  const forcedState = params.get('estado')
-
-  useEffect(() => {
-    // Ao trocar de registro pela rota, recarrega os valores iniciais.
-    if (!record) return
-    setIdentification(record.name)
-    setMode(record.kind === 'Individual' ? 'individual' : 'lot')
-    setQuantity(record.original)
-  }, [record])
+  const { carga } = useRegistro(propertyId, editing ? registroId : undefined)
 
   if (!found) {
     return (
@@ -127,123 +115,255 @@ export default function AnimalFormPage() {
       </AppShell>
     )
   }
-  if (!recordOk || (editing && !record)) {
+  if (!editing) return <RecordForm key="novo" />
+  if (carga.estado === 'carregando') {
     return (
       <AppShell>
-        <StateView
-          type="empty"
-          title="Lote ou animal não encontrado"
-          text="Este registro não existe nesta propriedade. Volte ao rebanho e escolha outro."
-          actionLabel="Voltar para o rebanho"
-          onAction={() => navigate(`${base}/rebanho`)}
-        />
+        <StateView type="loading" title="Carregando o registro" text="Buscando os dados do lote ou animal." />
       </AppShell>
     )
   }
+  if (carga.estado === 'erro') {
+    return (
+      <AppShell>
+        {carga.naoEncontrado ? (
+          <StateView
+            type="empty"
+            title="Lote ou animal não encontrado"
+            text="Este registro não existe nesta propriedade. Volte ao rebanho e escolha outro."
+            actionLabel="Voltar para o rebanho"
+            onAction={() => navigate(`${base}/rebanho`)}
+          />
+        ) : (
+          <StateView type="error" onAction={() => window.location.reload()} />
+        )}
+      </AppShell>
+    )
+  }
+  return <RecordForm key={carga.dados.id} record={carga.dados} />
+}
+
+function RecordForm({ record }: { record?: RegistroDetalhe }) {
+  const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const { id: propertyId, base } = useActiveProperty()
+  const editing = Boolean(record)
+  const detailsOn =
+    recursoLigado('caracteristicasDoLote') ||
+    recursoLigado('documentosDoLote') ||
+    recursoLigado('anotacoesDoLote')
+  const bulkOn = recursoLigado('edicaoDosAnimais')
+  const pasturesOn = recursoLigado('pastos')
+  const today = hojeIso()
+
+  const steps = [
+    ...(editing ? [] : [{ number: 1, label: 'Como acompanha' }]),
+    { number: 2, label: 'Dados' },
+    ...(detailsOn ? [{ number: 3, label: 'Detalhes' }] : []),
+    { number: 4, label: 'Revisar' },
+  ]
+  const requested = Number(params.get('passo')) || steps[0].number
+  const step = steps.some((item) => item.number === requested)
+    ? requested
+    : requested === 3
+      ? 4
+      : steps[0].number
+  const stepIndex = steps.findIndex((item) => item.number === step)
+  function setStep(next: number) {
+    const updated = new URLSearchParams(params)
+    updated.set('passo', String(next))
+    setParams(updated)
+  }
+  const afterData = detailsOn ? 3 : 4
+
+  const [mode, setMode] = useState<'individual' | 'lot'>(
+    record ? (record.modo_registro === 'individual' ? 'individual' : 'lot') : params.get('modo') === 'animal' ? 'individual' : 'lot',
+  )
+  const [quantity, setQuantity] = useState(record ? record.cabecas_total : mode === 'individual' ? 1 : 10)
+  const [identification, setIdentification] = useState(record?.identificacao ?? '')
+  const [formationDate, setFormationDate] = useState(record?.data_formacao ?? today)
+  const [origin, setOrigin] = useState<OrigemRegistro>(record?.origem ?? 'aquisicao')
+  const [acquisition, setAcquisition] = useState(
+    record && Number(record.custo_aquisicao) > 0 ? decimalParaCampo(record.custo_aquisicao) : '',
+  )
+  const [weight, setWeight] = useState('')
+  const [animal, setAnimal] = useState<AnimalFields>(emptyAnimal)
+  const [notes, setNotes] = useState('')
+  const [attributes, setAttributes] = useState<Attribute[]>([])
+  const [files, setFiles] = useState<Attachment[]>([])
+  const [submitted, setSubmitted] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [serverErrors, setServerErrors] = useState<Partial<Record<ServerField, string>>>({})
+  const [dangerOpen, setDangerOpen] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
+
+  function clearServerError(field: ServerField) {
+    if (serverErrors[field]) setServerErrors({ ...serverErrors, [field]: undefined })
+  }
 
   const noun = mode === 'lot' ? 'lote' : 'animal'
-  const trimmed = identification.trim().toLowerCase()
-  const duplicate = recordsForProperty(propertyId, { includeInactive: true }).some(
-    (other) => other.name.toLowerCase() === trimmed && other.slug !== record?.slug,
-  )
-  const futureDate = formationDate > TODAY_ISO
+  const futureDate = formationDate > today
   const quantityError =
-    mode === 'lot' && !(Number.isInteger(quantity) && quantity >= 2)
+    serverErrors.quantidade ??
+    (mode === 'lot' && !(Number.isInteger(quantity) && quantity >= 2)
       ? 'Um lote precisa ter pelo menos 2 cabeças (número inteiro).'
-      : undefined
-  const identificationError = duplicate
-    ? 'Já existe um lote ou animal com este nome nesta propriedade.'
-    : submitted && !identification.trim()
-      ? 'Informe uma identificação.'
-      : undefined
-  const dateError = futureDate
-    ? 'A data de formação não pode ser futura.'
-    : submitted && !formationDate
-      ? 'Informe a data de formação.'
-      : undefined
+      : undefined)
+  const identificationError =
+    serverErrors.identificacao ?? (submitted && !identification.trim() ? 'Informe uma identificação.' : undefined)
+  const dateError =
+    serverErrors.data_formacao ??
+    (futureDate
+      ? 'A data de formação não pode ser futura.'
+      : submitted && !formationDate
+        ? 'Informe a data de formação.'
+        : undefined)
   const acquisitionError =
-    origin === 'purchase' && acquisition && !decimalPattern.test(acquisition.trim())
+    serverErrors.custo_aquisicao ??
+    (origin === 'aquisicao' && acquisition && !padraoDecimal.test(acquisition.trim())
       ? 'Use só números, com vírgula nos centavos. Ex.: 41.800,00'
-      : undefined
+      : undefined)
+  const weightText = mode === 'lot' ? weight : animal.peso
   const weightError =
-    weight && !decimalPattern.test(weight.trim()) ? 'Informe o peso em kg. Ex.: 320' : undefined
+    weightText && (!padraoDecimal.test(weightText.trim()) || Number(decimalParaApi(weightText)) <= 0)
+      ? 'Informe o peso em kg. Ex.: 320'
+      : undefined
+  const birthError =
+    serverErrors.data_nascimento ??
+    (animal.nascimento && animal.nascimento > today ? 'A data de nascimento não pode ser futura.' : undefined)
+  const tagError = serverErrors.brinco
   const step2Invalid =
-    !identification.trim() || duplicate || futureDate || !formationDate || Boolean(acquisitionError) || Boolean(weightError)
+    !identification.trim() ||
+    Boolean(serverErrors.identificacao) ||
+    futureDate ||
+    !formationDate ||
+    Boolean(acquisitionError) ||
+    (!editing && Boolean(weightError)) ||
+    (!editing && mode === 'individual' && (Boolean(birthError) || Boolean(tagError)))
 
   function next2() {
     setSubmitted(true)
     if (step2Invalid) return
-    setStep(3)
+    setStep(afterData)
   }
 
-  function finish() {
+  function animalPayload(): DadosDoAnimalApi {
+    return {
+      nome: animal.nome.trim(),
+      brinco: animal.brinco.trim(),
+      sexo: animal.sexo || null,
+      raca: animal.raca,
+      cor: animal.cor.trim(),
+      data_nascimento: animal.nascimento || null,
+      nascimento_estimado: Boolean(animal.nascimento) && animal.estimado,
+      observacao: animal.observacao.trim(),
+    }
+  }
+
+  async function finish() {
     setSubmitted(true)
     if (step2Invalid || (!editing && quantityError)) {
       setStep(!editing && quantityError ? 1 : 2)
       return
     }
-    // TODO(integração): criar o registro e um documento de animal para cada cabeça.
-    setToast(
-      editing
-        ? 'Alterações salvas.'
-        : mode === 'lot'
-          ? `Lote cadastrado. ${quantity} animais criados.`
-          : 'Animal cadastrado.',
-    )
-    window.setTimeout(
-      () =>
-        navigate(
-          `${base}/rebanho/${editing && record ? record.slug : mode === 'lot' ? 'lote-safra-24' : 'boi-047'}?aba=geral`,
-        ),
-      800,
-    )
+    const dados = {
+      identificacao: identification.trim(),
+      data_formacao: formationDate,
+      origem: origin,
+      custo_aquisicao: origin === 'aquisicao' && acquisition ? decimalParaApi(acquisition) : '0.00',
+    }
+    setSaving(true)
+    try {
+      const saved = record
+        ? await editarRegistro(propertyId, record.id, dados)
+        : await cadastrarRegistro(propertyId, {
+            ...dados,
+            modo_registro: mode === 'lot' ? 'lote' : 'individual',
+            quantidade: mode === 'lot' ? quantity : 1,
+            peso_inicial_kg: weightText ? decimalParaApi(weightText) : null,
+            ...(mode === 'individual' ? { animal: animalPayload() } : {}),
+          })
+      const aviso = record ? 'editado' : mode === 'lot' ? 'lote' : 'animal'
+      navigate(`${base}/rebanho/${saved.id}?aba=geral&salvo=${aviso}`)
+    } catch (erro) {
+      setSaving(false)
+      if (erro instanceof ApiError && erro.campo && erro.campo in stepOfField) {
+        const field = erro.campo as ServerField
+        setServerErrors({ ...serverErrors, [field]: erro.message })
+        setStep(editing && field === 'quantidade' ? 2 : stepOfField[field])
+        return
+      }
+      setToast(
+        erro instanceof ApiError && erro.status === 0
+          ? erro.message
+          : erro instanceof ApiError && [400, 409, 422].includes(erro.status)
+            ? erro.message
+            : 'Não foi possível salvar agora. Tente de novo em instantes.',
+      )
+    }
   }
 
-  const title = editing && record ? record.name : 'Cadastrar no rebanho'
-  const linked = record ? hasLinks(record) : false
+  async function confirmDanger() {
+    if (!record) return
+    const linked = record.tem_vinculos
+    try {
+      if (linked) await alterarAtivo(propertyId, record.id, false)
+      else await excluirRegistro(propertyId, record.id)
+      navigate(`${base}/rebanho`, {
+        state: { aviso: linked ? `${record.identificacao} inativado.` : `${record.identificacao} excluído.` },
+      })
+    } catch (erro) {
+      setDangerOpen(false)
+      setToast(
+        erro instanceof ApiError && erro.status === 409
+          ? erro.message
+          : `Não foi possível ${linked ? 'inativar' : 'excluir'} agora. Tente de novo.`,
+      )
+    }
+  }
+
+  const title = record ? record.identificacao : 'Cadastrar no rebanho'
+  const linked = record?.tem_vinculos ?? false
+  const detailUrl = record ? `${base}/rebanho/${record.id}?aba=geral` : `${base}/rebanho`
 
   return (
     <AppShell>
       <div className="record-form-page">
         <header className="record-form-heading">
-          <button
-            type="button"
-            className="back-link"
-            onClick={() =>
-              navigate(editing && record ? `${base}/rebanho/${record.slug}?aba=geral` : `${base}/rebanho`)
-            }
-          >
-            ← {editing ? `Voltar para ${record?.name}` : 'Voltar para o rebanho'}
+          <button type="button" className="back-link" onClick={() => navigate(detailUrl)}>
+            ← {record ? `Voltar para ${record.identificacao}` : 'Voltar para o rebanho'}
           </button>
           <span className="eyebrow">{editing ? `EDITAR ${noun.toUpperCase()}` : 'NOVO REGISTRO'}</span>
           <h1>{title}</h1>
           <p>Dados individuais são opcionais e não entram nos cálculos.</p>
         </header>
 
-        {forcedState === 'loading' || forcedState === 'error' ? (
-          <StateView
-            type={forcedState}
-            onAction={() => {
-              const updated = new URLSearchParams(params)
-              updated.delete('estado')
-              setParams(updated)
-            }}
-          />
-        ) : record?.locked ? (
+        {record?.status === 'vendido' ? (
           <SoldLockBanner
+            canCorrect={recursoLigado('correcaoJustificada')}
             item="Lote"
-            recordSlug={record.slug}
+            recordSlug={record.id}
             target="Dados do lote"
-            before={`${record.name} · formado em ${record.formationDate}`}
+            before={`${record.identificacao} · formado em ${isoParaBr(record.data_formacao)}`}
+          />
+        ) : record && !record.ativo ? (
+          <StateView
+            type="empty"
+            title={`${record.identificacao} está inativo`}
+            text="Reative o registro no detalhe ou no Rebanho para voltar a editá-lo."
+            actionLabel="Abrir o registro"
+            onAction={() => navigate(detailUrl)}
           />
         ) : (
           <>
-            <ol className="stepper stepper--four" aria-label={`Etapa ${step} de 4`}>
-              {['Como acompanha', 'Dados', 'Detalhes', 'Revisar'].map((label, index) => (
+            <ol
+              className={`stepper ${steps.length === 4 ? 'stepper--four' : ''}`}
+              aria-label={`Etapa ${stepIndex + 1} de ${steps.length}`}
+            >
+              {steps.map(({ number, label }, index) => (
                 <li
                   key={label}
-                  className={step >= index + 1 ? 'active' : ''}
-                  aria-current={step === index + 1 ? 'step' : undefined}
+                  className={stepIndex >= index ? 'active' : ''}
+                  aria-current={step === number ? 'step' : undefined}
                 >
                   <i>{index + 1}</i>
                   <b>{label}</b>
@@ -301,7 +421,10 @@ export default function AnimalFormPage() {
                       label="Quantas cabeças?"
                       inputMode="numeric"
                       value={quantity || ''}
-                      onChange={(event) => setQuantity(Number(event.target.value.replace(/\D/g, '')))}
+                      onChange={(event) => {
+                        clearServerError('quantidade')
+                        setQuantity(Number(event.target.value.replace(/\D/g, '')))
+                      }}
                       error={submitted || quantity ? quantityError : undefined}
                       suffix={<span className="field-suffix">cabeças</span>}
                     />
@@ -330,19 +453,16 @@ export default function AnimalFormPage() {
                   initial={{ opacity: 0, x: 12 }}
                   animate={{ opacity: 1, x: 0 }}
                 >
-                  {editing && record && (
+                  {record && (
                     <div className="locked-form-note">
                       <Beef aria-hidden="true" />
                       <span>
                         <strong>
-                          {record.kind === 'Individual'
+                          {record.modo_registro === 'individual'
                             ? 'Animal individual · 1 cabeça'
-                            : `Lote · ${record.original} cabeças · saldo ${record.balance}`}
+                            : `Lote · ${record.cabecas_total} cabeças · saldo ${record.saldo}`}
                         </strong>
-                        <small>
-                          O modo e a quantidade não mudam na edição. Para mudar a quantidade, registre
-                          uma entrada ou uma baixa em Movimentações.
-                        </small>
+                        <small>O modo e a quantidade não mudam na edição.</small>
                       </span>
                     </div>
                   )}
@@ -358,7 +478,11 @@ export default function AnimalFormPage() {
                       <Field
                         label="Identificação"
                         value={identification}
-                        onChange={(event) => setIdentification(event.target.value)}
+                        maxLength={80}
+                        onChange={(event) => {
+                          clearServerError('identificacao')
+                          setIdentification(event.target.value)
+                        }}
                         placeholder={mode === 'lot' ? 'Ex.: Lote Safra 25' : 'Ex.: Boi 048'}
                         error={identificationError}
                       />
@@ -366,8 +490,11 @@ export default function AnimalFormPage() {
                         label="Data de formação"
                         type="date"
                         value={formationDate}
-                        max={TODAY_ISO}
-                        onChange={(event) => setFormationDate(event.target.value)}
+                        max={today}
+                        onChange={(event) => {
+                          clearServerError('data_formacao')
+                          setFormationDate(event.target.value)
+                        }}
                         error={dateError}
                       />
                     </div>
@@ -375,9 +502,9 @@ export default function AnimalFormPage() {
                       <button
                         type="button"
                         role="radio"
-                        aria-checked={origin === 'birth'}
-                        className={origin === 'birth' ? 'active' : ''}
-                        onClick={() => setOrigin('birth')}
+                        aria-checked={origin === 'nascimento'}
+                        className={origin === 'nascimento' ? 'active' : ''}
+                        onClick={() => setOrigin('nascimento')}
                       >
                         <Beef aria-hidden="true" />
                         <span>
@@ -389,9 +516,9 @@ export default function AnimalFormPage() {
                       <button
                         type="button"
                         role="radio"
-                        aria-checked={origin === 'purchase'}
-                        className={origin === 'purchase' ? 'active' : ''}
-                        onClick={() => setOrigin('purchase')}
+                        aria-checked={origin === 'aquisicao'}
+                        className={origin === 'aquisicao' ? 'active' : ''}
+                        onClick={() => setOrigin('aquisicao')}
                       >
                         <Beef aria-hidden="true" />
                         <span>
@@ -401,21 +528,24 @@ export default function AnimalFormPage() {
                         <i />
                       </button>
                     </div>
-                    {origin === 'purchase' && (
+                    {origin === 'aquisicao' && (
                       <>
                         <Field
                           label="Custo de aquisição (opcional)"
                           inputMode="decimal"
                           value={acquisition}
                           placeholder="0,00"
-                          onChange={(event) => setAcquisition(event.target.value)}
+                          onChange={(event) => {
+                            clearServerError('custo_aquisicao')
+                            setAcquisition(event.target.value)
+                          }}
                           error={acquisitionError}
                           suffix={<span className="field-suffix">R$</span>}
                         />
                         <p className="field-help">Entra no custo do {noun}.</p>
                       </>
                     )}
-                    {mode === 'lot' ? (
+                    {!editing && mode === 'lot' && (
                       <>
                         <Field
                           label="Peso médio inicial (opcional)"
@@ -426,32 +556,41 @@ export default function AnimalFormPage() {
                           suffix={<span className="field-suffix">kg</span>}
                         />
                         <p className="field-help">Vale para todos os animais criados.</p>
-                        {!editing && (
+                        {bulkOn && (
                           <div className="optional-animal-block">
                             <div>
                               <strong>Para todos os animais (opcional)</strong>
                               <small>Você pode mudar animal por animal depois.</small>
                             </div>
                             <div className="form-grid">
-                              <SelectField label="Pasto" options={pastureOptions} />
+                              {pasturesOn && <SelectField label="Pasto" options={pastureOptions} />}
                               <SelectField label="Raça" options={breedOptions} />
                               <SelectField label="Sexo" options={['Macho', 'Fêmea']} />
                             </div>
                           </div>
                         )}
                       </>
-                    ) : (
-                      <IndividualFields record={record} />
+                    )}
+                    {!editing && mode === 'individual' && (
+                      <IndividualFields
+                        value={animal}
+                        onChange={(next) => {
+                          if (next.brinco !== animal.brinco) clearServerError('brinco')
+                          if (next.nascimento !== animal.nascimento) clearServerError('data_nascimento')
+                          setAnimal(next)
+                        }}
+                        today={today}
+                        weightError={weightError}
+                        birthError={birthError}
+                        tagError={tagError}
+                        pasturesOn={pasturesOn}
+                      />
                     )}
                   </section>
                   <div className="form-footer">
                     <Button
                       variant="ghost"
-                      onClick={() =>
-                        editing && record
-                          ? navigate(`${base}/rebanho/${record.slug}?aba=geral`)
-                          : setStep(1)
-                      }
+                      onClick={() => (record ? navigate(detailUrl) : setStep(1))}
                     >
                       {editing ? 'Cancelar' : 'Voltar'}
                     </Button>
@@ -460,7 +599,7 @@ export default function AnimalFormPage() {
                 </motion.section>
               )}
 
-              {step === 3 && (
+              {step === 3 && detailsOn && (
                 <motion.section
                   className="record-form"
                   key="details"
@@ -534,7 +673,6 @@ export default function AnimalFormPage() {
                       type="button"
                       className="document-upload"
                       onClick={() => {
-                        // TODO(integração): abrir o seletor de arquivos e enviar (até 10 MB).
                         setFiles([...files, { id: Date.now(), name: 'planilha_animais.xlsx', size: '42 KB', type: 'sheet' }])
                         setToast('Documento anexado.')
                       }}
@@ -610,13 +748,13 @@ export default function AnimalFormPage() {
                       </div>
                       <div>
                         <dt>Formação</dt>
-                        <dd>{isoToBr(formationDate)}</dd>
+                        <dd>{isoParaBr(formationDate) || '—'}</dd>
                       </div>
                       <div>
                         <dt>Origem</dt>
                         <dd>
-                          {origin === 'purchase' ? 'Compra (aquisição)' : 'Nascimento na propriedade'}
-                          {origin === 'purchase' && acquisition ? ` · R$ ${acquisition}` : ''}
+                          {origin === 'aquisicao' ? 'Compra (aquisição)' : 'Nascimento na propriedade'}
+                          {origin === 'aquisicao' && acquisition ? ` · R$ ${acquisition}` : ''}
                         </dd>
                       </div>
                       <div>
@@ -641,18 +779,24 @@ export default function AnimalFormPage() {
                     )}
                   </section>
                   <div className="form-footer">
-                    <Button variant="ghost" onClick={() => setStep(3)}>
+                    <Button variant="ghost" onClick={() => setStep(detailsOn ? 3 : 2)}>
                       Voltar
                     </Button>
-                    <Button onClick={finish}>
-                      {editing ? 'Salvar alterações' : mode === 'lot' ? 'Cadastrar lote' : 'Cadastrar animal'}
+                    <Button onClick={finish} disabled={saving}>
+                      {saving
+                        ? 'Salvando...'
+                        : editing
+                          ? 'Salvar alterações'
+                          : mode === 'lot'
+                            ? 'Cadastrar lote'
+                            : 'Cadastrar animal'}
                     </Button>
                   </div>
                 </motion.section>
               )}
             </AnimatePresence>
 
-            {editing && record && (
+            {record && (
               <section className="danger-zone">
                 <div>
                   <h2>Outras ações</h2>
@@ -678,32 +822,24 @@ export default function AnimalFormPage() {
         <Modal
           open={dangerOpen}
           onClose={() => setDangerOpen(false)}
-          title={linked ? `Inativar ${record.name}?` : `Excluir ${record.name}?`}
+          title={linked ? `Inativar ${record.identificacao}?` : `Excluir ${record.identificacao}?`}
         >
           <p className="modal-copy">
             {linked
               ? `O ${noun} sai das listas de escolha, mas animais, custos, vendas e movimentações são preservados. Você pode reativá-lo com “Mostrar inativos” no Rebanho.`
-              : `O ${noun} será removido. Esta ação não pode ser desfeita.`}
+              : `O ${noun} e os animais dele serão removidos. Esta ação não pode ser desfeita.`}
           </p>
           <div className="modal__actions">
             <Button variant="ghost" onClick={() => setDangerOpen(false)}>
               Cancelar
             </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                // TODO(integração): inativar ou excluir o registro na API.
-                setDangerOpen(false)
-                setToast(linked ? `${record.name} inativado.` : `${record.name} excluído.`)
-                window.setTimeout(() => navigate(`${base}/rebanho`), 800)
-              }}
-            >
+            <Button variant="danger" onClick={confirmDanger}>
               {linked ? `Inativar ${noun}` : `Excluir ${noun}`}
             </Button>
           </div>
         </Modal>
       )}
-      <Toast message={toast} onClose={() => setToast(null)} />
+      <Toast message={toast} tone="error" onClose={() => setToast(null)} />
     </AppShell>
   )
 }
@@ -711,16 +847,18 @@ export default function AnimalFormPage() {
 function SelectField({
   label,
   options,
-  defaultValue = '',
+  value,
+  onChange,
 }: {
   label: string
   options: string[]
-  defaultValue?: string
+  value?: string
+  onChange?: (value: string) => void
 }) {
   return (
     <label className="select-field">
       <span>{label}</span>
-      <select defaultValue={defaultValue}>
+      <select value={value} onChange={(event) => onChange?.(event.target.value)}>
         <option value="">Não informar</option>
         {options.map((option) => (
           <option key={option}>{option}</option>
@@ -730,11 +868,25 @@ function SelectField({
   )
 }
 
-function IndividualFields({ record }: { record?: LivestockRecord }) {
-  const tag = record?.attributes.find((a) => a.name === 'Brinco')?.value ?? ''
-  const [note, setNote] = useState('')
-  const [birth, setBirth] = useState(record ? '2024-04-15' : '')
-  const birthError = birth > TODAY_ISO ? 'A data de nascimento não pode ser futura.' : undefined
+function IndividualFields({
+  value,
+  onChange,
+  today,
+  weightError,
+  birthError,
+  tagError,
+  pasturesOn,
+}: {
+  value: AnimalFields
+  onChange: (value: AnimalFields) => void
+  today: string
+  weightError?: string
+  birthError?: string
+  tagError?: string
+  pasturesOn: boolean
+}) {
+  const set = <K extends keyof AnimalFields>(key: K, next: AnimalFields[K]) =>
+    onChange({ ...value, [key]: next })
   return (
     <div className="individual-fields">
       <div>
@@ -742,34 +894,61 @@ function IndividualFields({ record }: { record?: LivestockRecord }) {
         <small>Nenhum destes campos entra nos cálculos.</small>
       </div>
       <div className="form-grid">
-        <Field label="Nome" defaultValue={record?.name ?? ''} />
-        <Field label="Brinco" inputMode="numeric" defaultValue={tag} />
-        <SelectField label="Sexo" options={['Macho', 'Fêmea']} defaultValue={record ? 'Macho' : ''} />
-        <SelectField label="Raça" options={breedOptions} defaultValue={record?.breed ?? ''} />
-        <Field label="Cor" defaultValue={record ? 'Branca' : ''} />
+        <Field label="Nome" maxLength={80} value={value.nome} onChange={(e) => set('nome', e.target.value)} />
+        <Field
+          label="Brinco"
+          inputMode="numeric"
+          maxLength={40}
+          value={value.brinco}
+          onChange={(e) => set('brinco', e.target.value)}
+          error={tagError}
+        />
+        <label className="select-field">
+          <span>Sexo</span>
+          <select value={value.sexo} onChange={(e) => set('sexo', e.target.value as AnimalFields['sexo'])}>
+            <option value="">Não informar</option>
+            <option value="macho">Macho</option>
+            <option value="femea">Fêmea</option>
+          </select>
+        </label>
+        <SelectField label="Raça" options={breedOptions} value={value.raca} onChange={(raca) => set('raca', raca)} />
+        <Field label="Cor" maxLength={40} value={value.cor} onChange={(e) => set('cor', e.target.value)} />
         <Field
           label="Data de nascimento"
           type="date"
-          max={TODAY_ISO}
-          value={birth}
-          onChange={(event) => setBirth(event.target.value)}
+          max={today}
+          value={value.nascimento}
+          onChange={(e) => set('nascimento', e.target.value)}
           error={birthError}
         />
         <label className="approximate-check">
-          <input type="checkbox" defaultChecked={Boolean(record)} />
+          <input
+            type="checkbox"
+            checked={value.estimado}
+            disabled={!value.nascimento}
+            onChange={(e) => set('estimado', e.target.checked)}
+          />
           Data aproximada
         </label>
         <Field
           label="Peso inicial"
           inputMode="decimal"
+          value={value.peso}
+          onChange={(e) => set('peso', e.target.value)}
+          error={weightError}
           suffix={<span className="field-suffix">kg</span>}
         />
-        <SelectField label="Pasto" options={pastureOptions} defaultValue={record?.pasture ?? ''} />
+        {pasturesOn && <SelectField label="Pasto" options={pastureOptions} />}
       </div>
       <label className="textarea-field">
         <span>Observação</span>
-        <textarea maxLength={200} rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
-        <small aria-live="polite">{note.length}/200 caracteres</small>
+        <textarea
+          maxLength={200}
+          rows={3}
+          value={value.observacao}
+          onChange={(e) => set('observacao', e.target.value)}
+        />
+        <small aria-live="polite">{value.observacao.length}/200 caracteres</small>
       </label>
     </div>
   )
