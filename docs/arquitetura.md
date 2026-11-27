@@ -96,13 +96,15 @@ Os recursos devem respeitar a propriedade como fronteira:
 | --- | --- |
 | Acesso | POST auth/register, auth/login, auth/refresh e auth/logout |
 | Propriedades | GET/POST properties, GET/PATCH properties/{id}, membros e convites (aceite em invites/{token}) |
-| Rebanho | registros de estoque, animais, pastos, movimentações e pesagens |
+| Rebanho | GET/POST properties/{id}/records, GET/PATCH/DELETE records/{id}, PUT records/{id}/situacao e records/{id}/ativo (pacote 4); pastos, movimentações e pesagens depois |
 | Custos | notas (com a foto), categorias, fornecedores, custos, recorrências e projeção |
 | Vendas | compradores, vendas, ofertas e simulações por registro |
 | Mercado | cotações manuais e cotação de referência |
 | Painel | resumo da propriedade |
 
 Exceto acesso, convites e a lista das próprias propriedades, todo recurso fica sob /properties/{property_id}/. Uma dependência do FastAPI resolve a propriedade ativa a partir da rota, confere o vínculo do usuário autenticado e entrega ao caso de uso o vínculo com o papel (RN31, RN37). Os repositórios sempre filtram por propriedade, então um id de outra propriedade é tratado como inexistente (404).
+
+Os erros de regra seguem o formato do FastAPI (`detail` com a mensagem) e, quando a causa é um campo do formulário, trazem também `campo` (por exemplo, `identificacao` ou `brinco` num 409). O front-end usa esse campo para mostrar o erro no lugar certo (`ApiError.campo`).
 
 ## Regras e integridade
 
