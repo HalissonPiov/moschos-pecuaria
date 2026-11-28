@@ -13,9 +13,9 @@ O front-end (Vite) e a API (FastAPI) rodam em portas diferentes no desenvolvimen
 
 - A senha é guardada com **Argon2id**, pela biblioteca `pwdlib`.
 - O login devolve um **token de acesso JWT de curta duração** (15 minutos), que o front-end mantém só em memória e envia no cabeçalho `Authorization: Bearer`.
-- O login também grava um **refresh token JWT** (7 dias) em cookie `HttpOnly`, `SameSite=Strict`, `Secure` fora do desenvolvimento e com `Path=/api/v1/auth`. `POST /auth/refresh` lê o cookie e devolve um novo token de acesso. `POST /auth/logout` apaga o cookie.
+- O login também grava um **refresh token JWT** (7 dias) em cookie `HttpOnly`, `SameSite=Strict`, `Secure` fora do desenvolvimento e com `Path=/auth`. `POST /auth/refresh` lê o cookie e devolve um novo token de acesso. `POST /auth/logout` apaga o cookie.
 - Os tokens são assinados com `SECRET_KEY` (HS256), pela biblioteca `PyJWT`.
-- No desenvolvimento, o Vite faz **proxy** de `/api` para `http://localhost:8000`, e `VITE_API_URL` passa a ser `/api/v1`. Assim o navegador vê front-end e API na mesma origem. Na implantação, a mesma origem é obtida com um proxy reverso (rewrite) na frente da API.
+- No desenvolvimento, o Vite faz **proxy** das rotas da API (`/auth`, `/properties`, `/health`) para `http://localhost:8000`, e `VITE_API_URL` fica vazio. Assim o navegador vê front-end e API na mesma origem. No Docker e na implantação, a mesma origem é obtida com o Nginx que serve o front-end e encaminha essas rotas à API.
 
 ## Alternativas consideradas
 
@@ -27,7 +27,11 @@ O front-end (Vite) e a API (FastAPI) rodam em portas diferentes no desenvolvimen
 ## Consequências
 
 - Um token de acesso vazado vale no máximo 15 minutos, e o refresh token não fica acessível a JavaScript.
-- Como o cookie é `SameSite=Strict` e só é enviado para `/api/v1/auth`, uma página de outro site não consegue usá-lo para chamar a API.
+- Como o cookie é `SameSite=Strict` e só é enviado para `/auth`, uma página de outro site não consegue usá-lo para chamar a API.
 - **Limitação aceita:** o refresh token não é gravado no banco. Por isso o logout não invalida um refresh token já copiado, que continua valendo até expirar. Se for preciso revogar sessões (por exemplo, ao remover um membro, RN37), criar uma tabela de refresh tokens com hash, como já é feito em `recuperacao_senha`.
 - A remoção de um membro tem efeito imediato mesmo assim, porque toda rota confere o vínculo com a propriedade a cada requisição (ADR 0002).
 - A fazer no pacote 3: dependências `pwdlib[argon2]` e `PyJWT`; proxy em `vite.config.ts`; troca de `VITE_API_URL`; o cliente HTTP do front-end renova o token de acesso uma vez ao receber 401 e repete a requisição.
+
+## Atualização em 27/11/2026
+
+As rotas deixaram o prefixo `/api/v1` (por exemplo, `/api/v1/auth/login` passou a `/auth/login`), e o cookie passou a `Path=/auth`. O proxy do Vite e o Nginx do Docker encaminham à API só os caminhos dela, listados em `frontend/vite.config.ts` e `frontend/nginx.conf`. As telas usam caminhos em português, então não há conflito. A decisão de mesma origem e cookie `SameSite=Strict` não muda.

@@ -11,7 +11,7 @@ Isso significa que toda requisição precisa responder a duas perguntas: qual é
 
 ## Decisão
 
-- Todo recurso de uma propriedade fica sob `/api/v1/properties/{property_id}/...`. As exceções são as rotas de autenticação, a lista das próprias propriedades e o aceite de convite.
+- Todo recurso de uma propriedade fica sob `/properties/{property_id}/...` (até 27/11/2026, com o prefixo `/api/v1`). As exceções são as rotas de autenticação, a lista das próprias propriedades e o aceite de convite.
 - Uma dependência do FastAPI (`CurrentMembership`) lê o `property_id` da rota e busca o vínculo do usuário autenticado em `usuario_propriedade`. Se o vínculo não existir ou a propriedade estiver inativa, a resposta é **404**. Se existir, a dependência entrega ao caso de uso o vínculo, com o id da propriedade e o papel.
 - Os repositórios recebem sempre o `propriedade_id` e filtram por ele. Um id de outra propriedade é tratado como inexistente (404), e não como proibido (403), para não revelar que o registro existe.
 - O front-end guarda a última propriedade escolhida para abrir nela no próximo acesso. Essa informação é só uma preferência de tela; a autorização não depende dela.
