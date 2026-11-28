@@ -60,7 +60,7 @@ def fazenda(api: TestClient) -> tuple[dict[str, str], str]:
     """Usuário com uma propriedade: cabeçalho e caminho dos registros dela."""
     joao = entrar(api, "joao@exemplo.com")
     propriedade = cadastrar(api, joao)
-    return joao, f"/api/v1/properties/{propriedade['id']}/records"
+    return joao, f"/properties/{propriedade['id']}/records"
 
 
 def criar(api: TestClient, fazenda: tuple[dict[str, str], str], **dados: object) -> dict:
@@ -186,7 +186,7 @@ def test_mesma_identificacao_em_outra_propriedade(api: TestClient) -> None:
     for cabecalho in (joao, ana):
         propriedade = cadastrar(api, cabecalho)
         resposta = api.post(
-            f"/api/v1/properties/{propriedade['id']}/records", json=LOTE, headers=cabecalho
+            f"/properties/{propriedade['id']}/records", json=LOTE, headers=cabecalho
         )
         assert resposta.status_code == 201
 
@@ -492,12 +492,12 @@ def test_registro_de_outra_propriedade_responde_404(api: TestClient) -> None:
     ana = entrar(api, "ana@exemplo.com")
     da_ana = cadastrar(api, ana)
     do_joao = cadastrar(api, joao)
-    lote = api.post(f"/api/v1/properties/{da_ana['id']}/records", json=LOTE, headers=ana).json()
+    lote = api.post(f"/properties/{da_ana['id']}/records", json=LOTE, headers=ana).json()
 
     # João na própria propriedade, mas com o id do registro da Ana.
-    alheio = f"/api/v1/properties/{do_joao['id']}/records/{lote['id']}"
+    alheio = f"/properties/{do_joao['id']}/records/{lote['id']}"
     # João na propriedade da Ana.
-    na_propriedade_dela = f"/api/v1/properties/{da_ana['id']}/records"
+    na_propriedade_dela = f"/properties/{da_ana['id']}/records"
 
     assert api.get(alheio, headers=joao).status_code == 404
     assert api.patch(alheio, json=LOTE, headers=joao).status_code == 404
@@ -509,7 +509,7 @@ def test_registro_de_outra_propriedade_responde_404(api: TestClient) -> None:
 
 
 def test_sem_token_responde_401(api: TestClient) -> None:
-    assert api.get("/api/v1/properties/1/records").status_code == 401
+    assert api.get("/properties/1/records").status_code == 401
 
 
 def test_lote_grande_cria_os_animais_numa_so_transacao(

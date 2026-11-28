@@ -273,7 +273,7 @@ O modelo de dados e os requisitos v2 já resolveram o vínculo usuário–propri
 
 | # | Decisão | Recomendação | Bloqueia |
 | --- | --- | --- | --- |
-| 1 | Autenticação | JWT de acesso curto e refresh token em cookie httpOnly; o Vite faz proxy de /api para a API ficar na mesma origem | Pacote 3 |
+| 1 | Autenticação | JWT de acesso curto e refresh token em cookie httpOnly; o Vite (e o Nginx no Docker) faz proxy das rotas da API para ela ficar na mesma origem | Pacote 3 |
 | 2 | Propriedade ativa | No caminho da URL (`/properties/{id}/...`), validada por uma dependência que confere o vínculo; o front guarda a última escolhida | Pacotes 3 a 9 |
 | 3 | Status do registro | Gravar só a decisão do produtor e derivar "Parcialmente vendido", "Vendido" e "Encerrado" (ajuste A3 do modelo) | Pacotes 4 e 7 |
 | 4 | Custo alocado | Valor gravado e recalculado pelo serviço de domínio a cada mudança que o afete; a última venda absorve os centavos | Pacote 7 |

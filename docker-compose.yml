@@ -22,13 +22,22 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-moschos}:${POSTGRES_PASSWORD:-moschos}@db:5432/${POSTGRES_DB:-moschos}
-      FRONTEND_ORIGINS: http://localhost:5173,http://localhost:4173
+      FRONTEND_ORIGINS: http://localhost:5173,http://localhost:4173,http://localhost:${WEB_PORT:-3000}
     depends_on:
       db:
         condition: service_healthy
     ports:
       # Outra porta no computador, se a 8000 já estiver em uso: API_PORT=8001 no .env
       - "${API_PORT:-8000}:8000"
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      # O app abre em http://localhost:3000 (WEB_PORT no .env para mudar).
+      # O Nginx serve as telas e encaminha /auth, /properties e /health à API.
+      - "${WEB_PORT:-3000}:80"
 
 volumes:
   postgres-data:

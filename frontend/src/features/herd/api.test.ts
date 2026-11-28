@@ -46,7 +46,7 @@ describe("adaptador do rebanho", () => {
 
     const [registro] = await listarRegistros("12");
 
-    expect(chamada(fetchMock).url).toBe("/api/v1/properties/12/records?incluir_inativos=true");
+    expect(chamada(fetchMock).url).toBe("/properties/12/records?incluir_inativos=true");
     expect(registro.id).toBe("7");
   });
 
@@ -55,7 +55,7 @@ describe("adaptador do rebanho", () => {
 
     await obterRegistro("12", "7/../9");
 
-    expect(chamada(fetchMock).url).toBe("/api/v1/properties/12/records/7%2F..%2F9");
+    expect(chamada(fetchMock).url).toBe("/properties/12/records/7%2F..%2F9");
   });
 
   it("cadastra com POST e edita com PATCH", async () => {
@@ -71,12 +71,12 @@ describe("adaptador do rebanho", () => {
     await editarRegistro("12", "7", dados);
 
     expect(chamada(fetchMock, 0)).toMatchObject({
-      url: "/api/v1/properties/12/records",
+      url: "/properties/12/records",
       metodo: "POST",
       corpo: { modo_registro: "lote", quantidade: 10 },
     });
     expect(chamada(fetchMock, 1)).toMatchObject({
-      url: "/api/v1/properties/12/records/7",
+      url: "/properties/12/records/7",
       metodo: "PATCH",
       corpo: dados,
     });
@@ -94,15 +94,15 @@ describe("adaptador do rebanho", () => {
     await excluirRegistro("12", "7");
 
     expect(chamada(fetchMock, 0)).toMatchObject({
-      url: "/api/v1/properties/12/records/7/situacao",
+      url: "/properties/12/records/7/situacao",
       metodo: "PUT",
       corpo: { situacao_producao: "pronto_para_venda" },
     });
     expect(chamada(fetchMock, 1)).toMatchObject({
-      url: "/api/v1/properties/12/records/7/ativo",
+      url: "/properties/12/records/7/ativo",
       metodo: "PUT",
       corpo: { ativo: false },
     });
-    expect(chamada(fetchMock, 2)).toMatchObject({ url: "/api/v1/properties/12/records/7", metodo: "DELETE" });
+    expect(chamada(fetchMock, 2)).toMatchObject({ url: "/properties/12/records/7", metodo: "DELETE" });
   });
 });

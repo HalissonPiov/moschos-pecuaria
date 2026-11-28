@@ -25,7 +25,7 @@ def client() -> Iterator[TestClient]:
 
 
 def test_health_check(client: TestClient) -> None:
-    response = client.get("/api/v1/health")
+    response = client.get("/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
@@ -34,7 +34,7 @@ def test_health_check(client: TestClient) -> None:
 def test_database_health_check(client: TestClient) -> None:
     app.dependency_overrides[get_db] = lambda: FakeSession()
 
-    response = client.get("/api/v1/health/db")
+    response = client.get("/health/db")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
@@ -44,7 +44,7 @@ def test_database_health_check_when_database_is_down(client: TestClient) -> None
     error = OperationalError("SELECT 1", {}, Exception("connection refused"))
     app.dependency_overrides[get_db] = lambda: FakeSession(error)
 
-    response = client.get("/api/v1/health/db")
+    response = client.get("/health/db")
 
     assert response.status_code == 503
     assert response.json() == {"detail": "Banco de dados indisponível."}

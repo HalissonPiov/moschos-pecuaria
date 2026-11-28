@@ -28,7 +28,7 @@ O MVP tem poucos usuários, mas regras importantes de saldo, venda parcial, cust
 | Papel | Local | Responsabilidade |
 | --- | --- | --- |
 | View | frontend/src/features e shared/ui | Interação, acessibilidade e estado de tela |
-| Controller | backend/app/api/v1/endpoints | HTTP, autenticação, entrada e resposta |
+| Controller | backend/app/api/endpoints | HTTP, autenticação, entrada e resposta |
 | Model | domain e infrastructure/database | Regras e persistência |
 | Caso de uso | backend/app/application | Coordenação da transação e das regras |
 
@@ -47,7 +47,7 @@ moschos-pecuaria/
 │       └── styles/                    # estilos por área (acesso, rebanho, custos, vendas)
 ├── backend/
 │   ├── app/
-│   │   ├── api/v1/endpoints/          # controllers HTTP
+│   │   ├── api/endpoints/             # controllers HTTP
 │   │   ├── application/               # casos de uso por domínio
 │   │   ├── domain/                    # entidades e regras puras
 │   │   ├── infrastructure/database/   # SQLAlchemy e sessão
@@ -88,14 +88,14 @@ As funções do protótipo que o modelo de dados v2 não sustenta (M1 a M7, por 
 
 ## Fronteira HTTP
 
-A URL da API vem de VITE_API_URL no arquivo frontend/.env, com o padrão relativo /api/v1. No desenvolvimento, o Vite encaminha /api para http://localhost:8000 (proxy), e na implantação um proxy reverso faz o mesmo: front-end e API ficam na mesma origem, como exige o cookie de renovação SameSite=Strict (ADR 0001). Os endpoints GET /health (API no ar) e GET /health/db (conexão com o PostgreSQL) já existem para validar a comunicação.
+As rotas da API não têm prefixo de versão: /auth, /properties e /health (desde 27/11/2026; antes, /api/v1). O front-end as chama na mesma origem (VITE_API_URL vazio em frontend/.env). No desenvolvimento, o Vite encaminha esses caminhos para http://localhost:8000 (proxy); no Docker, o Nginx do serviço web faz o mesmo. Assim front-end e API ficam na mesma origem, como exige o cookie de renovação SameSite=Strict (ADR 0001). As telas usam caminhos em português (/entrar, /propriedades, /fazenda/...), então não há conflito; a lista de caminhos da API fica em frontend/vite.config.ts e frontend/nginx.conf, que devem ser mantidos iguais. Os endpoints GET /health (API no ar) e GET /health/db (conexão com o PostgreSQL) validam a comunicação.
 
 Os recursos devem respeitar a propriedade como fronteira:
 
 | Domínio | Recursos iniciais |
 | --- | --- |
 | Acesso | POST auth/register, auth/login, auth/refresh e auth/logout |
-| Propriedades | GET/POST properties, GET/PATCH properties/{id}, membros e convites (aceite em invites/{token}) |
+| Propriedades | GET/POST properties, GET/PATCH properties/{id}, membros e convites (aceite em invites/{token}; incluir invites na lista de caminhos da API quando o A5 entrar) |
 | Rebanho | GET/POST properties/{id}/records, GET/PATCH/DELETE records/{id}, PUT records/{id}/situacao e records/{id}/ativo (pacote 4); pastos, movimentações e pesagens depois |
 | Custos | notas (com a foto), categorias, fornecedores, custos, recorrências e projeção |
 | Vendas | compradores, vendas, ofertas e simulações por registro |

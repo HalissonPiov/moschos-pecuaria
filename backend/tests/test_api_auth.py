@@ -14,7 +14,7 @@ CONTA = {"nome": "João Batista", "email": "joao@exemplo.com", "senha": "pasto-v
 
 
 def cadastrar(api: TestClient, **dados: str):
-    return api.post("/api/v1/auth/register", json={**CONTA, **dados})
+    return api.post("/auth/register", json={**CONTA, **dados})
 
 
 def test_cadastro_cria_conta_ativa_e_abre_a_sessao(api: TestClient, session: Session) -> None:
@@ -37,7 +37,7 @@ def test_cookie_de_renovacao_segue_o_adr_0001(api: TestClient) -> None:
     assert cookie.startswith(f"{NOME_COOKIE_REFRESH}=")
     assert "HttpOnly" in cookie
     assert "SameSite=strict" in cookie
-    assert "Path=/api/v1/auth" in cookie
+    assert "Path=/auth" in cookie
     assert "Max-Age=604800" in cookie
 
 
@@ -62,9 +62,7 @@ def test_cadastro_valida_os_campos(api: TestClient, dados: dict[str, str]) -> No
 def test_login_com_senha_certa_abre_a_sessao(api: TestClient) -> None:
     cadastrar(api)
 
-    resposta = api.post(
-        "/api/v1/auth/login", json={"email": "JOAO@exemplo.com", "senha": CONTA["senha"]}
-    )
+    resposta = api.post("/auth/login", json={"email": "JOAO@exemplo.com", "senha": CONTA["senha"]})
 
     assert resposta.status_code == 200
     assert resposta.json()["usuario"]["email"] == "joao@exemplo.com"
@@ -84,7 +82,7 @@ def test_login_recusado_nao_revela_se_o_email_existe(
 ) -> None:
     cadastrar(api)
 
-    resposta = api.post("/api/v1/auth/login", json=credenciais)
+    resposta = api.post("/auth/login", json=credenciais)
 
     assert resposta.status_code == 401
     assert resposta.json() == {"detail": "E-mail ou senha incorretos."}
@@ -95,9 +93,7 @@ def test_conta_inativa_nao_entra(api: TestClient, session: Session) -> None:
     session.scalar(select(Usuario).where(Usuario.email == CONTA["email"])).ativo = False
     session.flush()
 
-    resposta = api.post(
-        "/api/v1/auth/login", json={"email": CONTA["email"], "senha": CONTA["senha"]}
-    )
+    resposta = api.post("/auth/login", json={"email": CONTA["email"], "senha": CONTA["senha"]})
 
     assert resposta.status_code == 401
 
@@ -105,18 +101,15 @@ def test_conta_inativa_nao_entra(api: TestClient, session: Session) -> None:
 def test_renovacao_pelo_cookie_devolve_novo_token(api: TestClient) -> None:
     cadastrar(api)  # o TestClient guarda o cookie
 
-    resposta = api.post("/api/v1/auth/refresh")
+    resposta = api.post("/auth/refresh")
 
     assert resposta.status_code == 200
     token = resposta.json()["access_token"]
-    assert (
-        api.get("/api/v1/properties", headers={"Authorization": f"Bearer {token}"}).status_code
-        == 200
-    )
+    assert api.get("/properties", headers={"Authorization": f"Bearer {token}"}).status_code == 200
 
 
 def test_renovacao_sem_cookie_pede_login(api: TestClient) -> None:
-    resposta = api.post("/api/v1/auth/refresh")
+    resposta = api.post("/auth/refresh")
 
     assert resposta.status_code == 401
     assert resposta.json() == {"detail": "Sua sessão expirou. Entre novamente."}
@@ -127,7 +120,7 @@ def test_token_de_acesso_nao_serve_como_cookie_de_renovacao(api: TestClient) -> 
     api.cookies.clear()
     api.cookies.set(NOME_COOKIE_REFRESH, criar_token(usuario_id, "access"))
 
-    resposta = api.post("/api/v1/auth/refresh")
+    resposta = api.post("/auth/refresh")
 
     assert resposta.status_code == 401
 
@@ -136,7 +129,7 @@ def test_cookie_de_renovacao_nao_serve_como_token_de_acesso(api: TestClient) -> 
     usuario_id = cadastrar(api).json()["usuario"]["id"]
     renovacao = criar_token(usuario_id, "refresh")
 
-    resposta = api.get("/api/v1/properties", headers={"Authorization": f"Bearer {renovacao}"})
+    resposta = api.get("/properties", headers={"Authorization": f"Bearer {renovacao}"})
 
     assert resposta.status_code == 401
 
@@ -144,10 +137,10 @@ def test_cookie_de_renovacao_nao_serve_como_token_de_acesso(api: TestClient) -> 
 def test_logout_apaga_o_cookie(api: TestClient) -> None:
     cadastrar(api)
 
-    resposta = api.post("/api/v1/auth/logout")
+    resposta = api.post("/auth/logout")
 
     assert resposta.status_code == 204
     cookie = resposta.headers["set-cookie"]
     assert cookie.startswith(f'{NOME_COOKIE_REFRESH}=""') or "Max-Age=0" in cookie
-    assert "Path=/api/v1/auth" in cookie
-    assert api.post("/api/v1/auth/refresh").status_code == 401
+    assert "Path=/auth" in cookie
+    assert api.post("/auth/refresh").status_code == 401

@@ -87,8 +87,8 @@ describe("apiClient", () => {
 });
 
 describe("apiClient · sessão (ADR 0001)", () => {
-  it("usa a API pelo caminho relativo do proxy, por padrão", () => {
-    expect(env.apiUrl).toBe("/api/v1");
+  it("usa a API na mesma origem do front-end, por padrão", () => {
+    expect(env.apiUrl).toBe("");
   });
 
   it("envia o token de acesso guardado em memória", async () => {

@@ -19,7 +19,7 @@ describe("adaptador de autenticação", () => {
     );
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/v1/auth/login");
+    expect(url).toBe("/auth/login");
     expect(init?.body).toBe(JSON.stringify({ email: "ana@exemplo.com", senha: "pasto-verde-2026" }));
     expect(getAccessToken()).toBe("acesso-7");
   });
@@ -31,7 +31,7 @@ describe("adaptador de autenticação", () => {
 
     await criarConta({ nome: "Ana Batista", email: "ana@exemplo.com", senha: "pasto-verde-2026" });
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/auth/register");
+    expect(fetchMock.mock.calls[0][0]).toBe("/auth/register");
     expect(getAccessToken()).toBe("acesso-7");
   });
 
