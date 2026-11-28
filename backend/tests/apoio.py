@@ -17,7 +17,7 @@ NOVA = {
 def entrar(api: TestClient, email: str) -> dict[str, str]:
     """Cria uma conta e devolve o cabeçalho com o token de acesso dela."""
     resposta = api.post(
-        "/api/v1/auth/register",
+        "/auth/register",
         json={"nome": email.split("@")[0].title(), "email": email, "senha": "pasto-verde-2026"},
     )
     assert resposta.status_code == 201
@@ -25,6 +25,6 @@ def entrar(api: TestClient, email: str) -> dict[str, str]:
 
 
 def cadastrar(api: TestClient, cabecalho: dict[str, str], **dados: object) -> dict:
-    resposta = api.post("/api/v1/properties", json={**NOVA, **dados}, headers=cabecalho)
+    resposta = api.post("/properties", json={**NOVA, **dados}, headers=cabecalho)
     assert resposta.status_code == 201, resposta.text
     return resposta.json()

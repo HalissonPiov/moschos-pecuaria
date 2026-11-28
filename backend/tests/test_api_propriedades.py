@@ -59,7 +59,7 @@ def test_titularidade_fica_confirmada_quando_um_proprietario_entra(
     ana = entrar(api, "ana@exemplo.com")
     joao = entrar(api, "joao@exemplo.com")
     propriedade_id = cadastrar(api, ana, papel="gestor")["id"]
-    joao_id = api.post("/api/v1/auth/refresh").json()["usuario"]["id"]
+    joao_id = api.post("/auth/refresh").json()["usuario"]["id"]
     # O convite (A5) ainda não existe: o vínculo do proprietário é criado direto no banco.
     session.add(
         UsuarioPropriedade(
@@ -72,8 +72,8 @@ def test_titularidade_fica_confirmada_quando_um_proprietario_entra(
     )
     session.flush()
 
-    vista_pela_ana = api.get(f"/api/v1/properties/{propriedade_id}", headers=ana).json()
-    vista_pelo_joao = api.get(f"/api/v1/properties/{propriedade_id}", headers=joao).json()
+    vista_pela_ana = api.get(f"/properties/{propriedade_id}", headers=ana).json()
+    vista_pelo_joao = api.get(f"/properties/{propriedade_id}", headers=joao).json()
 
     assert vista_pela_ana["titularidade"] == "confirmada"
     assert vista_pela_ana["papel"] == "gestor"
@@ -98,7 +98,7 @@ def test_titularidade_fica_confirmada_quando_um_proprietario_entra(
 def test_cadastro_valida_os_campos(api: TestClient, alteracao: dict[str, object]) -> None:
     joao = entrar(api, "joao@exemplo.com")
 
-    resposta = api.post("/api/v1/properties", json={**NOVA, **alteracao}, headers=joao)
+    resposta = api.post("/properties", json={**NOVA, **alteracao}, headers=joao)
 
     assert resposta.status_code == 422
 
@@ -106,7 +106,7 @@ def test_cadastro_valida_os_campos(api: TestClient, alteracao: dict[str, object]
 def test_cadastro_recusa_termo_de_outra_versao(api: TestClient) -> None:
     joao = entrar(api, "joao@exemplo.com")
 
-    resposta = api.post("/api/v1/properties", json={**NOVA, "versao_termo": "0.9"}, headers=joao)
+    resposta = api.post("/properties", json={**NOVA, "versao_termo": "0.9"}, headers=joao)
 
     assert resposta.status_code == 422
     assert "termo" in resposta.json()["detail"]
@@ -123,13 +123,13 @@ def test_lista_so_as_propriedades_ativas_do_proprio_usuario(
     session.get(Propriedade, inativa).ativa = False
     session.flush()
 
-    lista = api.get("/api/v1/properties", headers=joao).json()
+    lista = api.get("/properties", headers=joao).json()
 
     assert [p["id"] for p in lista] == [baixada]
 
 
 def test_usuario_novo_nao_tem_propriedades(api: TestClient) -> None:
-    assert api.get("/api/v1/properties", headers=entrar(api, "novo@exemplo.com")).json() == []
+    assert api.get("/properties", headers=entrar(api, "novo@exemplo.com")).json() == []
 
 
 # --- Isolamento (RNF05, ADR 0002) ---------------------------------------------------------
@@ -139,7 +139,7 @@ def test_membro_consulta_a_propriedade(api: TestClient) -> None:
     joao = entrar(api, "joao@exemplo.com")
     propriedade_id = cadastrar(api, joao)["id"]
 
-    resposta = api.get(f"/api/v1/properties/{propriedade_id}", headers=joao)
+    resposta = api.get(f"/properties/{propriedade_id}", headers=joao)
 
     assert resposta.status_code == 200
     assert resposta.json()["id"] == propriedade_id
@@ -151,7 +151,7 @@ def test_usuario_de_outra_propriedade_recebe_404(api: TestClient) -> None:
     propriedade_do_joao = cadastrar(api, joao)["id"]
     cadastrar(api, ana, nome="Sítio Serra Bonita", papel="gestor")
 
-    resposta = api.get(f"/api/v1/properties/{propriedade_do_joao}", headers=ana)
+    resposta = api.get(f"/properties/{propriedade_do_joao}", headers=ana)
 
     assert resposta.status_code == 404
     assert resposta.json() == {"detail": "Propriedade não encontrada."}
@@ -162,8 +162,8 @@ def test_propriedade_inexistente_e_alheia_recebem_a_mesma_resposta(api: TestClie
     ana = entrar(api, "ana@exemplo.com")
     propriedade_do_joao = cadastrar(api, joao)["id"]
 
-    alheia = api.get(f"/api/v1/properties/{propriedade_do_joao}", headers=ana)
-    inexistente = api.get("/api/v1/properties/999999", headers=ana)
+    alheia = api.get(f"/properties/{propriedade_do_joao}", headers=ana)
+    inexistente = api.get("/properties/999999", headers=ana)
 
     assert (alheia.status_code, alheia.json()) == (inexistente.status_code, inexistente.json())
 
@@ -174,13 +174,13 @@ def test_propriedade_inativa_recebe_404(api: TestClient, session: Session) -> No
     session.get(Propriedade, propriedade_id).ativa = False
     session.flush()
 
-    assert api.get(f"/api/v1/properties/{propriedade_id}", headers=joao).status_code == 404
+    assert api.get(f"/properties/{propriedade_id}", headers=joao).status_code == 404
 
 
 @pytest.mark.parametrize(
     ("metodo", "caminho"),
-    [("get", "/api/v1/properties"), ("post", "/api/v1/properties"),
-     ("get", "/api/v1/properties/1")],
+    [("get", "/properties"), ("post", "/properties"),
+     ("get", "/properties/1")],
 )  # fmt: skip
 def test_sem_token_a_api_pede_login(api: TestClient, metodo: str, caminho: str) -> None:
     resposta = api.request(metodo, caminho, json=NOVA if metodo == "post" else None)

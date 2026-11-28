@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Cookie, HTTPException, Response, status
 
 from app.api.deps import NAO_AUTENTICADO, DbSession
-from app.api.v1.schemas.auth import CadastroIn, LoginIn, SessaoOut, UsuarioOut
+from app.api.schemas.auth import CadastroIn, LoginIn, SessaoOut, UsuarioOut
 from app.application.identity.casos_de_uso import (
     CredenciaisInvalidas,
     EmailJaCadastrado,
@@ -26,8 +26,8 @@ from app.infrastructure.database.models import Usuario
 router = APIRouter(prefix="/auth")
 
 
-def _caminho_cookie() -> str:
-    return f"{get_settings().api_v1_prefix}/auth"
+# O cookie de renovação só é enviado às rotas de autenticação (ADR 0001).
+CAMINHO_COOKIE = "/auth"
 
 
 def _abrir_sessao(response: Response, usuario: Usuario) -> SessaoOut:
@@ -36,7 +36,7 @@ def _abrir_sessao(response: Response, usuario: Usuario) -> SessaoOut:
         NOME_COOKIE_REFRESH,
         criar_token(usuario.id, "refresh"),
         max_age=int(validade("refresh").total_seconds()),
-        path=_caminho_cookie(),
+        path=CAMINHO_COOKIE,
         httponly=True,
         secure=get_settings().cookie_secure,
         samesite="strict",
@@ -101,7 +101,7 @@ def refresh(
 def logout(response: Response) -> None:
     response.delete_cookie(
         NOME_COOKIE_REFRESH,
-        path=_caminho_cookie(),
+        path=CAMINHO_COOKIE,
         httponly=True,
         secure=get_settings().cookie_secure,
         samesite="strict",

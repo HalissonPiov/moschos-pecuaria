@@ -3,7 +3,7 @@
 from fastapi import APIRouter, HTTPException, status
 
 from app.api.deps import CurrentMembership, CurrentUser, DbSession
-from app.api.v1.schemas.properties import NovaPropriedadeIn, PropriedadeCriadaOut, PropriedadeOut
+from app.api.schemas.properties import NovaPropriedadeIn, PropriedadeCriadaOut, PropriedadeOut
 from app.application.properties.casos_de_uso import (
     NovaPropriedade,
     TermoDesatualizado,

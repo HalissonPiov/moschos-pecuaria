@@ -11,7 +11,6 @@ SECRET_KEY_MIN_BYTES = 32
 class Settings(BaseSettings):
     app_name: str = "Mo$chos Pecuária API"
     environment: str = "development"
-    api_v1_prefix: str = "/api/v1"
     database_url: str = "postgresql+psycopg://moschos:moschos@localhost:5432/moschos"
     secret_key: str = DEFAULT_SECRET_KEY
     access_token_minutes: int = 15

@@ -2,7 +2,7 @@
 
 A senha é guardada com Argon2id (pwdlib). O acesso usa dois JWT assinados com
 SECRET_KEY (HS256): o de acesso, curto, enviado no cabeçalho Authorization, e o de
-renovação, longo, que só trafega no cookie HttpOnly de /api/v1/auth.
+renovação, longo, que só trafega no cookie HttpOnly de /auth.
 """
 
 from datetime import UTC, datetime, timedelta

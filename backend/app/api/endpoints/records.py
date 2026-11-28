@@ -8,7 +8,7 @@ from fastapi import APIRouter, Path, Query, Response, status
 
 from app.api.deps import CurrentMembership, DbSession
 from app.api.erros import ErroDeCampo
-from app.api.v1.schemas.records import (
+from app.api.schemas.records import (
     AtivoIn,
     DadosDoAnimalIn,
     DadosDoRegistroIn,
