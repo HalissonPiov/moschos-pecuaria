@@ -34,7 +34,7 @@ describe("adaptador de propriedades", () => {
 
     await obterPropriedade("12/../outra");
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/v1/properties/12%2F..%2Foutra");
+    expect(fetchMock.mock.calls[0][0]).toBe("/properties/12%2F..%2Foutra");
   });
 
   it("cadastra com POST e devolve as categorias criadas", async () => {
