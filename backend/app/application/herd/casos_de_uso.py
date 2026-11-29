@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 from app.domain.herd.enums import ModoRegistro, OrigemRegistro, Sexo, SituacaoProducao
 from app.domain.herd.regras import (
     StatusRegistro,
@@ -16,27 +17,15 @@ from app.domain.herd.regras import (
 from app.infrastructure.database.models import Animal, RegistroEstoque
 from app.infrastructure.repositories.registros import (
     AnimalDoRegistro,
+    CustoPorCategoria,
     RegistroRepository,
     RegistroResumo,
 )
 
 
-class RegistroNaoEncontrado(Exception):
-    """Inexistente ou de outra propriedade: a resposta é a mesma (RNF05)."""
-
-
-class DadosInvalidos(Exception):
-    def __init__(self, campo: str, mensagem: str) -> None:
-        super().__init__(mensagem)
-        self.campo = campo
-        self.mensagem = mensagem
-
-
-class Conflito(Exception):
-    def __init__(self, campo: str | None, mensagem: str) -> None:
-        super().__init__(mensagem)
-        self.campo = campo
-        self.mensagem = mensagem
+class RegistroNaoEncontrado(NaoEncontrado):
+    def __init__(self) -> None:
+        super().__init__("Lote ou animal não encontrado.")
 
 
 @dataclass(frozen=True)
@@ -79,6 +68,7 @@ class DadosDoRegistro:
 class RegistroComAnimais:
     resumo: RegistroResumo
     animais: list[AnimalDoRegistro]
+    custos_por_categoria: list[CustoPorCategoria]
 
 
 def _validar_dados(dados: NovoRegistro | DadosDoRegistro, hoje: date) -> None:
@@ -112,7 +102,12 @@ def _obter(
 
 
 def _com_animais(repositorio: RegistroRepository, resumo: RegistroResumo) -> RegistroComAnimais:
-    return RegistroComAnimais(resumo=resumo, animais=repositorio.animais(resumo.registro.id))
+    registro_id = resumo.registro.id
+    return RegistroComAnimais(
+        resumo=resumo,
+        animais=repositorio.animais(registro_id),
+        custos_por_categoria=repositorio.custos_por_categoria(registro_id),
+    )
 
 
 def _salvar(session: Session) -> None:

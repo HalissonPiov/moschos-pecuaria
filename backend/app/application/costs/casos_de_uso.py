@@ -1,0 +1,238 @@
+"""Categorias, compras e custos (RF10, RF11, RF16, RF18, RN05, RN07 a RN10)."""
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from decimal import Decimal
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
+from app.domain.costs.enums import NaturezaCusto
+from app.domain.costs.regras import compra_realizada
+from app.domain.herd.regras import StatusRegistro
+from app.infrastructure.database.models import CategoriaCusto, Custo, Fornecedor
+from app.infrastructure.repositories.custos import (
+    CategoriaComUso,
+    CategoriaRepository,
+    CustoDetalhado,
+    CustoRepository,
+    FornecedorRepository,
+)
+from app.infrastructure.repositories.registros import RegistroRepository, RegistroResumo
+
+CATEGORIA_NAO_ENCONTRADA = "Categoria não encontrada."
+CUSTO_NAO_ENCONTRADO = "Lançamento não encontrado."
+NOME_REPETIDO = "Já existe uma categoria com este nome."
+REGISTRO_VENDIDO = "Lote vendido: os custos estão travados para manter o resultado correto."
+
+
+# Categorias (RF11) ------------------------------------------------------------
+
+
+def listar_categorias(session: Session, propriedade_id: int) -> list[CategoriaComUso]:
+    return CategoriaRepository(session).listar(propriedade_id)
+
+
+def _com_uso(repositorio: CategoriaRepository, propriedade_id: int, categoria_id: int):
+    return next(c for c in repositorio.listar(propriedade_id) if c.categoria.id == categoria_id)
+
+
+def _categoria(repositorio: CategoriaRepository, propriedade_id: int, categoria_id: int):
+    categoria = repositorio.obter(propriedade_id, categoria_id)
+    if categoria is None:
+        raise NaoEncontrado(CATEGORIA_NAO_ENCONTRADA)
+    return categoria
+
+
+def _gravar_categoria(session: Session) -> None:
+    try:
+        session.commit()
+    except IntegrityError as erro:  # mesmo nome gravado ao mesmo tempo
+        session.rollback()
+        raise Conflito("nome", NOME_REPETIDO) from erro
+
+
+def criar_categoria(session: Session, propriedade_id: int, nome: str) -> CategoriaComUso:
+    repositorio = CategoriaRepository(session)
+    if repositorio.nome_em_uso(propriedade_id, nome):
+        raise Conflito("nome", NOME_REPETIDO)
+    categoria = CategoriaCusto(propriedade_id=propriedade_id, nome=nome)
+    session.add(categoria)
+    _gravar_categoria(session)
+    return _com_uso(repositorio, propriedade_id, categoria.id)
+
+
+def renomear_categoria(
+    session: Session, propriedade_id: int, categoria_id: int, nome: str
+) -> CategoriaComUso:
+    """Renomear não muda os lançamentos: eles apontam para a categoria, não para o nome."""
+    repositorio = CategoriaRepository(session)
+    categoria = _categoria(repositorio, propriedade_id, categoria_id)
+    if repositorio.nome_em_uso(propriedade_id, nome, categoria_id):
+        raise Conflito("nome", NOME_REPETIDO)
+    categoria.nome = nome
+    _gravar_categoria(session)
+    return _com_uso(repositorio, propriedade_id, categoria_id)
+
+
+def alterar_categoria_ativa(
+    session: Session, propriedade_id: int, categoria_id: int, ativa: bool
+) -> CategoriaComUso:
+    """Inativa: sai das opções de novas compras, e os lançamentos continuam com ela."""
+    repositorio = CategoriaRepository(session)
+    _categoria(repositorio, propriedade_id, categoria_id).ativa = ativa
+    session.commit()
+    return _com_uso(repositorio, propriedade_id, categoria_id)
+
+
+def excluir_categoria(session: Session, propriedade_id: int, categoria_id: int) -> None:
+    repositorio = CategoriaRepository(session)
+    categoria = _categoria(repositorio, propriedade_id, categoria_id)
+    if repositorio.em_uso(categoria_id):
+        raise Conflito(None, "Esta categoria tem lançamentos e só pode ser inativada.")
+    session.delete(categoria)
+    session.commit()
+
+
+def listar_fornecedores(session: Session, propriedade_id: int) -> list[Fornecedor]:
+    return FornecedorRepository(session).listar(propriedade_id)
+
+
+# Compras e custos (RF10, RF16, RN05, RN07 a RN10) -----------------------------
+
+
+@dataclass(frozen=True)
+class ItemDaCompra:
+    registro_id: int
+    categoria_id: int
+    descricao: str
+    valor: Decimal
+
+
+@dataclass(frozen=True)
+class NovaCompra:
+    fornecedor: str | None
+    data_compra: date
+    itens: list[ItemDaCompra]
+
+
+@dataclass(frozen=True)
+class DadosDoCusto:
+    descricao: str
+    valor: Decimal
+    categoria_id: int
+
+
+def _validar_data(data_compra: date, hoje: date) -> None:
+    if not compra_realizada(data_compra, hoje):
+        raise DadosInvalidos(
+            "data_compra", "A data da compra não pode ser futura. Compras futuras são previstas."
+        )
+
+
+def _registro_aberto(resumo: RegistroResumo) -> None:
+    """RN05: depois da venda total, os custos do registro não mudam (correção: A13)."""
+    if resumo.status is StatusRegistro.VENDIDO:
+        raise Conflito(None, REGISTRO_VENDIDO)
+
+
+def _destino(registros: RegistroRepository, propriedade_id: int, registro_id: int):
+    resumo = registros.obter(propriedade_id, registro_id)
+    if resumo is None:
+        raise DadosInvalidos("registro_id", "Escolha um lote ou animal desta propriedade.")
+    if not resumo.registro.ativo:
+        raise Conflito("registro_id", f"{resumo.registro.identificacao} está inativo.")
+    _registro_aberto(resumo)
+    return resumo
+
+
+def _categoria_ativa(categorias: CategoriaRepository, propriedade_id: int, categoria_id: int):
+    categoria = categorias.obter(propriedade_id, categoria_id)
+    if categoria is None:
+        raise DadosInvalidos("categoria_id", "Escolha uma categoria desta propriedade.")
+    if not categoria.ativa:
+        raise Conflito("categoria_id", f"A categoria {categoria.nome} está inativa.")
+    return categoria
+
+
+def registrar_compra(
+    session: Session, propriedade_id: int, usuario_id: int, compra: NovaCompra, hoje: date
+) -> list[CustoDetalhado]:
+    """RF10 e RN08: cada item vira um custo no seu registro, todos na mesma transação."""
+    if not compra.itens:
+        raise DadosInvalidos("itens", "Informe pelo menos um item da compra.")
+    _validar_data(compra.data_compra, hoje)
+    registros = RegistroRepository(session)
+    categorias = CategoriaRepository(session)
+    fornecedor = (
+        FornecedorRepository(session).obter_ou_criar(propriedade_id, compra.fornecedor)
+        if compra.fornecedor
+        else None
+    )
+    custos = []
+    for item in compra.itens:
+        _destino(registros, propriedade_id, item.registro_id)
+        categoria = _categoria_ativa(categorias, propriedade_id, item.categoria_id)
+        custos.append(
+            Custo(
+                registro_estoque_id=item.registro_id,
+                categoria_custo_id=categoria.id,
+                fornecedor_id=fornecedor.id if fornecedor else None,
+                descricao=item.descricao,
+                valor=item.valor,
+                data_compra=compra.data_compra,
+                natureza=NaturezaCusto.REALIZADO,
+                criado_por=usuario_id,
+            )
+        )
+    session.add_all(custos)
+    session.commit()
+    repositorio = CustoRepository(session)
+    return [repositorio.obter(propriedade_id, custo.id) for custo in custos]  # type: ignore[misc]
+
+
+def listar_custos(
+    session: Session,
+    propriedade_id: int,
+    *,
+    registro_id: int | None = None,
+    incluir_estornados: bool = False,
+) -> list[CustoDetalhado]:
+    return CustoRepository(session).listar(
+        propriedade_id, registro_id=registro_id, incluir_estornados=incluir_estornados
+    )
+
+
+def _custo_editavel(session: Session, propriedade_id: int, custo_id: int) -> CustoDetalhado:
+    detalhado = CustoRepository(session).obter(propriedade_id, custo_id)
+    if detalhado is None:
+        raise NaoEncontrado(CUSTO_NAO_ENCONTRADO)
+    if detalhado.custo.estornado_em is not None:
+        raise Conflito(None, "Este lançamento foi estornado e não pode mais mudar.")
+    resumo = RegistroRepository(session).obter(propriedade_id, detalhado.registro_id)
+    assert resumo is not None
+    _registro_aberto(resumo)
+    return detalhado
+
+
+def editar_custo(
+    session: Session, propriedade_id: int, custo_id: int, dados: DadosDoCusto
+) -> CustoDetalhado:
+    detalhado = _custo_editavel(session, propriedade_id, custo_id)
+    custo = detalhado.custo
+    if dados.categoria_id != custo.categoria_custo_id:
+        _categoria_ativa(CategoriaRepository(session), propriedade_id, dados.categoria_id)
+    custo.descricao = dados.descricao
+    custo.valor = dados.valor
+    custo.categoria_custo_id = dados.categoria_id
+    session.commit()
+    return CustoRepository(session).obter(propriedade_id, custo_id)  # type: ignore[return-value]
+
+
+def estornar_custo(session: Session, propriedade_id: int, custo_id: int) -> CustoDetalhado:
+    """RF16: o estorno tira o valor do custo do registro e mantém o lançamento no histórico."""
+    detalhado = _custo_editavel(session, propriedade_id, custo_id)
+    detalhado.custo.estornado_em = datetime.now(UTC)
+    session.commit()
+    return CustoRepository(session).obter(propriedade_id, custo_id)  # type: ignore[return-value]

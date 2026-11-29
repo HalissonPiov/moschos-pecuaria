@@ -1,7 +1,11 @@
 """Erro com o campo do formulário que o causou, para o front-end mostrar no lugar certo."""
 
-from fastapi import FastAPI, HTTPException, Request
+from collections.abc import Callable
+
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
+
+from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 
 
 class ErroDeCampo(HTTPException):
@@ -18,3 +22,15 @@ async def _responder(_request: Request, erro: ErroDeCampo) -> JSONResponse:
 
 def registrar(app: FastAPI) -> None:
     app.add_exception_handler(ErroDeCampo, _responder)  # type: ignore[arg-type]
+
+
+def executar[T](acao: Callable[[], T]) -> T:
+    """Roda o caso de uso e traduz os erros de regra para HTTP."""
+    try:
+        return acao()
+    except NaoEncontrado as erro:
+        raise ErroDeCampo(status.HTTP_404_NOT_FOUND, erro.mensagem) from None
+    except DadosInvalidos as erro:
+        raise ErroDeCampo(status.HTTP_422_UNPROCESSABLE_ENTITY, erro.mensagem, erro.campo) from None
+    except Conflito as erro:
+        raise ErroDeCampo(status.HTTP_409_CONFLICT, erro.mensagem, erro.campo) from None

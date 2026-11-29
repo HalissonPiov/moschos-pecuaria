@@ -1,0 +1,107 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
+
+from app.infrastructure.database.models import Fornecedor
+from app.infrastructure.repositories.custos import CategoriaComUso, CustoDetalhado
+
+
+def _texto(tamanho: int) -> StringConstraints:
+    return StringConstraints(strip_whitespace=True, min_length=1, max_length=tamanho)
+
+
+Valor = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
+
+
+class CategoriaIn(BaseModel):
+    nome: Annotated[str, _texto(60)]
+
+
+class CategoriaAtivaIn(BaseModel):
+    ativa: bool
+
+
+class CategoriaOut(BaseModel):
+    id: int
+    nome: str
+    sugerida: bool
+    ativa: bool
+    lancamentos: int = Field(description="Custos realizados e não estornados com esta categoria.")
+
+    @classmethod
+    def de(cls, item: CategoriaComUso) -> "CategoriaOut":
+        c = item.categoria
+        return cls(
+            id=c.id, nome=c.nome, sugerida=c.sugerida, ativa=c.ativa, lancamentos=item.lancamentos
+        )
+
+
+class FornecedorOut(BaseModel):
+    id: int
+    nome: str
+
+    @classmethod
+    def de(cls, fornecedor: Fornecedor) -> "FornecedorOut":
+        return cls(id=fornecedor.id, nome=fornecedor.nome)
+
+
+class ItemDaCompraIn(BaseModel):
+    registro_id: Annotated[int, Field(gt=0)]
+    categoria_id: Annotated[int, Field(gt=0)]
+    descricao: Annotated[str, _texto(200)]
+    valor: Valor
+
+
+class CompraIn(BaseModel):
+    """RF10 e RN08: uma compra com um ou mais itens; cada item vira um custo."""
+
+    fornecedor: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = (
+        None
+    )
+    data_compra: date
+    itens: Annotated[list[ItemDaCompraIn], Field(min_length=1, max_length=50)]
+
+
+class CustoIn(BaseModel):
+    descricao: Annotated[str, _texto(200)]
+    valor: Valor
+    categoria_id: Annotated[int, Field(gt=0)]
+
+
+class CustoOut(BaseModel):
+    id: int
+    descricao: str
+    valor: Decimal
+    data_compra: date
+    categoria_id: int
+    categoria: str
+    fornecedor: str | None
+    registro_id: int
+    registro: str
+    autor: str | None
+    nota_fiscal_id: int | None
+    estornado_em: datetime | None
+    criado_em: datetime
+    bloqueado: bool = Field(description="Lote vendido: o custo fica somente leitura (RN05).")
+
+    @classmethod
+    def de(cls, item: CustoDetalhado) -> "CustoOut":
+        c = item.custo
+        return cls(
+            id=c.id,
+            descricao=c.descricao,
+            valor=c.valor,
+            data_compra=c.data_compra,
+            categoria_id=c.categoria_custo_id,
+            categoria=item.categoria,
+            fornecedor=item.fornecedor,
+            registro_id=item.registro_id,
+            registro=item.registro,
+            autor=item.autor,
+            nota_fiscal_id=c.nota_fiscal_id,
+            estornado_em=c.estornado_em,
+            criado_em=c.criado_em,
+            bloqueado=item.bloqueado,
+        )

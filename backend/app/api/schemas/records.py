@@ -5,6 +5,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.application.herd.casos_de_uso import RegistroComAnimais
+from app.domain.costs.regras import custo_por_cabeca
 from app.domain.herd.enums import ModoRegistro, OrigemRegistro, Sexo, SituacaoProducao
 from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
 from app.infrastructure.repositories.registros import AnimalDoRegistro, RegistroResumo
@@ -78,6 +79,13 @@ class RegistroOut(BaseModel):
         description="Com custos, vendas ou movimentações: só inativa (RN04)."
     )
     criado_em: datetime
+    custo_acumulado: Decimal = Field(
+        description="Aquisição + custos realizados não estornados (RN16)."
+    )
+    custo_alocado: Decimal = Field(
+        description="Custo que saiu com as vendas não estornadas (RN17)."
+    )
+    custo_por_cabeca: Decimal | None = Field(description="Custo do saldo ÷ cabeças no saldo.")
 
     @classmethod
     def de(cls, resumo: RegistroResumo) -> "RegistroOut":
@@ -99,6 +107,11 @@ class RegistroOut(BaseModel):
             peso_medio_kg=resumo.peso_medio_kg,
             tem_vinculos=resumo.tem_vinculos,
             criado_em=r.criado_em,
+            custo_acumulado=resumo.custo_acumulado,
+            custo_alocado=resumo.custo_alocado,
+            custo_por_cabeca=custo_por_cabeca(
+                resumo.custo_acumulado, resumo.custo_alocado, resumo.saldo
+            ),
         )
 
 
@@ -135,12 +148,25 @@ class AnimalOut(BaseModel):
         )
 
 
+class CustoPorCategoriaOut(BaseModel):
+    categoria: str
+    valor: Decimal
+
+
 class RegistroDetalheOut(RegistroOut):
     animais: list[AnimalOut]
+    aquisicao: Decimal = Field(description="Custo de aquisição da formação e das entradas.")
+    custos_por_categoria: list[CustoPorCategoriaOut] = Field(description="RF18, sem a aquisição.")
 
     @classmethod
     def com_animais(cls, dados: RegistroComAnimais) -> "RegistroDetalheOut":
+        resumo = dados.resumo
         return cls(
-            **RegistroOut.de(dados.resumo).model_dump(),
+            **RegistroOut.de(resumo).model_dump(),
             animais=[AnimalOut.de(item) for item in dados.animais],
+            aquisicao=resumo.registro.custo_aquisicao + resumo.aquisicao_entradas,
+            custos_por_categoria=[
+                CustoPorCategoriaOut(categoria=linha.categoria, valor=linha.valor)
+                for linha in dados.custos_por_categoria
+            ],
         )
