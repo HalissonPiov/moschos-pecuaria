@@ -11,10 +11,11 @@
  *   Categorias: inativas=1
  *   novo=previsto abre "Lançar previsto".
  *
- * Parâmetros de demonstração (sem botões na interface):
- *   ?estado=loading|error|empty  mostra o estado da sub-aba aberta.
+ * Pacote 5: Lançamentos e Categorias vêm da API. Notas (6), A confirmar e "Lançar previsto"
+ * (A6), A pagar (A2), Projeção (A8), filtros por período, fornecedor, pagamento e destino (A9)
+ * e cor da categoria (M6) ficam ocultos até o pacote de cada um (shared/config/recursos.ts).
  */
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   Ban,
@@ -55,7 +56,20 @@ import PredictedCostModal, {
 } from '@/features/costs/components/PredictedCostModal'
 import { SoldLockBanner } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
-import { TODAY, daysBetween, decimal, herd, money, parseBrDate } from '@/shared/demo/data'
+import { TODAY, daysBetween, decimal, money, parseBrDate } from '@/shared/demo/data'
+import { ApiError } from '@/shared/api/client'
+import type { CategoriaApi, CustoApi } from '@/shared/api/contracts'
+import { recursoLigado } from '@/shared/config/recursos'
+import {
+  alterarCategoriaAtiva,
+  criarCategoria,
+  editarCusto,
+  estornarCusto,
+  excluirCategoria,
+  listarCategorias,
+  listarCustos,
+  renomearCategoria,
+} from '@/features/costs/api'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 
 // ---------------------------------------------------------------------------
@@ -69,6 +83,11 @@ type Payment = { status: 'paid'; paidOn: string } | { status: 'payable'; due: st
 
 export type Entry = {
   id: string
+  /** Id do custo na API (0 nos itens de demonstração das abas ocultas). */
+  costId: number
+  categoryId: number
+  /** Lote vendido: somente leitura (RN05). */
+  locked: boolean
   date: string
   description: string
   supplier: string
@@ -81,114 +100,6 @@ export type Entry = {
   recurrence: string | null
   reversedOn?: string
 }
-
-const initialEntries: Entry[] = [
-  {
-    id: 'e1',
-    date: '05/11/2026',
-    description: 'Sal mineral proteinado',
-    supplier: 'Agropecuária Ponte Nova',
-    category: 'Suplemento',
-    value: 2184.7,
-    destination: 'Lote Safra 24',
-    payment: { status: 'paid', paidOn: '05/11/2026' },
-    author: 'João Batista',
-    noteId: 'n1',
-    recurrence: null,
-  },
-  {
-    id: 'e8',
-    date: '14/11/2026',
-    description: 'Ração de crescimento 20%',
-    supplier: 'Casa do Criador',
-    category: 'Ração',
-    value: 2150,
-    destination: 'Lote Bezerros Sul',
-    payment: { status: 'payable', due: '15/12/2026' },
-    author: 'Ana Batista',
-    noteId: 'n5',
-    recurrence: null,
-  },
-  {
-    id: 'e2',
-    date: '22/10/2026',
-    description: 'Vacina contra clostridiose',
-    supplier: 'Vet Rural',
-    category: 'Medicamento',
-    value: 786.45,
-    destination: 'Lote Safra 24',
-    payment: { status: 'payable', due: '25/11/2026' },
-    author: 'Ana Batista',
-    noteId: 'n2',
-    recurrence: null,
-  },
-  {
-    id: 'e3',
-    date: '06/10/2026',
-    description: 'Locação de pasto',
-    supplier: 'Carlos Andrade',
-    category: 'Locação de pasto',
-    value: 3250,
-    destination: 'Lote Safra 24',
-    payment: { status: 'payable', due: '18/11/2026' },
-    author: 'João Batista',
-    noteId: null,
-    recurrence: null,
-  },
-  {
-    id: 'e4',
-    date: '19/09/2026',
-    description: 'Ração de recria 18%',
-    supplier: 'Casa do Criador',
-    category: 'Ração',
-    value: 4832.18,
-    destination: 'Lote Safra 24',
-    payment: { status: 'paid', paidOn: '19/09/2026' },
-    author: 'João Batista',
-    noteId: 'n3',
-    recurrence: null,
-  },
-  {
-    id: 'e5',
-    date: '19/09/2026',
-    description: 'Sal comum 25 kg',
-    supplier: 'Casa do Criador',
-    category: 'Suplemento',
-    value: 342.8,
-    destination: 'Boi 047',
-    payment: { status: 'paid', paidOn: '19/09/2026' },
-    author: 'João Batista',
-    noteId: 'n3',
-    recurrence: null,
-  },
-  {
-    id: 'e6',
-    date: '02/09/2026',
-    description: 'Reparo da cerca do curral',
-    supplier: 'Casa do Criador',
-    category: 'Manutenção',
-    value: 640,
-    destination: 'Lote Safra 24',
-    payment: { status: 'paid', paidOn: '02/09/2026' },
-    author: 'Ana Batista',
-    noteId: 'n4',
-    recurrence: null,
-    reversedOn: '10/09/2026',
-  },
-  {
-    id: 'e7',
-    date: '03/05/2026',
-    description: 'Ração de terminação',
-    supplier: 'Agropecuária Ponte Nova',
-    category: 'Ração',
-    value: 5120,
-    destination: 'Lote Recria 23',
-    payment: { status: 'paid', paidOn: '03/05/2026' },
-    author: 'João Batista',
-    noteId: null,
-    recurrence: null,
-  },
-]
 
 type Receipt = {
   id: string
@@ -305,6 +216,7 @@ const initialPending: PendingItem[] = [
 ]
 
 type Category = {
+  id: number
   name: string
   count: number
   color: string
@@ -320,20 +232,39 @@ const categoryColors = [
   ['gray', 'Cinza'],
 ] as const
 
-const initialCategories: Category[] = [
-  'Ração',
-  'Suplemento',
-  'Medicamento',
-  'Locação de pasto',
-  'Mão de obra',
-  'Manutenção',
-].map((name, index) => ({
-  name,
-  count: [42, 31, 18, 9, 4, 0][index],
-  color: ['green', 'olive', 'sand', 'navy', 'gray', 'gray'][index],
-  active: true,
-  suggested: true,
-}))
+/** Custo da API no formato da lista. Pagamento e recorrência chegam com o A2 e o A7. */
+function paraEntry(custo: CustoApi): Entry {
+  const date = isoToBr(custo.data_compra)
+  return {
+    id: String(custo.id),
+    costId: custo.id,
+    categoryId: custo.categoria_id,
+    locked: custo.bloqueado,
+    date,
+    description: custo.descricao,
+    supplier: custo.fornecedor ?? 'Sem fornecedor',
+    category: custo.categoria,
+    value: Number(custo.valor),
+    destination: custo.registro,
+    payment: { status: 'paid', paidOn: date },
+    author: custo.autor ?? '—',
+    noteId: custo.nota_fiscal_id === null ? null : String(custo.nota_fiscal_id),
+    recurrence: null,
+    reversedOn: custo.estornado_em ? isoToBr(custo.estornado_em.slice(0, 10)) : undefined,
+  }
+}
+
+/** A cor da categoria (M6) não existe no modelo: todas usam a mesma até lá. */
+function paraCategory(categoria: CategoriaApi): Category {
+  return {
+    id: categoria.id,
+    name: categoria.nome,
+    count: categoria.lancamentos,
+    color: 'green',
+    active: categoria.ativa,
+    suggested: categoria.sugerida,
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Utilitários
@@ -351,14 +282,13 @@ function isActivePayable(entry: Entry) {
 function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`
 }
-function recordFor(name: string) {
-  return herd.find((record) => record.name === name)
-}
 function isLocked(entry: Entry) {
-  return Boolean(recordFor(entry.destination)?.locked)
+  return entry.locked
 }
 
 function PaymentBadge({ entry }: { entry: Entry }) {
+  // Sem o A2, só o selo de estornado aparece (na coluna da descrição, ver EntriesTab).
+  if (!entry.reversedOn && !recursoLigado('situacaoDePagamento')) return null
   let kind = 'payable'
   let icon: ReactNode = <CalendarClock aria-hidden="true" />
   let text = ''
@@ -407,6 +337,22 @@ const tabLabels: [string, string][] = [
   ['categorias', 'Categorias'],
 ]
 
+/** Sub-abas visíveis na v1.0: cada uma aparece quando o pacote dela é integrado. */
+function tabOn(key: string) {
+  if (key === 'notas') return recursoLigado('notasFiscais')
+  if (key === 'confirmar') return recursoLigado('custosPrevistos')
+  if (key === 'pagar') return recursoLigado('situacaoDePagamento')
+  if (key === 'projecao') return recursoLigado('projecaoDeSaidas')
+  return true
+}
+
+/** Mensagem da API para erros de regra (409 e 422); para o resto, um texto genérico. */
+function apiMessage(erro: unknown, fallback: string) {
+  if (erro instanceof ApiError && (erro.status === 0 || erro.status === 409 || erro.status === 422))
+    return erro.message
+  return fallback
+}
+
 // ---------------------------------------------------------------------------
 // Página
 // ---------------------------------------------------------------------------
@@ -414,18 +360,39 @@ const tabLabels: [string, string][] = [
 export default function CostsPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const tab = params.get('aba') || 'lancamentos'
-  const demoState = params.get('estado') as 'loading' | 'error' | 'empty' | null
+  const tabs = tabLabels.filter(([key]) => tabOn(key))
+  const requested = params.get('aba') || 'lancamentos'
+  const tab = tabs.some(([key]) => key === requested) ? requested : 'lancamentos'
   const { base, id, found } = useActiveProperty()
-  const [entries, setEntries] = useState(initialEntries)
+  const [load, setLoad] = useState<'loading' | 'error' | 'ready'>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const [entries, setEntries] = useState<Entry[]>([])
   const [receipts, setReceipts] = useState(initialReceipts)
   const [pending, setPending] = useState(initialPending)
-  const [categories, setCategories] = useState(initialCategories)
+  const [categories, setCategories] = useState<Category[]>([])
   const [toast, setToast] = useState<ToastState | null>(null)
   const [payingId, setPayingId] = useState<string | null>(null)
   const [reversingId, setReversingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
-  const predictedOpen = params.get('novo') === 'previsto'
+  const [busy, setBusy] = useState(false)
+  const predictedOpen = recursoLigado('custosPrevistos') && params.get('novo') === 'previsto'
+
+  useEffect(() => {
+    if (!found) return
+    let active = true
+    setLoad('loading')
+    Promise.all([listarCustos(id), listarCategorias(id)])
+      .then(([custos, categorias]) => {
+        if (!active) return
+        setEntries(custos.map(paraEntry))
+        setCategories(categorias.map(paraCategory))
+        setLoad('ready')
+      })
+      .catch(() => active && setLoad('error'))
+    return () => {
+      active = false
+    }
+  }, [id, found, attempt])
 
   function setParam(key: string, value: string | null) {
     const next = new URLSearchParams(params)
@@ -440,12 +407,54 @@ export default function CostsPage() {
     setParams(nextParams)
   }
 
-  function notify(message: string, action?: ToastState['action']) {
-    setToast({ message, action })
+  function notify(message: string, action?: ToastState['action'], tone?: ToastState['tone']) {
+    setToast({ message, action, tone })
+  }
+
+  function replaceEntry(custo: CustoApi) {
+    const updated = paraEntry(custo)
+    setEntries((rows) => rows.map((row) => (row.id === updated.id ? updated : row)))
+    return updated
   }
 
   function updateEntry(entryId: string, patch: Partial<Entry>) {
     setEntries((rows) => rows.map((row) => (row.id === entryId ? { ...row, ...patch } : row)))
+  }
+
+  async function reverse(target: Entry) {
+    setBusy(true)
+    try {
+      replaceEntry(await estornarCusto(id, target.costId))
+      setReversingId(null)
+      setParam('lancamento', null)
+      notify(`Lançamento estornado. O custo do ${target.destination} foi recalculado.`)
+    } catch (erro) {
+      setReversingId(null)
+      notify(apiMessage(erro, 'Não foi possível estornar agora. Tente de novo.'), undefined, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveEdit(target: Entry, patch: { description: string; value: number; categoryId: number }) {
+    try {
+      replaceEntry(
+        await editarCusto(id, target.costId, {
+          descricao: patch.description,
+          valor: patch.value.toFixed(2),
+          categoria_id: patch.categoryId,
+        }),
+      )
+      setEditingId(null)
+      notify('Lançamento atualizado. Os totais do lote foram recalculados.')
+      // As contagens de uso das categorias mudam com a troca de categoria.
+      listarCategorias(id)
+        .then((categorias) => setCategories(categorias.map(paraCategory)))
+        .catch(() => undefined)
+    } catch (erro) {
+      setEditingId(null)
+      notify(apiMessage(erro, 'Não foi possível salvar agora. Tente de novo.'), undefined, 'error')
+    }
   }
 
   function savePredicted(draft: PredictedDraft) {
@@ -491,7 +500,11 @@ export default function CostsPage() {
   }
 
   let content: ReactNode
-  if (id !== 'baixada' || demoState === 'empty') {
+  if (load === 'loading') {
+    content = <StateView type="loading" title="Buscando os custos..." />
+  } else if (load === 'error') {
+    content = <StateView type="error" onAction={() => setAttempt((value) => value + 1)} />
+  } else if (tab === 'lancamentos' && entries.length === 0) {
     content = (
       <StateView
         type="empty"
@@ -501,10 +514,6 @@ export default function CostsPage() {
         onAction={() => navigate(`${base}/custos/nova-compra`)}
       />
     )
-  } else if (demoState === 'loading') {
-    content = <StateView type="loading" title="Buscando os custos..." />
-  } else if (demoState === 'error') {
-    content = <StateView type="error" onAction={() => setParam('estado', null)} />
   } else {
     content = (
       <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -551,18 +560,19 @@ export default function CostsPage() {
           <div>
             <span className="eyebrow">DINHEIRO BEM CUIDADO</span>
             <h1>Custos</h1>
-            <p>Registre gastos, organize notas e antecipe os próximos meses.</p>
+            <p>Registre gastos e acompanhe o custo de cada lote.</p>
           </div>
           <div className="heading-actions">
-            {(tab === 'lancamentos' || tab === 'confirmar' || tab === 'projecao') && (
-              <Button
-                variant="secondary"
-                icon={<CalendarClock aria-hidden="true" />}
-                onClick={() => setParam('novo', 'previsto')}
-              >
-                Lançar previsto
-              </Button>
-            )}
+            {recursoLigado('custosPrevistos') &&
+              (tab === 'lancamentos' || tab === 'confirmar' || tab === 'projecao') && (
+                <Button
+                  variant="secondary"
+                  icon={<CalendarClock aria-hidden="true" />}
+                  onClick={() => setParam('novo', 'previsto')}
+                >
+                  Lançar previsto
+                </Button>
+              )}
             <Button
               icon={<Camera aria-hidden="true" />}
               onClick={() => navigate(`${base}/custos/nova-compra`)}
@@ -572,7 +582,7 @@ export default function CostsPage() {
           </div>
         </header>
         <nav className="cost-tabs" aria-label="Áreas de custos" role="tablist">
-          {tabLabels.map(([key, label]) => (
+          {tabs.map(([key, label]) => (
             <button
               key={key}
               role="tab"
@@ -642,16 +652,8 @@ export default function CostsPage() {
               <Button
                 variant="danger"
                 icon={<Undo2 aria-hidden="true" />}
-                onClick={() => {
-                  const target = reversing
-                  updateEntry(target.id, { reversedOn: TODAY })
-                  setReversingId(null)
-                  setParam('lancamento', null)
-                  notify(`Lançamento estornado. O custo do ${target.destination} foi recalculado.`, {
-                    label: 'Desfazer',
-                    onClick: () => updateEntry(target.id, { reversedOn: undefined }),
-                  })
-                }}
+                disabled={busy}
+                onClick={() => reverse(reversing)}
               >
                 Estornar
               </Button>
@@ -663,13 +665,11 @@ export default function CostsPage() {
       {editing && (
         <EditEntryModal
           entry={editing}
-          categories={categories.filter((category) => category.active).map((c) => c.name)}
+          categories={categories.filter(
+            (category) => category.active || category.id === editing.categoryId,
+          )}
           onClose={() => setEditingId(null)}
-          onSave={(patch) => {
-            updateEntry(editing.id, patch)
-            setEditingId(null)
-            notify('Lançamento atualizado. Os totais do lote foram recalculados.')
-          }}
+          onSave={(patch) => saveEdit(editing, patch)}
         />
       )}
 
@@ -696,13 +696,17 @@ export default function CostsPage() {
 
 function EntriesTab({ entries }: { entries: Entry[] }) {
   const [params, setParams] = useSearchParams()
+  // Filtros por período, fornecedor e destino: A9. Pagamento e vencimento: A2 e A9.
+  const filtersOn = recursoLigado('filtrosDeCustos')
+  const paymentOn = recursoLigado('situacaoDePagamento')
+  const only = (on: boolean, value: string) => (on ? value : '')
   const query = params.get('busca') || ''
-  const period = params.get('periodo') || ''
-  const payment = params.get('pagamento') || ''
-  const due7 = params.get('vence7') === '1'
-  const supplier = params.get('fornecedor') || ''
+  const period = only(filtersOn, params.get('periodo') || '')
+  const payment = only(filtersOn && paymentOn, params.get('pagamento') || '')
+  const due7 = paymentOn && params.get('vence7') === '1'
+  const supplier = only(filtersOn, params.get('fornecedor') || '')
   const category = params.get('categoria') || ''
-  const destination = params.get('lote') || ''
+  const destination = only(filtersOn, params.get('lote') || '')
   const showReversed = params.get('estornados') === '1'
   const order = params.get('ordem') || 'recentes'
 
@@ -760,8 +764,14 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
           <strong>
             <i>R$</i> {decimal(total)}
           </strong>
-          <small>Pago ou a pagar, tudo já está no custo</small>
+          <small>
+            {paymentOn
+              ? 'Pago ou a pagar, tudo já está no custo'
+              : plural(counted.length, 'lançamento', 'lançamentos')}
+          </small>
         </div>
+        {paymentOn && (
+          <>
         <div>
           <span>Pago</span>
           <strong>
@@ -776,6 +786,8 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
           </strong>
           <small>{plural(open.length, 'conta em aberto', 'contas em aberto')}</small>
         </div>
+          </>
+        )}
       </section>
       <section className="cost-toolbar">
         <label className="search-box">
@@ -805,6 +817,7 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
           </select>
         </label>
         <div className="cost-filter-row costs-filters">
+          {filtersOn && (
           <FilterSelect
             label="Período"
             value={period}
@@ -814,6 +827,8 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
               ['ano', 'Este ano'],
             ]}
           />
+          )}
+          {filtersOn && paymentOn && (
           <FilterSelect
             label="Pagamento"
             value={payment}
@@ -824,6 +839,8 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
               ['vencido', 'Vencido'],
             ]}
           />
+          )}
+          {paymentOn && (
           <button
             type="button"
             aria-pressed={due7}
@@ -833,24 +850,29 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
             <CalendarClock aria-hidden="true" />
             Vence em até 7 dias
           </button>
+          )}
+          {filtersOn && (
           <FilterSelect
             label="Fornecedor"
             value={supplier}
             onChange={(value) => setParam('fornecedor', value)}
             options={unique('supplier').map((name) => [name, name])}
           />
+          )}
           <FilterSelect
             label="Categoria"
             value={category}
             onChange={(value) => setParam('categoria', value)}
             options={unique('category').map((name) => [name, name])}
           />
+          {filtersOn && (
           <FilterSelect
             label="Destino"
             value={destination}
             onChange={(value) => setParam('lote', value)}
             options={unique('destination').map((name) => [name, name])}
           />
+          )}
         </div>
         <label className="inactive-filter">
           <input
@@ -870,7 +892,7 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
         <div className="entry-list">
           {rows.map((entry) => (
             <button
-              className={`entry-row entry-row--payment ${entry.reversedOn ? 'is-reversed' : ''}`}
+              className={`entry-row ${paymentOn ? 'entry-row--payment' : 'entry-row--sem-pagamento'} ${entry.reversedOn ? 'is-reversed' : ''}`}
               key={entry.id}
               onClick={() => setParam('lancamento', entry.id)}
             >
@@ -887,11 +909,12 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
                 <small>
                   {entry.supplier} · por {entry.author}
                   {isLocked(entry) ? ' · somente leitura' : ''}
+                  {!paymentOn && entry.reversedOn ? ` · estornado em ${shortDate(entry.reversedOn)}` : ''}
                 </small>
               </span>
               <span className="category-chip">{entry.category}</span>
               <span className="entry-destination">{entry.destination}</span>
-              <PaymentBadge entry={entry} />
+              {paymentOn && <PaymentBadge entry={entry} />}
               <b>{money(entry.value)}</b>
               <ChevronRight aria-hidden="true" />
             </button>
@@ -949,8 +972,8 @@ function EntryDetail({
   onPay: (id: string) => void
   onEdit: (id: string) => void
 }) {
-  const record = entry ? recordFor(entry.destination) : undefined
-  const locked = Boolean(record?.locked)
+  const locked = Boolean(entry?.locked)
+  const paymentOn = recursoLigado('situacaoDePagamento')
   return (
     <Modal open={Boolean(entry)} onClose={onClose} title="Detalhe do lançamento">
       {entry && (
@@ -975,25 +998,33 @@ function EntryDetail({
               Categoria<strong>{entry.category}</strong>
             </span>
             <span>
-              Pagamento
-              <strong>
-                {entry.payment.status === 'paid'
-                  ? `Pago em ${entry.payment.paidOn}`
-                  : `A pagar · vence ${entry.payment.due}`}
-              </strong>
+              Data da compra<strong>{entry.date}</strong>
             </span>
-            <span>
-              Recorrência<strong>{entry.recurrence ?? 'Não recorrente'}</strong>
-            </span>
+            {paymentOn && (
+              <span>
+                Pagamento
+                <strong>
+                  {entry.payment.status === 'paid'
+                    ? `Pago em ${entry.payment.paidOn}`
+                    : `A pagar · vence ${entry.payment.due}`}
+                </strong>
+              </span>
+            )}
+            {recursoLigado('recorrencia') && (
+              <span>
+                Recorrência<strong>{entry.recurrence ?? 'Não recorrente'}</strong>
+              </span>
+            )}
           </div>
           <p className="authorship">
-            Lançado por {entry.author} em {entry.date}.
+            Lançado por {entry.author}.
             {entry.reversedOn ? ` Estornado em ${entry.reversedOn}.` : ''}
           </p>
-          {locked && record ? (
+          {locked ? (
             <SoldLockBanner
+              canCorrect={recursoLigado('correcaoJustificada')}
               item="Lote"
-              recordSlug={record.slug}
+              recordSlug={String(entry.costId)}
               target={`${entry.description} (${entry.date})`}
               before={money(entry.value)}
             />
@@ -1010,7 +1041,7 @@ function EntryDetail({
               >
                 Estornar
               </Button>
-              {entry.payment.status === 'payable' && (
+              {paymentOn && entry.payment.status === 'payable' && (
                 <Button
                   variant="secondary"
                   icon={<Check aria-hidden="true" />}
@@ -1088,13 +1119,13 @@ function EditEntryModal({
   onSave,
 }: {
   entry: Entry
-  categories: string[]
+  categories: Category[]
   onClose: () => void
-  onSave: (patch: Partial<Entry>) => void
+  onSave: (patch: { description: string; value: number; categoryId: number }) => void
 }) {
   const [description, setDescription] = useState(entry.description)
   const [value, setValue] = useState(decimal(entry.value))
-  const [category, setCategory] = useState(entry.category)
+  const [category, setCategory] = useState(entry.categoryId)
   const [errors, setErrors] = useState<{ description?: string; value?: string }>({})
   return (
     <Modal open onClose={onClose} title="Editar lançamento">
@@ -1110,7 +1141,7 @@ function EditEntryModal({
           }
           setErrors(next)
           if (next.description || next.value) return
-          onSave({ description: description.trim(), value: amount, category })
+          onSave({ description: description.trim(), value: amount, categoryId: category })
         }}
       >
         <Field
@@ -1130,9 +1161,11 @@ function EditEntryModal({
         />
         <label className="select-field">
           <span>Categoria</span>
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            {Array.from(new Set([entry.category, ...categories])).map((option) => (
-              <option key={option}>{option}</option>
+          <select value={category} onChange={(event) => setCategory(Number(event.target.value))}>
+            {categories.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.name}
+              </option>
             ))}
           </select>
         </label>
@@ -1761,6 +1794,10 @@ function ConfirmPendingModal({
           if (next.value || next.date || next.due) return
           onConfirm({
             id: `e-${Date.now()}`,
+            // A confirmação de previstos (A6) ainda não grava na API.
+            costId: 0,
+            categoryId: 0,
+            locked: false,
             date: isoToBr(date),
             description: item.title,
             supplier: item.supplier || '—',
@@ -2249,65 +2286,85 @@ function CategoriesTab({
 }: {
   categories: Category[]
   setCategories: (updater: (rows: Category[]) => Category[]) => void
-  onToast: (message: string, action?: ToastState['action']) => void
+  onToast: (message: string, action?: ToastState['action'], tone?: ToastState['tone']) => void
 }) {
   const [params, setParams] = useSearchParams()
+  const { id: propertyId } = useActiveProperty()
+  const colorOn = recursoLigado('corDaCategoria')
   const showInactive = params.get('inativas') === '1'
   const [modal, setModal] = useState<'add' | 'rename' | null>(null)
   const [pendingRemoval, setPendingRemoval] = useState<Category | null>(null)
   const [name, setName] = useState('')
   const [color, setColor] = useState('green')
-  const [editingName, setEditingName] = useState('')
+  const [editingId, setEditingId] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
   function openModal(kind: 'add' | 'rename', category?: Category) {
     setName(category?.name ?? '')
     setColor(category?.color ?? 'green')
-    setEditingName(category?.name ?? '')
+    setEditingId(category?.id ?? null)
     setError('')
     setModal(kind)
   }
 
-  function save() {
+  function put(updated: CategoriaApi) {
+    const next = paraCategory(updated)
+    setCategories((rows) =>
+      rows.some((row) => row.id === next.id)
+        ? rows.map((row) => (row.id === next.id ? next : row))
+        : [...rows, next].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    )
+  }
+
+  async function save() {
     const trimmed = name.trim()
     if (!trimmed) return setError('Informe um nome')
     const duplicated = categories.some(
       (category) =>
-        category.name !== editingName && category.name.toLowerCase() === trimmed.toLowerCase(),
+        category.id !== editingId && category.name.toLowerCase() === trimmed.toLowerCase(),
     )
     if (duplicated) return setError('Já existe uma categoria com este nome')
-    if (modal === 'rename') {
-      setCategories((rows) =>
-        rows.map((row) => (row.name === editingName ? { ...row, name: trimmed, color } : row)),
-      )
-      onToast('Categoria atualizada.')
-    } else {
-      setCategories((rows) => [
-        ...rows,
-        { name: trimmed, count: 0, color, active: true, suggested: false },
-      ])
-      onToast('Categoria criada.')
+    setSaving(true)
+    try {
+      if (modal === 'rename' && editingId !== null) {
+        put(await renomearCategoria(propertyId, editingId, trimmed))
+        onToast('Categoria atualizada.')
+      } else {
+        put(await criarCategoria(propertyId, trimmed))
+        onToast('Categoria criada.')
+      }
+      setModal(null)
+    } catch (erro) {
+      setError(apiMessage(erro, 'Não foi possível salvar agora. Tente de novo.'))
+    } finally {
+      setSaving(false)
     }
-    setModal(null)
   }
 
-  function confirmRemoval(category: Category) {
-    if (category.count) {
-      setCategories((rows) =>
-        rows.map((row) => (row.name === category.name ? { ...row, active: false } : row)),
-      )
-      onToast(`Categoria ${category.name} inativada.`, {
-        label: 'Desfazer',
-        onClick: () =>
-          setCategories((rows) =>
-            rows.map((row) => (row.name === category.name ? { ...row, active: true } : row)),
-          ),
-      })
-    } else {
-      setCategories((rows) => rows.filter((row) => row.name !== category.name))
-      onToast(`Categoria ${category.name} excluída.`)
+  async function setActive(category: Category, active: boolean) {
+    try {
+      put(await alterarCategoriaAtiva(propertyId, category.id, active))
+      onToast(active ? 'Categoria reativada.' : `Categoria ${category.name} inativada.`)
+    } catch (erro) {
+      onToast(apiMessage(erro, 'Não foi possível mudar a categoria agora.'), undefined, 'error')
     }
+  }
+
+  async function confirmRemoval(category: Category) {
     setPendingRemoval(null)
+    if (category.count) {
+      await setActive(category, false)
+      return
+    }
+    try {
+      await excluirCategoria(propertyId, category.id)
+      setCategories((rows) => rows.filter((row) => row.id !== category.id))
+      onToast(`Categoria ${category.name} excluída.`)
+    } catch (erro) {
+      // Usada só por lançamentos estornados: a API pede para inativar.
+      onToast(apiMessage(erro, 'Não foi possível excluir agora.'), undefined, 'error')
+    }
   }
 
   return (
@@ -2316,7 +2373,7 @@ function CategoriesTab({
         <div>
           <span className="eyebrow">ORGANIZAÇÃO</span>
           <h2>Categorias de custo</h2>
-          <p>Nome e cor de cada categoria, sem perder o histórico.</p>
+          <p>Nomes das categorias, sem perder o histórico dos lançamentos.</p>
         </div>
         <Button icon={<Plus aria-hidden="true" />} onClick={() => openModal('add')}>
           Nova categoria
@@ -2339,11 +2396,13 @@ function CategoriesTab({
         {categories
           .filter((category) => category.active || showInactive)
           .map((category) => (
-            <div className={!category.active ? 'is-inactive' : ''} key={category.name}>
-              <span
-                className={`category-color category-color--${category.color}`}
-                aria-hidden="true"
-              />
+            <div className={!category.active ? 'is-inactive' : ''} key={category.id}>
+              {colorOn && (
+                <span
+                  className={`category-color category-color--${category.color}`}
+                  aria-hidden="true"
+                />
+              )}
               <p>
                 <strong>
                   {category.name}{' '}
@@ -2369,17 +2428,7 @@ function CategoriesTab({
                   {category.count ? 'Inativar' : 'Excluir'}
                 </Button>
               ) : (
-                <Button
-                  variant="secondary"
-                  onClick={() => {
-                    setCategories((rows) =>
-                      rows.map((row) =>
-                        row.name === category.name ? { ...row, active: true } : row,
-                      ),
-                    )
-                    onToast('Categoria reativada.')
-                  }}
-                >
+                <Button variant="secondary" onClick={() => setActive(category, true)}>
                   Reativar
                 </Button>
               )}
@@ -2438,6 +2487,7 @@ function CategoriesTab({
               setError('')
             }}
           />
+          {colorOn && (
           <fieldset className="color-picker">
             <legend>Cor</legend>
             <div>
@@ -2455,11 +2505,14 @@ function CategoriesTab({
               ))}
             </div>
           </fieldset>
+          )}
           <div className="modal__actions">
             <Button type="button" variant="ghost" onClick={() => setModal(null)}>
               Cancelar
             </Button>
-            <Button type="submit">Salvar</Button>
+            <Button type="submit" disabled={saving}>
+              Salvar
+            </Button>
           </div>
         </form>
       </Modal>

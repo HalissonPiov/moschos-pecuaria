@@ -90,6 +90,12 @@ export type RegistroApi = {
   /** Com custos, vendas ou movimentações: só pode ser inativado (RN04). */
   tem_vinculos: boolean;
   criado_em: string;
+  /** Aquisição + custos realizados não estornados (RN16). */
+  custo_acumulado: string;
+  /** Custo que saiu com as vendas não estornadas (RN17). */
+  custo_alocado: string;
+  /** Custo do saldo ÷ cabeças no saldo; null sem saldo. */
+  custo_por_cabeca: string | null;
 };
 
 export type AnimalApi = {
@@ -107,7 +113,15 @@ export type AnimalApi = {
   situacao: SituacaoAnimal;
 };
 
-export type RegistroDetalheApi = RegistroApi & { animais: AnimalApi[] };
+export type CustoPorCategoriaApi = { categoria: string; valor: string };
+
+export type RegistroDetalheApi = RegistroApi & {
+  animais: AnimalApi[];
+  /** Custo de aquisição da formação e das entradas. */
+  aquisicao: string;
+  /** RF18: custos que entram no acumulado, por categoria, sem a aquisição. */
+  custos_por_categoria: CustoPorCategoriaApi[];
+};
 
 export type DadosDoAnimalApi = {
   nome?: string;
@@ -133,3 +147,50 @@ export type NovoRegistroApi = DadosDoRegistroApi & {
   peso_inicial_kg: string | null;
   animal?: DadosDoAnimalApi;
 };
+
+// Custos (RF10, RF11, RF16, RF18, RN05, RN07 a RN10) -------------------------------------
+
+export type CategoriaApi = {
+  id: number;
+  nome: string;
+  sugerida: boolean;
+  ativa: boolean;
+  /** Custos realizados e não estornados com esta categoria. */
+  lancamentos: number;
+};
+
+export type FornecedorApi = { id: number; nome: string };
+
+export type CustoApi = {
+  id: number;
+  descricao: string;
+  valor: string;
+  data_compra: string;
+  categoria_id: number;
+  categoria: string;
+  fornecedor: string | null;
+  registro_id: number;
+  registro: string;
+  autor: string | null;
+  nota_fiscal_id: number | null;
+  estornado_em: string | null;
+  criado_em: string;
+  /** Lote vendido: o custo fica somente leitura (RN05). */
+  bloqueado: boolean;
+};
+
+export type ItemDaCompraApi = {
+  registro_id: number;
+  categoria_id: number;
+  descricao: string;
+  valor: string;
+};
+
+/** RN08: uma compra com um ou mais itens; cada item vira um custo no seu registro. */
+export type CompraApi = {
+  fornecedor: string | null;
+  data_compra: string;
+  itens: ItemDaCompraApi[];
+};
+
+export type EdicaoDeCustoApi = { descricao: string; valor: string; categoria_id: number };

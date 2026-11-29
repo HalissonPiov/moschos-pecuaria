@@ -29,6 +29,9 @@ const registro: Registro = {
   peso_medio_kg: "320.00",
   tem_vinculos: true,
   criado_em: "2026-11-20T12:00:00Z",
+  custo_acumulado: "48000.00",
+  custo_alocado: "12000.00",
+  custo_por_cabeca: "5142.86",
 };
 
 describe("modelo do rebanho", () => {
@@ -48,8 +51,12 @@ describe("modelo do rebanho", () => {
       breed: "Nelore",
       avgWeightKg: 320,
       locked: false,
-      // Custos, vendas e cotação chegam com os pacotes 5, 7 e 8.
-      accumulatedCost: 0,
+      accumulatedCost: 48000,
+      allocatedCost: 12000,
+      balanceCost: 36000,
+      costPerHead: 5142.86,
+      costsByCategory: [],
+      // Vendas e cotação chegam com os pacotes 7 e 8.
       netMargin: null,
       quoteDifference: null,
     });

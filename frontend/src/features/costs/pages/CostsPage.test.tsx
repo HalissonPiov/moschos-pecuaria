@@ -1,5 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/client";
+import {
+  alterarCategoriaAtiva,
+  criarCategoria,
+  editarCusto,
+  estornarCusto,
+  excluirCategoria,
+  listarCustos,
+  renomearCategoria,
+} from "@/features/costs/api";
 import { renderRoute } from "@/test/renderRoute";
 
 const custos = "/fazenda/baixada/custos";
@@ -7,286 +17,259 @@ const custos = "/fazenda/baixada/custos";
 async function abrir(query = "") {
   const tela = renderRoute(`${custos}${query}`);
   await screen.findByRole("heading", { level: 1, name: /^custos$/i });
+  await screen.findByRole("tablist", { name: /áreas de custos/i });
   return tela;
 }
 
-function linha(nome: RegExp) {
-  return screen.getByRole("button", { name: nome });
+async function linha(nome: RegExp) {
+  return screen.findByRole("button", { name: nome });
 }
 
-describe("Custos — Lançamentos", () => {
-  it("mostra situação, vencido há 2 dias com ícone e o autor", async () => {
+describe("Custos — Lançamentos (RF10, RF16)", () => {
+  it("lista os lançamentos da API com categoria, destino e autor, sem os estornados", async () => {
     await abrir();
 
-    const locacao = linha(/locação de pasto.*carlos andrade/i);
-    const vencido = within(locacao).getByText("Vencido há 2 dias");
-    expect(vencido.querySelector("svg")).not.toBeNull();
-    expect(locacao).toHaveTextContent(/por joão batista/i);
-
-    expect(within(linha(/vacina contra clostridiose/i)).getByText("A pagar · vence 25/11")).toBeInTheDocument();
-    expect(within(linha(/sal mineral proteinado/i)).getByText("Pago")).toBeInTheDocument();
+    expect(listarCustos).toHaveBeenCalledWith("baixada");
+    const sal = await linha(/sal mineral proteinado/i);
+    expect(sal).toHaveTextContent("Suplementos");
+    expect(sal).toHaveTextContent("Lote Safra 24");
+    expect(sal).toHaveTextContent(/por joão batista/i);
+    expect(screen.queryByRole("button", { name: /locação de pasto/i })).not.toBeInTheDocument();
+    // Total dos 4 lançamentos que contam: 2.184,70 + 2.150,00 + 786,45 + 1.180,00.
+    expect(screen.getByText("Total no filtro").parentElement).toHaveTextContent("6.301,15");
   });
 
-  it("o detalhe mostra quem lançou, Estornar e Marcar como pago, nunca Excluir", async () => {
+  it("Mostrar estornados revela o estornado, marcado na linha", async () => {
     const { user } = await abrir();
 
-    await user.click(linha(/locação de pasto.*carlos andrade/i));
-    const detalhe = await screen.findByRole("dialog", { name: /detalhe do lançamento/i });
+    await user.click(await screen.findByRole("checkbox", { name: /mostrar estornados/i }));
 
-    expect(within(detalhe).getByText(/lançado por joão batista em 06\/10\/2026/i)).toBeInTheDocument();
-    expect(within(detalhe).getByRole("button", { name: /estornar/i })).toBeInTheDocument();
-    expect(within(detalhe).getByRole("button", { name: /marcar como pago/i })).toBeInTheDocument();
-    expect(within(detalhe).queryByRole("button", { name: /excluir/i })).not.toBeInTheDocument();
+    const locacao = await linha(/locação de pasto/i);
+    expect(locacao).toHaveTextContent(/estornado em 10\/10/i);
+    expect(locacao).toHaveClass("is-reversed");
   });
 
-  it("marcar como pago registra o pagamento e oferece Desfazer", async () => {
-    const { user } = await abrir("?lancamento=e3");
+  it("o detalhe mostra quem lançou, Estornar e Editar, nunca Excluir", async () => {
+    const { user } = await abrir();
 
-    const detalhe = await screen.findByRole("dialog", { name: /detalhe do lançamento/i });
-    await user.click(within(detalhe).getByRole("button", { name: /marcar como pago/i }));
+    await user.click(await linha(/vacina contra clostridiose/i));
+    const detalhe = within(await screen.findByRole("dialog", { name: /detalhe do lançamento/i }));
 
-    const pagar = await screen.findByRole("dialog", { name: "Marcar como pago" });
-    expect(within(pagar).getByLabelText("Data do pagamento")).toHaveValue("2026-11-20");
-    await user.click(within(pagar).getByRole("button", { name: "Marcar como pago" }));
-
-    expect(await screen.findByText(/pagamento registrado em 20\/11\/2026/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Desfazer" })).toBeInTheDocument();
-    expect(within(linha(/locação de pasto.*carlos andrade/i)).getByText("Pago")).toBeInTheDocument();
+    expect(detalhe.getByText(/lançado por joão batista/i)).toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: /estornar/i })).toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: /editar/i })).toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /excluir/i })).not.toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /marcar como pago/i })).not.toBeInTheDocument();
   });
 
-  it("estornar pede confirmação e o lançamento só volta com Mostrar estornados", async () => {
-    const { user } = await abrir("?lancamento=e1");
+  it("estornar pede confirmação e chama a API", async () => {
+    const { user } = await abrir();
 
-    const detalhe = await screen.findByRole("dialog", { name: /detalhe do lançamento/i });
-    await user.click(within(detalhe).getByRole("button", { name: /estornar/i }));
-    const confirmar = await screen.findByRole("dialog", { name: /estornar este lançamento\?/i });
-    expect(confirmar).toHaveTextContent(/continua no histórico, marcado como estornado/i);
-    await user.click(within(confirmar).getByRole("button", { name: /estornar/i }));
+    await user.click(await linha(/vacina contra clostridiose/i));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /estornar/i }));
+    const confirmar = within(await screen.findByRole("dialog", { name: /estornar este lançamento/i }));
+    expect(confirmar.getByText(/continua no histórico/i)).toBeInTheDocument();
+    await user.click(confirmar.getByRole("button", { name: /^estornar$/i }));
 
+    expect(estornarCusto).toHaveBeenCalledWith("baixada", 13);
     expect(await screen.findByText(/lançamento estornado/i)).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /sal mineral proteinado/i })).not.toBeInTheDocument(),
-    );
-
-    await user.click(screen.getByRole("checkbox", { name: /mostrar estornados/i }));
-    expect(
-      within(linha(/sal mineral proteinado/i)).getByText("Estornado em 20/11"),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /vacina contra clostridiose/i })).not.toBeInTheDocument();
   });
 
-  it("Mostrar estornados revela os estornados com o selo", async () => {
+  it("se a API recusa o estorno (lote vendido), o motivo aparece", async () => {
+    vi.mocked(estornarCusto).mockRejectedValueOnce(
+      new ApiError("Lote vendido: os custos estão travados para manter o resultado correto.", 409),
+    );
     const { user } = await abrir();
 
-    expect(screen.queryByRole("button", { name: /reparo da cerca/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: /mostrar estornados/i }));
+    await user.click(await linha(/sal mineral proteinado/i));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /estornar/i }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: /estornar este lançamento/i })).getByRole("button", {
+        name: /^estornar$/i,
+      }),
+    );
 
-    expect(within(linha(/reparo da cerca/i)).getByText("Estornado em 10/09")).toBeInTheDocument();
+    expect(await screen.findByText(/os custos estão travados/i)).toBeInTheDocument();
   });
 
-  it("uma nota com lançamentos não pode ser excluída e explica o porquê", async () => {
-    await abrir("?aba=notas&nota=n1");
+  it("editar muda descrição, valor e categoria pela API", async () => {
+    const { user } = await abrir();
 
-    const nota = await screen.findByRole("dialog", { name: /nota da compra/i });
-    expect(nota).toHaveTextContent(/estorne os lançamentos antes de excluir a nota/i);
-    expect(within(nota).queryByRole("button", { name: /excluir nota/i })).not.toBeInTheDocument();
-  });
-
-  it("uma nota sem lançamentos ativos pode ser excluída", async () => {
-    const { user } = await abrir("?aba=notas&nota=n4");
-
-    const nota = await screen.findByRole("dialog", { name: /nota da compra/i });
-    await user.click(within(nota).getByRole("button", { name: /excluir nota/i }));
-    const confirmar = await screen.findByRole("dialog", { name: /excluir esta nota\?/i });
-    await user.click(within(confirmar).getByRole("button", { name: /excluir nota/i }));
-
-    expect(await screen.findByText("Nota excluída.")).toBeInTheDocument();
-  });
-});
-
-describe("Custos — A confirmar", () => {
-  it("confirmar um previsto pede valor e data efetivos e avisa a próxima data", async () => {
-    const { user } = await abrir("?aba=confirmar");
-
-    const racao = screen.getByRole("heading", { name: "Ração mensal" }).closest("article")!;
-    await user.click(within(racao as HTMLElement).getByRole("button", { name: "Confirmar" }));
-
-    const modal = await screen.findByRole("dialog", { name: /confirmar ração mensal/i });
-    const valor = within(modal).getByLabelText("Valor efetivo");
-    expect(valor).toHaveValue("4.680,00");
-    expect(within(modal).getByLabelText("Data efetiva")).toHaveValue("2026-11-05");
+    await user.click(await linha(/sal mineral proteinado/i));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /editar/i }));
+    const modal = within(await screen.findByRole("dialog", { name: /editar lançamento/i }));
+    const valor = modal.getByLabelText("Valor");
     await user.clear(valor);
-    await user.type(valor, "4.700,00");
-    await user.click(within(modal).getByRole("button", { name: "Confirmar" }));
+    await user.type(valor, "2.200,00");
+    await user.selectOptions(modal.getByLabelText("Categoria"), "Alimentação");
+    // Categoria inativa não é oferecida.
+    expect(modal.queryByRole("option", { name: "Locação" })).not.toBeInTheDocument();
+    await user.click(modal.getByRole("button", { name: /salvar alterações/i }));
 
-    expect(
-      await screen.findByText("Confirmado. A próxima ração ficou prevista para 05/12/2026."),
-    ).toBeInTheDocument();
+    expect(editarCusto).toHaveBeenCalledWith("baixada", 11, {
+      descricao: "Sal mineral proteinado",
+      valor: "2200.00",
+      categoria_id: 1,
+    });
+    expect(await screen.findByText(/lançamento atualizado/i)).toBeInTheDocument();
   });
 
-  it("pular desta vez pede confirmação, deixa a recorrência ativa e oferece Desfazer", async () => {
-    const { user } = await abrir("?aba=confirmar");
+  it("lançamento de lote vendido fica somente leitura, sem correção justificada (A13)", async () => {
+    const { user } = await abrir();
 
-    const racao = screen.getByRole("heading", { name: "Ração mensal" }).closest("article")!;
-    await user.click(within(racao as HTMLElement).getByRole("button", { name: /pular desta vez/i }));
-
-    const modal = await screen.findByRole("dialog", { name: /pular desta vez\?/i });
-    expect(modal).toHaveTextContent(/a próxima continua prevista para 05\/12\/2026/i);
-    await user.click(within(modal).getByRole("button", { name: /pular desta vez/i }));
-
-    expect(
-      await screen.findByText(/pulada\. a próxima ficou prevista para 05\/12\/2026/i),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Desfazer" })).toBeInTheDocument();
-
-    // A próxima ocorrência continua ativa, ainda recorrente.
-    const ativa = screen.getByRole("heading", { name: "Ração mensal" }).closest("article")!;
-    expect(ativa).toHaveTextContent("05/12");
-    expect(ativa).toHaveTextContent(/recorrente · mensal/i);
-
-    await user.click(screen.getByRole("checkbox", { name: /mostrar pulados/i }));
-    expect(screen.getByText("Pulado")).toBeInTheDocument();
+    const recria = await linha(/ração de recria/i);
+    expect(recria).toHaveTextContent(/somente leitura/i);
+    await user.click(recria);
+    const detalhe = within(await screen.findByRole("dialog", { name: /detalhe do lançamento/i }));
+    expect(detalhe.getByText(/lote vendido\. os dados estão travados/i)).toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /estornar|editar|corrigir/i })).not.toBeInTheDocument();
   });
 
-  it("Desfazer volta o previsto pulado", async () => {
-    const { user } = await abrir("?aba=confirmar");
+  it("busca e filtro de categoria rodam sobre os lançamentos da API", async () => {
+    const { user } = await abrir();
 
-    const racao = screen.getByRole("heading", { name: "Ração mensal" }).closest("article")!;
-    await user.click(within(racao as HTMLElement).getByRole("button", { name: /pular desta vez/i }));
-    const modal = await screen.findByRole("dialog", { name: /pular desta vez\?/i });
-    await user.click(within(modal).getByRole("button", { name: /pular desta vez/i }));
-    await user.click(await screen.findByRole("button", { name: "Desfazer" }));
+    await user.selectOptions(await screen.findByLabelText("Categoria"), "Sanidade");
 
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Ração mensal" }).closest("article")).toHaveTextContent(
-        "05/11",
-      ),
-    );
-    expect(screen.getAllByRole("heading", { name: "Ração mensal" })).toHaveLength(1);
+    expect(document.querySelectorAll(".entry-row")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: /vacina contra clostridiose/i })).toBeInTheDocument();
   });
 
-  it("um previsto avulso mostra Cancelar previsto, não ações de recorrência", async () => {
-    const { user } = await abrir("?aba=confirmar");
+  it("propriedade sem custos convida a registrar a primeira compra", async () => {
+    vi.mocked(listarCustos).mockResolvedValueOnce([]);
+    const { user, pathname } = await abrir();
 
-    const curral = screen.getByRole("heading", { name: "Manutenção do curral" }).closest("article")!;
-    const card = within(curral as HTMLElement);
-    expect(card.getByText(/previsto avulso/i)).toBeInTheDocument();
-    expect(card.queryByRole("button", { name: /pular desta vez/i })).not.toBeInTheDocument();
+    const vazio = (await screen.findByRole("heading", { name: /ainda não há custos/i })).closest(
+      ".state-view",
+    ) as HTMLElement;
+    await user.click(within(vazio).getByRole("button", { name: "Registrar compra" }));
 
-    await user.click(card.getByRole("button", { name: /cancelar previsto/i }));
-    const modal = await screen.findByRole("dialog", { name: /cancelar previsto\?/i });
-    await user.click(within(modal).getByRole("button", { name: /cancelar previsto/i }));
-
-    expect(await screen.findByText("Previsto cancelado.")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.queryByRole("heading", { name: "Manutenção do curral" })).not.toBeInTheDocument(),
-    );
+    expect(pathname()).toBe("/fazenda/baixada/custos/nova-compra");
   });
 
-  it("encerrar a recorrência explica o efeito e marca Encerrada em", async () => {
-    const { user } = await abrir("?aba=confirmar");
+  it("falha ao carregar mostra o erro e tenta de novo", async () => {
+    vi.mocked(listarCustos).mockRejectedValueOnce(new Error("rede"));
+    const { user } = await abrir();
 
-    const sal = screen.getByRole("heading", { name: "Sal mineral proteinado" }).closest("article")!;
-    await user.click(within(sal as HTMLElement).getByRole("button", { name: /encerrar recorrência/i }));
+    await user.click(await screen.findByRole("button", { name: /tentar de novo/i }));
 
-    const modal = await screen.findByRole("dialog", { name: /encerrar recorrência\?/i });
-    expect(modal).toHaveTextContent(/não serão criados novos previstos/i);
-    expect(modal).toHaveTextContent(/o que já foi confirmado continua no custo/i);
-    await user.click(within(modal).getByRole("button", { name: /encerrar recorrência/i }));
-
-    expect(await screen.findByText("Recorrência encerrada em 20/11/2026.")).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: /mostrar pulados/i }));
-    const encerrada = screen.getByRole("heading", { name: "Sal mineral proteinado" }).closest("article")!;
-    expect(within(encerrada as HTMLElement).getByText(/encerrada em 20\/11\/2026/i)).toBeInTheDocument();
-    expect(
-      within(encerrada as HTMLElement).queryByRole("button", { name: "Confirmar" }),
-    ).not.toBeInTheDocument();
+    expect(await linha(/sal mineral proteinado/i)).toBeInTheDocument();
   });
 });
 
-describe("Custos — A pagar", () => {
-  it("agrupa em Vencidos, até 7 dias e Mais tarde, com o total", async () => {
+describe("Custos — partes de outros pacotes ficam ocultas", () => {
+  it("só há Lançamentos e Categorias; aba oculta na URL abre Lançamentos", async () => {
     await abrir("?aba=pagar");
 
-    expect(screen.getByText("Total a pagar").parentElement).toHaveTextContent("6.186,45");
-    const vencidos = screen.getByRole("region", { name: "Vencidos" });
-    const semana = screen.getByRole("region", { name: "Vencem em até 7 dias" });
-    const depois = screen.getByRole("region", { name: "Mais tarde" });
-
-    expect(within(vencidos).getByText("Locação de pasto")).toBeInTheDocument();
-    expect(within(vencidos).getByText("Vencido há 2 dias")).toBeInTheDocument();
-    expect(within(semana).getByText("Vacina contra clostridiose")).toBeInTheDocument();
-    expect(within(depois).getByText("Ração de crescimento 20%")).toBeInTheDocument();
+    const abas = screen.getAllByRole("tab").map((aba) => aba.textContent);
+    expect(abas).toEqual(["Lançamentos", "Categorias"]);
+    expect(screen.getByRole("tab", { name: "Lançamentos" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("marcar como pago tira a conta do grupo", async () => {
-    const { user } = await abrir("?aba=pagar");
+  it("sem Lançar previsto (A6), pagamento (A2) nem filtros por período, fornecedor e destino (A9)", async () => {
+    await abrir("?novo=previsto");
 
-    const vencidos = screen.getByRole("region", { name: "Vencidos" });
-    await user.click(within(vencidos).getByRole("button", { name: /marcar como pago/i }));
-    const modal = await screen.findByRole("dialog", { name: "Marcar como pago" });
-    await user.click(within(modal).getByRole("button", { name: "Marcar como pago" }));
-
-    expect(await screen.findByText(/pagamento registrado em 20\/11\/2026/i)).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("region", { name: "Vencidos" })).getByText("Nenhuma conta neste grupo."),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Total a pagar").parentElement).toHaveTextContent("2.936,45");
+    await linha(/sal mineral proteinado/i);
+    expect(screen.queryByRole("button", { name: /lançar previsto/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("A pagar")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /vence em até 7 dias/i })).not.toBeInTheDocument();
+    for (const filtro of ["Período", "Pagamento", "Fornecedor", "Destino"]) {
+      expect(screen.queryByLabelText(filtro)).not.toBeInTheDocument();
+    }
   });
 });
 
-describe("Custos — Projeção", () => {
-  it("diferencia previsto e a pagar por texto, não só por cor", async () => {
-    await abrir("?aba=projecao");
+describe("Custos — Categorias (RF11)", () => {
+  async function abrirCategorias() {
+    const tela = await abrir("?aba=categorias");
+    await screen.findByRole("heading", { name: /categorias de custo/i });
+    return tela;
+  }
 
-    expect(screen.getByText("Conta a pagar (preenchido)")).toBeInTheDocument();
-    expect(screen.getByText("Previsto (hachurado)")).toBeInTheDocument();
-    expect(
-      screen.getByText(/nov\/2026: a pagar r\$ 4\.036,45; previsto r\$ 4\.680,00\./i),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Recorrências ativas" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Previstos avulsos" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Contas a pagar" })).toBeInTheDocument();
-  });
-});
+  function cartao(nome: string) {
+    return within(screen.getByText(nome, { selector: "strong" }).closest("div") as HTMLElement);
+  }
 
-describe("Custos — Categorias", () => {
-  it("as categorias padrão têm o selo Sugerida", async () => {
-    await abrir("?aba=categorias");
+  it("lista as categorias da API com o selo Sugerida e o uso, sem cor (M6)", async () => {
+    await abrirCategorias();
 
-    expect(screen.getAllByText("Sugerida")).toHaveLength(6);
+    expect(screen.getAllByText("Sugerida").length).toBeGreaterThan(0);
+    expect(cartao("Alimentação").getByText(/2 lançamentos · ativa/i)).toBeInTheDocument();
+    expect(screen.queryByText("Locação")).not.toBeInTheDocument();
+    expect(document.querySelector(".category-color")).toBeNull();
   });
 
-  it("uma categoria com lançamentos é inativada, não excluída", async () => {
-    const { user } = await abrir("?aba=categorias");
+  it("cria uma categoria nova", async () => {
+    const { user } = await abrirCategorias();
 
-    const racao = screen.getByText("42 lançamentos · Ativa").closest("div")!;
-    expect(within(racao as HTMLElement).queryByRole("button", { name: "Excluir" })).not.toBeInTheDocument();
-    await user.click(within(racao as HTMLElement).getByRole("button", { name: "Inativar" }));
+    await user.click(screen.getByRole("button", { name: /nova categoria/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Nova categoria" }));
+    await user.type(modal.getByLabelText("Nome da categoria"), "Ração");
+    expect(modal.queryByRole("group", { name: "Cor" })).not.toBeInTheDocument();
+    await user.click(modal.getByRole("button", { name: "Salvar" }));
 
-    const modal = await screen.findByRole("dialog", { name: "Inativar Ração?" });
-    expect(modal).toHaveTextContent(/os 42 lançamentos continuam com esta categoria/i);
-    await user.click(within(modal).getByRole("button", { name: "Inativar" }));
+    expect(criarCategoria).toHaveBeenCalledWith("baixada", "Ração");
+    expect(await screen.findByText("Categoria criada.")).toBeInTheDocument();
+    expect(screen.getByText("Ração", { selector: "strong" })).toBeInTheDocument();
+  });
 
-    expect(await screen.findByText("Categoria Ração inativada.")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.queryByText("42 lançamentos · Ativa")).not.toBeInTheDocument(),
+  it("nome repetido não chega à API", async () => {
+    const { user } = await abrirCategorias();
+
+    await user.click(screen.getByRole("button", { name: /nova categoria/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Nova categoria" }));
+    await user.type(modal.getByLabelText("Nome da categoria"), "sanidade");
+    await user.click(modal.getByRole("button", { name: "Salvar" }));
+
+    expect(modal.getByLabelText("Nome da categoria")).toHaveAccessibleDescription(/já existe uma categoria/i);
+    expect(criarCategoria).not.toHaveBeenCalled();
+  });
+
+  it("renomeia uma categoria", async () => {
+    const { user } = await abrirCategorias();
+
+    await user.click(cartao("Sanidade").getByRole("button", { name: /editar/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Editar categoria" }));
+    const nome = modal.getByLabelText("Nome da categoria");
+    await user.clear(nome);
+    await user.type(nome, "Sanidade animal");
+    await user.click(modal.getByRole("button", { name: "Salvar" }));
+
+    expect(renomearCategoria).toHaveBeenCalledWith("baixada", 2, "Sanidade animal");
+    expect(await screen.findByText("Sanidade animal", { selector: "strong" })).toBeInTheDocument();
+  });
+
+  it("categoria com lançamentos é inativada e volta com Reativar", async () => {
+    const { user } = await abrirCategorias();
+
+    await user.click(cartao("Alimentação").getByRole("button", { name: "Inativar" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Inativar Alimentação?" })).getByRole("button", {
+        name: "Inativar",
+      }),
     );
+
+    expect(alterarCategoriaAtiva).toHaveBeenCalledWith("baixada", 1, false);
+    expect(await screen.findByText("Categoria Alimentação inativada.")).toBeInTheDocument();
+
     await user.click(screen.getByRole("checkbox", { name: /mostrar inativas/i }));
-    expect(screen.getByText(/42 lançamentos · inativa/i)).toBeInTheDocument();
+    await user.click(cartao("Locação").getByRole("button", { name: "Reativar" }));
+    expect(alterarCategoriaAtiva).toHaveBeenCalledWith("baixada", 4, true);
   });
 
-  it("uma categoria sem lançamentos pode ser excluída", async () => {
-    const { user } = await abrir("?aba=categorias");
+  it("categoria sem lançamentos pode ser excluída", async () => {
+    const { user } = await abrirCategorias();
 
-    const manutencao = screen.getByText("0 lançamentos · Ativa").closest("div")!;
-    await user.click(within(manutencao as HTMLElement).getByRole("button", { name: "Excluir" }));
+    await user.click(cartao("Suplementos").getByRole("button", { name: "Excluir" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Excluir Suplementos?" })).getByRole("button", {
+        name: "Excluir",
+      }),
+    );
 
-    const modal = await screen.findByRole("dialog", { name: "Excluir Manutenção?" });
-    expect(modal).toHaveTextContent(/não tem lançamentos/i);
-    await user.click(within(modal).getByRole("button", { name: "Excluir" }));
-
-    expect(await screen.findByText("Categoria Manutenção excluída.")).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: /mostrar inativas/i }));
-    expect(screen.queryByText(/0 lançamentos/)).not.toBeInTheDocument();
+    expect(excluirCategoria).toHaveBeenCalledWith("baixada", 3);
+    expect(await screen.findByText("Categoria Suplementos excluída.")).toBeInTheDocument();
+    expect(screen.queryByText("Suplementos", { selector: "strong" })).not.toBeInTheDocument();
   });
 });

@@ -480,3 +480,22 @@
     grid-column: 1;
   }
 }
+
+/* Pacote 5: sem a situação de pagamento (A2), a linha não tem a coluna do selo.
+   O estornado aparece no texto da descrição. */
+.entry-row--sem-pagamento {
+  grid-template-columns: 55px 38px minmax(150px, 1.4fr) 110px minmax(100px, 1fr) 110px 18px;
+}
+@media (max-width: 1100px) {
+  .entry-row--sem-pagamento {
+    grid-template-columns: 48px 34px 1fr 100px 110px 15px;
+  }
+  .entry-row--sem-pagamento .entry-destination {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .entry-row--sem-pagamento {
+    grid-template-columns: 37px 1fr auto;
+  }
+}

@@ -100,7 +100,6 @@ export default function HerdPage() {
   const showInactive = params.get('inativos') === '1'
   const pasturesOn = recursoLigado('pastos')
   const pasturesOpen = pasturesOn && params.get('pastos') === '1'
-  const costsOn = recursoLigado('custosDoLote')
   const { carga, definir, recarregar } = useRegistros(propertyId)
   const pastureState = params.get('estadoPastos') as 'empty' | 'loading' | 'error' | null
 
@@ -150,7 +149,7 @@ export default function HerdPage() {
     .sort((a, b) =>
       order === 'nome'
         ? a.name.localeCompare(b.name, 'pt-BR')
-        : costsOn && order === 'custo'
+        : order === 'custo'
           ? b.accumulatedCost - a.accumulatedCost
           : sortKey(b.formationDate).localeCompare(sortKey(a.formationDate)),
     )
@@ -276,7 +275,7 @@ export default function HerdPage() {
                 <select value={order} onChange={(event) => update('ordem', event.target.value)}>
                   <option value="recentes">Formação mais recente</option>
                   <option value="nome">Nome</option>
-                  {costsOn && <option value="custo">Maior custo acumulado</option>}
+                  <option value="custo">Maior custo acumulado</option>
                 </select>
               </label>
             </div>
@@ -378,12 +377,10 @@ function HerdCard({
   onSell: () => void
   onReactivate: () => void
 }) {
-  const costsOn = recursoLigado('custosDoLote')
   const salesOn = recursoLigado('vendasDoLote')
   const difference = recursoLigado('cotacaoNoLote') ? item.quoteDifference : null
   const tone = difference === null ? null : difference < 0 ? 'loss' : difference > 0 ? 'gain' : 'even'
   const pastureList = recordPastures(item)
-  const hasActions = item.inactive || costsOn || salesOn
   return (
     <motion.article
       className={`herd-card ${item.inactive ? 'rb-inactive-card' : ''}`}
@@ -422,15 +419,13 @@ function HerdCard({
               {item.balance} de {item.original}
             </dd>
           </div>
-          {costsOn && (
-            <div>
-              <dt>{item.balance > 0 ? 'Custo por cabeça' : 'Custo acumulado'}</dt>
-              <dd>
-                <i>R$</i>{' '}
-                {money(item.balance > 0 ? item.costPerHead : item.accumulatedCost).replace('R$ ', '')}
-              </dd>
-            </div>
-          )}
+          <div>
+            <dt>{item.balance > 0 ? 'Custo por cabeça' : 'Custo acumulado'}</dt>
+            <dd>
+              <i>R$</i>{' '}
+              {money(item.balance > 0 ? item.costPerHead : item.accumulatedCost).replace('R$ ', '')}
+            </dd>
+          </div>
         </dl>
         {tone && difference !== null && (
           <span className={`market-comparison-chip ${tone === 'loss' ? 'loss' : 'gain'}`}>
@@ -447,38 +442,34 @@ function HerdCard({
           </span>
         )}
       </button>
-      {hasActions && (
-        <div className="herd-actions">
-          {costsOn && (
-            <button type="button" onClick={onCosts}>
-              <CircleDollarSign aria-hidden="true" />
-              Custos
-            </button>
-          )}
-          {salesOn && (
-            <button type="button" onClick={onPanel}>
-              <BarChart3 aria-hidden="true" />
-              Painel
-            </button>
-          )}
-          {item.inactive ? (
-            <button type="button" onClick={onReactivate}>
-              <Power aria-hidden="true" />
-              Reativar
-            </button>
-          ) : !salesOn ? null : item.balance > 0 ? (
-            <button type="button" onClick={onSell}>
-              <Beef aria-hidden="true" />
-              Vender
-            </button>
-          ) : (
-            <button type="button" onClick={onSales}>
-              <ReceiptText aria-hidden="true" />
-              Vendas
-            </button>
-          )}
-        </div>
-      )}
+      <div className="herd-actions">
+        <button type="button" onClick={onCosts}>
+          <CircleDollarSign aria-hidden="true" />
+          Custos
+        </button>
+        {salesOn && (
+          <button type="button" onClick={onPanel}>
+            <BarChart3 aria-hidden="true" />
+            Painel
+          </button>
+        )}
+        {item.inactive ? (
+          <button type="button" onClick={onReactivate}>
+            <Power aria-hidden="true" />
+            Reativar
+          </button>
+        ) : !salesOn ? null : item.balance > 0 ? (
+          <button type="button" onClick={onSell}>
+            <Beef aria-hidden="true" />
+            Vender
+          </button>
+        ) : (
+          <button type="button" onClick={onSales}>
+            <ReceiptText aria-hidden="true" />
+            Vendas
+          </button>
+        )}
+      </div>
     </motion.article>
   )
 }

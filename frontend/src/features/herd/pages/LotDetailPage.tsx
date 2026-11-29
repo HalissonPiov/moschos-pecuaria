@@ -54,7 +54,7 @@ import {
 } from '@/shared/demo/data'
 import { useCorrections } from '@/shared/demo/corrections'
 import { ApiError } from '@/shared/api/client'
-import type { AnimalApi } from '@/shared/api/contracts'
+import type { AnimalApi, CustoApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import {
@@ -70,6 +70,7 @@ import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
 import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } from '@/features/herd/api'
 import { useRegistro } from '@/features/herd/hooks'
+import { listarCustos } from '@/features/costs/api'
 import {
   idade,
   idadeMedia,
@@ -91,7 +92,6 @@ const allTabs = [
 
 /** Abas visíveis na v1.0: cada uma aparece quando o pacote dela é integrado. */
 function tabOn(key: (typeof allTabs)[number][0]) {
-  if (key === 'custos') return recursoLigado('custosDoLote')
   if (key === 'painel' || key === 'vendas') return recursoLigado('vendasDoLote')
   if (key === 'movimentacoes' || key === 'historico') return recursoLigado('movimentacoes')
   return true
@@ -101,40 +101,6 @@ const savedMessages: Record<string, (registro: RegistroDetalhe) => string> = {
   lote: (registro) => `Lote cadastrado. ${registro.cabecas_total} animais criados.`,
   animal: () => 'Animal cadastrado.',
   editado: () => 'Alterações salvas.',
-}
-
-type CostEntry = {
-  date: string
-  category: string
-  supplier: string
-  item: string
-  value: number
-  note: boolean
-  author: string
-}
-
-/** Últimos custos confirmados lançados em cada registro (detalhe; o total vem de costsByCategory). */
-// TODO(integração, pacote 5): buscar os lançamentos do registro na API.
-const recentCosts: Record<string, CostEntry[]> = {
-  'lote-safra-24': [
-    { date: '05/11/2026', category: 'Suplemento', supplier: 'Agropecuária Ponte Nova', item: 'Sal mineral proteinado', value: 2184.7, note: true, author: 'João Batista' },
-    { date: '22/10/2026', category: 'Medicamento', supplier: 'Vet Rural', item: 'Vermífugo e vacina', value: 786.45, note: true, author: 'Ana Batista' },
-    { date: '06/10/2026', category: 'Locação de pasto', supplier: 'Carlos Andrade', item: 'Aluguel de pasto · outubro', value: 3250, note: false, author: 'João Batista' },
-    { date: '19/09/2026', category: 'Ração', supplier: 'Casa do Criador', item: 'Ração de engorda', value: 4832.18, note: true, author: 'João Batista' },
-  ],
-  'lote-bezerros-sul': [
-    { date: '30/10/2026', category: 'Ração', supplier: 'Casa do Criador', item: 'Ração inicial', value: 1560, note: true, author: 'Ana Batista' },
-    { date: '12/10/2026', category: 'Medicamento', supplier: 'Vet Rural', item: 'Vacina contra aftosa', value: 412.3, note: true, author: 'Ana Batista' },
-  ],
-  'boi-047': [
-    { date: '15/10/2026', category: 'Ração', supplier: 'Casa do Criador', item: 'Ração de terminação', value: 210, note: true, author: 'João Batista' },
-  ],
-  'lote-recria-23': [
-    { date: '20/05/2026', category: 'Ração', supplier: 'Casa do Criador', item: 'Ração de recria', value: 1180, note: true, author: 'João Batista' },
-  ],
-  'lote-descarte-22': [
-    { date: '02/08/2026', category: 'Medicamento', supplier: 'Vet Rural', item: 'Tratamento de casco', value: 320, note: false, author: 'Ana Batista' },
-  ],
 }
 
 /** Oferta de comprador da referência, usada no bloco de ofertas da aba Vendas. */
@@ -241,11 +207,10 @@ function LotDetail({
   const tab = tabs.some(([key]) => key === requested) ? requested : 'geral'
   const linked = registro.tem_vinculos
   const sales = salesForRecord(record.slug)
-  const costsOn = recursoLigado('custosDoLote')
   const salesOn = recursoLigado('vendasDoLote')
   const quoteOn = recursoLigado('cotacaoNoLote')
   const canSell = salesOn && record.balance > 0 && !record.inactive && !record.locked
-  const canBuy = costsOn && record.balance > 0 && !record.inactive && !record.locked
+  const canBuy = record.balance > 0 && !record.inactive && !record.locked
 
   function changeTab(next: string) {
     const updated = new URLSearchParams(params)
@@ -315,7 +280,6 @@ function LotDetail({
   }
 
   const marginValue = record.netMargin
-  const showNumbers = costsOn || salesOn
 
   return (
     <AppShell>
@@ -428,61 +392,57 @@ function LotDetail({
               )}
             </div>
           </div>
-          {showNumbers && (
-            <div className="lot-numbers">
-              {costsOn && (
-                <>
-                  <LotNumber
-                    label="Custo acumulado"
-                    amount={record.accumulatedCost}
-                    note={<small>aquisição + custos confirmados − estornos</small>}
-                  />
-                  <LotNumber
-                    label="Custo por cabeça no saldo"
-                    amount={record.balance > 0 ? record.costPerHead : null}
-                    note={
-                      <small>
-                        {record.balance > 0
-                          ? `${money(record.balanceCost)} ÷ ${record.balance} no saldo`
-                          : 'saldo zerado'}
-                      </small>
-                    }
-                  />
-                  <LotNumber
-                    label="Custo por @ do saldo"
-                    amount={record.costPerArroba}
-                    suffix=" / @"
-                    note={
-                      <small>
-                        {record.costPerArroba !== null
-                          ? `custo do saldo ÷ ${decimal(record.balanceArrobas)} @ estimadas`
-                          : 'saldo zerado'}
-                      </small>
-                    }
-                  />
-                </>
-              )}
-              {salesOn && (
-                <LotNumber
-                  label="Margem líquida"
-                  amount={marginValue}
-                  signed
-                  positive={marginValue !== null && marginValue > 0}
-                  negative={marginValue !== null && marginValue < 0}
-                  note={
-                    <>
-                      {marginValue === null && <small>sem venda ainda</small>}
-                      <MarginLabel
-                        balance={record.balance}
-                        hasSale={record.hasSale}
-                        onHelp={() => setHelpOpen(true)}
-                      />
-                    </>
-                  }
-                />
-              )}
-            </div>
-          )}
+          <div className="lot-numbers">
+            <LotNumber
+              label="Custo acumulado"
+              amount={record.accumulatedCost}
+              note={<small>aquisição + custos confirmados − estornos</small>}
+            />
+            <LotNumber
+              label="Custo por cabeça no saldo"
+              amount={record.balance > 0 ? record.costPerHead : null}
+              note={
+                <small>
+                  {record.balance > 0
+                    ? `${money(record.balanceCost)} ÷ ${record.balance} no saldo`
+                    : 'saldo zerado'}
+                </small>
+              }
+            />
+            {salesOn && (
+              <LotNumber
+                label="Custo por @ do saldo"
+                amount={record.costPerArroba}
+                suffix=" / @"
+                note={
+                  <small>
+                    {record.costPerArroba !== null
+                      ? `custo do saldo ÷ ${decimal(record.balanceArrobas)} @ estimadas`
+                      : 'saldo zerado'}
+                  </small>
+                }
+              />
+            )}
+            {salesOn && (
+              <LotNumber
+                label="Margem líquida"
+                amount={marginValue}
+                signed
+                positive={marginValue !== null && marginValue > 0}
+                negative={marginValue !== null && marginValue < 0}
+                note={
+                  <>
+                    {marginValue === null && <small>sem venda ainda</small>}
+                    <MarginLabel
+                      balance={record.balance}
+                      hasSale={record.hasSale}
+                      onHelp={() => setHelpOpen(true)}
+                    />
+                  </>
+                }
+              />
+            )}
+          </div>
         </header>
         <div className="lot-status-row">
           {record.inactive ? (
@@ -535,7 +495,10 @@ function LotDetail({
         >
           {tab === 'geral' && <Overview onTab={changeTab} record={record} registro={registro} />}
           {tab === 'custos' && (
-            <Costs record={record} onAll={() => navigate(`${base}/custos?lote=${record.slug}`)} />
+            <Costs
+              record={record}
+              onAll={() => navigate(`${base}/custos?busca=${encodeURIComponent(record.name)}`)}
+            />
           )}
           {tab === 'animais' && !individual && (
             <LotAnimals record={record} animals={registro.animais.map(paraLotAnimal)} />
@@ -564,7 +527,7 @@ function LotDetail({
               <Button
                 variant="secondary"
                 icon={<Camera />}
-                onClick={() => window.dispatchEvent(new Event('mochos:purchase'))}
+                onClick={() => navigate(`${base}/custos/nova-compra?lote=${record.slug}`)}
               >
                 Registrar compra
               </Button>
@@ -792,33 +755,31 @@ function Overview({
           </div>
         )}
       </section>
-      {recursoLigado('custosDoLote') && (
-        <section className="detail-panel">
-          <div className="detail-panel__heading">
-            <div>
-              <span className="eyebrow">CUSTOS POR CATEGORIA</span>
-              <h2>{money(record.accumulatedCost)}</h2>
-            </div>
-            <button type="button" className="text-link" onClick={() => onTab('custos')}>
-              Ver custos
-            </button>
+      <section className="detail-panel">
+        <div className="detail-panel__heading">
+          <div>
+            <span className="eyebrow">CUSTOS POR CATEGORIA</span>
+            <h2>{money(record.accumulatedCost)}</h2>
           </div>
-          {lines.length === 0 ? (
-            <p className="rb-muted-line">Nenhum custo lançado.</p>
-          ) : (
-            <div className="category-bars">
-              {lines.map((line) => (
-                <CategoryBar
-                  key={line.category}
-                  label={line.category}
-                  value={money(line.value)}
-                  width={`${Math.max(4, Math.round((line.value / maxValue) * 100))}%`}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+          <button type="button" className="text-link" onClick={() => onTab('custos')}>
+            Ver custos
+          </button>
+        </div>
+        {lines.length === 0 ? (
+          <p className="rb-muted-line">Nenhum custo lançado.</p>
+        ) : (
+          <div className="category-bars">
+            {lines.map((line) => (
+              <CategoryBar
+                key={line.category}
+                label={line.category}
+                value={money(line.value)}
+                width={`${Math.max(4, Math.round((line.value / maxValue) * 100))}%`}
+              />
+            ))}
+          </div>
+        )}
+      </section>
       {recursoLigado('cotacaoNoLote') && (
         <section className="detail-panel detail-panel--wide">
           <ReferenceQuote />
@@ -878,7 +839,21 @@ function CategoryBar({ label, value, width }: { label: string; value: string; wi
 // ---------------------------------------------------------------------------
 
 function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }) {
-  const entries = recentCosts[record.slug] ?? []
+  const { id: propertyId } = useActiveProperty()
+  const [entries, setEntries] = useState<CustoApi[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const notesOn = recursoLigado('notasFiscais')
+
+  useEffect(() => {
+    let active = true
+    listarCustos(propertyId, record.slug)
+      .then((custos) => active && setEntries(custos.filter((custo) => !custo.estornado_em)))
+      .catch(() => active && setFailed(true))
+    return () => {
+      active = false
+    }
+  }, [propertyId, record.slug, record.accumulatedCost])
+
   const confirmed = record.costsByCategory.filter((line) => line.kind === 'custo')
   const confirmedTotal = confirmed.reduce((total, line) => total + line.value, 0)
   return (
@@ -891,7 +866,7 @@ function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }
             {record.acquisitionCost
               ? `${money(record.acquisitionCost)} de aquisição + ${money(confirmedTotal)} de custos confirmados.`
               : `${money(confirmedTotal)} de custos confirmados.`}{' '}
-            Previstos não entram. Custos a pagar já entram.
+            Estornos não entram.
           </p>
         </div>
         <Button variant="secondary" onClick={onAll}>
@@ -933,33 +908,41 @@ function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }
               <b role="cell">{money(record.accumulatedCost)}</b>
             </div>
           </div>
-          {entries.length > 0 && (
-            <>
-              <h3 className="rb-subtitle">Últimos lançamentos</h3>
-              <div className="cost-table">
-                <div className="cost-table__head">
-                  <span>Data</span>
-                  <span>Categoria</span>
-                  <span>Fornecedor</span>
-                  <span>Nota</span>
-                  <span>Valor</span>
-                </div>
-                {entries.map((cost) => (
-                  <div className="cost-table__row" key={cost.date + cost.category}>
-                    <time>{cost.date}</time>
-                    <strong>
-                      {cost.category}
-                      <small className="rb-author">
-                        {cost.item} · Lançado por {cost.author} em {cost.date}
-                      </small>
-                    </strong>
-                    <span>{cost.supplier}</span>
-                    <span>{cost.note ? <FileText aria-label="Com nota fiscal" /> : '—'}</span>
-                    <b>{money(cost.value)}</b>
+          {failed ? (
+            <p className="rb-muted-line">Não foi possível carregar os lançamentos agora.</p>
+          ) : (
+            entries &&
+            entries.length > 0 && (
+              <>
+                <h3 className="rb-subtitle">Últimos lançamentos</h3>
+                <div className="cost-table">
+                  <div className="cost-table__head">
+                    <span>Data</span>
+                    <span>Categoria</span>
+                    <span>Fornecedor</span>
+                    {notesOn && <span>Nota</span>}
+                    <span>Valor</span>
                   </div>
-                ))}
-              </div>
-            </>
+                  {entries.slice(0, 10).map((cost) => (
+                    <div className="cost-table__row" key={cost.id}>
+                      <time>{isoParaBr(cost.data_compra)}</time>
+                      <strong>
+                        {cost.categoria}
+                        <small className="rb-author">
+                          {cost.descricao}
+                          {cost.autor ? ` · Lançado por ${cost.autor}` : ''}
+                        </small>
+                      </strong>
+                      <span>{cost.fornecedor ?? '—'}</span>
+                      {notesOn && (
+                        <span>{cost.nota_fiscal_id ? <FileText aria-label="Com nota fiscal" /> : '—'}</span>
+                      )}
+                      <b>{money(Number(cost.valor))}</b>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )
           )}
         </>
       )}
@@ -1241,26 +1224,7 @@ function useHistoryEvents(record: LivestockRecord): HistoryEvent[] {
       icon: ArrowUpRight,
     })
   }
-  for (const cost of recentCosts[record.slug] ?? []) {
-    events.push({
-      id: `custo-${cost.date}-${cost.category}`,
-      type: 'Custos',
-      date: cost.date,
-      title: `${cost.category} · ${cost.item}`,
-      text: `${cost.supplier} · ${money(cost.value)} · lançado por ${cost.author}`,
-      icon: Wheat,
-    })
-    if (cost.note) {
-      events.push({
-        id: `nota-${cost.date}-${cost.category}`,
-        type: 'Notas',
-        date: cost.date,
-        title: 'Nota fiscal anexada',
-        text: `${cost.category} · ${cost.supplier} · ${money(cost.value)}`,
-        icon: FileText,
-      })
-    }
-  }
+  // Custos e notas entram no Histórico com o A4, a partir da API.
   for (const sale of salesForRecord(record.slug)) {
     events.push({
       id: sale.id,
