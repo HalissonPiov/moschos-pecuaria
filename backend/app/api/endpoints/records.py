@@ -1,13 +1,12 @@
 """Rebanho da propriedade ativa: registros de estoque e animais (RF03 a RF05, ADR 0002)."""
 
-from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Response, status
 
 from app.api.deps import CurrentMembership, DbSession
-from app.api.erros import ErroDeCampo
+from app.api.erros import executar
 from app.api.schemas.records import (
     AtivoIn,
     DadosDoAnimalIn,
@@ -18,12 +17,9 @@ from app.api.schemas.records import (
     SituacaoIn,
 )
 from app.application.herd.casos_de_uso import (
-    Conflito,
     DadosDoAnimal,
     DadosDoRegistro,
-    DadosInvalidos,
     NovoRegistro,
-    RegistroNaoEncontrado,
     alterar_ativo,
     alterar_situacao,
     cadastrar_registro,
@@ -42,18 +38,6 @@ RegistroId = Annotated[int, Path(gt=0)]
 
 def _hoje() -> date:
     return datetime.now(UTC).date()
-
-
-def _executar[T](acao: Callable[[], T]) -> T:
-    """Traduz os erros dos casos de uso para HTTP."""
-    try:
-        return acao()
-    except RegistroNaoEncontrado:
-        raise ErroDeCampo(status.HTTP_404_NOT_FOUND, "Lote ou animal não encontrado.") from None
-    except DadosInvalidos as erro:
-        raise ErroDeCampo(status.HTTP_422_UNPROCESSABLE_ENTITY, erro.mensagem, erro.campo) from None
-    except Conflito as erro:
-        raise ErroDeCampo(status.HTTP_409_CONFLICT, erro.mensagem, erro.campo) from None
 
 
 def _vazio_vira_nulo(valor: str | None) -> str | None:
@@ -113,7 +97,7 @@ def create_record(
         peso_inicial_kg=dados.peso_inicial_kg,
         animal=_animal(dados.animal),
     )
-    criado = _executar(lambda: cadastrar_registro(db, membro.propriedade.id, novo, _hoje()))
+    criado = executar(lambda: cadastrar_registro(db, membro.propriedade.id, novo, _hoje()))
     return RegistroDetalheOut.com_animais(criado)
 
 
@@ -122,7 +106,7 @@ def get_record(
     record_id: RegistroId, membro: CurrentMembership, db: DbSession
 ) -> RegistroDetalheOut:
     return RegistroDetalheOut.com_animais(
-        _executar(lambda: obter_registro(db, membro.propriedade.id, record_id))
+        executar(lambda: obter_registro(db, membro.propriedade.id, record_id))
     )
 
 
@@ -137,7 +121,7 @@ def update_record(
         custo_aquisicao=dados.custo_aquisicao,
     )
     return RegistroDetalheOut.com_animais(
-        _executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, _hoje()))
+        executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, _hoje()))
     )
 
 
@@ -146,7 +130,7 @@ def set_situation(
     record_id: RegistroId, dados: SituacaoIn, membro: CurrentMembership, db: DbSession
 ) -> RegistroDetalheOut:
     return RegistroDetalheOut.com_animais(
-        _executar(
+        executar(
             lambda: alterar_situacao(db, membro.propriedade.id, record_id, dados.situacao_producao)
         )
     )
@@ -157,7 +141,7 @@ def set_active(
     record_id: RegistroId, dados: AtivoIn, membro: CurrentMembership, db: DbSession
 ) -> RegistroDetalheOut:
     return RegistroDetalheOut.com_animais(
-        _executar(lambda: alterar_ativo(db, membro.propriedade.id, record_id, dados.ativo))
+        executar(lambda: alterar_ativo(db, membro.propriedade.id, record_id, dados.ativo))
     )
 
 
@@ -167,5 +151,5 @@ def set_active(
     summary="Exclui o registro sem custos, vendas nem movimentações (RN04)",
 )
 def delete_record(record_id: RegistroId, membro: CurrentMembership, db: DbSession) -> Response:
-    _executar(lambda: excluir_registro(db, membro.propriedade.id, record_id))
+    executar(lambda: excluir_registro(db, membro.propriedade.id, record_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

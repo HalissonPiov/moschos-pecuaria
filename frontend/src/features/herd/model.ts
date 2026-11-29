@@ -81,10 +81,17 @@ export function descreverRacas(racas: string[]) {
 
 /**
  * Converte o registro da API para o formato das telas do protótipo.
- * Os números de custo, venda e cotação ficam zerados: essas partes da tela ficam ocultas
- * até os pacotes 5, 7 e 8 (shared/config/recursos.ts). Pastos chegam com o A3.
+ * Os custos vêm da API (pacote 5). Os números de venda e cotação ficam zerados: essas partes
+ * da tela ficam ocultas até os pacotes 7 e 8 (shared/config/recursos.ts). Pastos chegam com o A3.
  */
-export function paraLivestockRecord(registro: Registro, propriedadeId: string): LivestockRecord {
+export function paraLivestockRecord(
+  registro: Registro | RegistroDetalhe,
+  propriedadeId: string,
+): LivestockRecord {
+  const acumulado = Number(registro.custo_acumulado)
+  const alocado = Number(registro.custo_alocado)
+  const detalhe = 'custos_por_categoria' in registro ? registro : null
+  const aquisicao = detalhe ? Number(detalhe.aquisicao) : Number(registro.custo_aquisicao)
   return {
     slug: registro.id,
     name: registro.identificacao,
@@ -100,11 +107,11 @@ export function paraLivestockRecord(registro: Registro, propriedadeId: string): 
     formationDate: isoParaBr(registro.data_formacao),
     pastureCount: 0,
     inactive: !registro.ativo,
-    acquisitionCost: Number(registro.custo_aquisicao),
-    accumulatedCost: 0,
-    allocatedCost: 0,
-    balanceCost: 0,
-    costPerHead: 0,
+    acquisitionCost: aquisicao,
+    accumulatedCost: acumulado,
+    allocatedCost: alocado,
+    balanceCost: acumulado - alocado,
+    costPerHead: registro.custo_por_cabeca === null ? 0 : Number(registro.custo_por_cabeca),
     avgWeightKg: registro.peso_medio_kg === null ? null : Number(registro.peso_medio_kg),
     balanceArrobas: 0,
     costPerArroba: null,
@@ -114,7 +121,19 @@ export function paraLivestockRecord(registro: Registro, propriedadeId: string): 
     netMargin: null,
     marginPartial: false,
     locked: registro.status === 'vendido',
-    costsByCategory: [],
+    // RF18: a aquisição primeiro, depois as categorias (só no detalhe do registro).
+    costsByCategory: detalhe
+      ? [
+          ...(aquisicao > 0
+            ? [{ category: 'Aquisição dos animais', value: aquisicao, kind: 'aquisicao' as const }]
+            : []),
+          ...detalhe.custos_por_categoria.map((linha) => ({
+            category: linha.categoria,
+            value: Number(linha.valor),
+            kind: 'custo' as const,
+          })),
+        ]
+      : [],
     notes: '',
     attributes: [],
     documents: [],

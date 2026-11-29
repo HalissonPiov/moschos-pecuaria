@@ -2,7 +2,11 @@ import { vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import type {
   AnimalApi,
+  CategoriaApi,
+  CompraApi,
+  CustoApi,
   DadosDoRegistroApi,
+  EdicaoDeCustoApi,
   NovaPropriedadeApi,
   NovoRegistroApi,
   SituacaoProducao,
@@ -165,7 +169,14 @@ export function demoParaRegistro(record: LivestockRecord): RegistroDetalhe {
     peso_medio_kg: record.avgWeightKg === null ? null : record.avgWeightKg.toFixed(2),
     tem_vinculos: record.costsByCategory.length > 0 || record.hasSale || record.writeOffs.length > 0,
     criado_em: "2026-01-01T12:00:00Z",
+    custo_acumulado: record.accumulatedCost.toFixed(2),
+    custo_alocado: record.allocatedCost.toFixed(2),
+    custo_por_cabeca: record.balance > 0 ? record.costPerHead.toFixed(2) : null,
     animais: animaisDemo(record),
+    aquisicao: record.acquisitionCost.toFixed(2),
+    custos_por_categoria: record.costsByCategory
+      .filter((linha) => linha.kind === "custo")
+      .map((linha) => ({ categoria: linha.category, valor: linha.value.toFixed(2) })),
   };
 }
 
@@ -203,7 +214,12 @@ export function fakeHerdApi() {
         peso_medio_kg: dados.peso_inicial_kg,
         tem_vinculos: false,
         criado_em: "2026-11-20T12:00:00Z",
+        custo_acumulado: dados.custo_aquisicao,
+        custo_alocado: "0.00",
+        custo_por_cabeca: (Number(dados.custo_aquisicao) / dados.quantidade).toFixed(2),
         animais: [],
+        aquisicao: dados.custo_aquisicao,
+        custos_por_categoria: [],
       }),
     ),
     editarRegistro: vi.fn(
@@ -224,5 +240,122 @@ export function fakeHerdApi() {
       ativo,
     })),
     excluirRegistro: vi.fn(async () => undefined),
+  };
+}
+
+// Custos ------------------------------------------------------------------------------
+
+export const categoriasDemo: CategoriaApi[] = [
+  { id: 1, nome: "Alimentação", sugerida: true, ativa: true, lancamentos: 2 },
+  { id: 2, nome: "Sanidade", sugerida: true, ativa: true, lancamentos: 1 },
+  { id: 3, nome: "Suplementos", sugerida: true, ativa: true, lancamentos: 0 },
+  { id: 4, nome: "Locação", sugerida: true, ativa: false, lancamentos: 1 },
+];
+
+function custoDemo(dados: Partial<CustoApi> & Pick<CustoApi, "id" | "descricao" | "valor">): CustoApi {
+  return {
+    data_compra: "2026-11-05",
+    categoria_id: 1,
+    categoria: "Alimentação",
+    fornecedor: "Agropecuária Ponte Nova",
+    registro_id: 0,
+    registro: "Lote Safra 24",
+    autor: "João Batista",
+    nota_fiscal_id: null,
+    estornado_em: null,
+    criado_em: "2026-11-05T12:00:00Z",
+    bloqueado: false,
+    ...dados,
+  };
+}
+
+/** Lançamentos da Fazenda da Baixada nos testes de tela (o destino é o nome do registro). */
+export const custosDemo: CustoApi[] = [
+  custoDemo({ id: 11, descricao: "Sal mineral proteinado", valor: "2184.70", categoria_id: 3, categoria: "Suplementos" }),
+  custoDemo({
+    id: 12,
+    descricao: "Ração de crescimento",
+    valor: "2150.00",
+    data_compra: "2026-11-14",
+    registro: "Lote Bezerros Sul",
+    fornecedor: "Casa do Criador",
+  }),
+  custoDemo({
+    id: 13,
+    descricao: "Vacina contra clostridiose",
+    valor: "786.45",
+    data_compra: "2026-10-22",
+    categoria_id: 2,
+    categoria: "Sanidade",
+    fornecedor: "Vet Rural",
+  }),
+  custoDemo({
+    id: 14,
+    descricao: "Ração de recria",
+    valor: "1180.00",
+    data_compra: "2026-05-20",
+    registro: "Lote Recria 23",
+    bloqueado: true,
+  }),
+  custoDemo({
+    id: 15,
+    descricao: "Locação de pasto",
+    valor: "3250.00",
+    data_compra: "2026-10-06",
+    categoria_id: 4,
+    categoria: "Locação",
+    fornecedor: "Carlos Andrade",
+    estornado_em: "2026-10-10T12:00:00Z",
+  }),
+];
+
+export function fakeCostsApi() {
+  const categoria = (id: number) => categoriasDemo.find((c) => c.id === id) ?? categoriasDemo[0];
+  return {
+    listarCategorias: vi.fn(async () => categoriasDemo.map((c) => ({ ...c }))),
+    criarCategoria: vi.fn(async (_p: string, nome: string): Promise<CategoriaApi> => ({
+      id: 99,
+      nome,
+      sugerida: false,
+      ativa: true,
+      lancamentos: 0,
+    })),
+    renomearCategoria: vi.fn(async (_p: string, id: number, nome: string) => ({ ...categoria(id), nome })),
+    alterarCategoriaAtiva: vi.fn(async (_p: string, id: number, ativa: boolean) => ({ ...categoria(id), ativa })),
+    excluirCategoria: vi.fn(async () => undefined),
+    listarFornecedores: vi.fn(async () => [
+      { id: 1, nome: "Agropecuária Ponte Nova" },
+      { id: 2, nome: "Vet Rural" },
+    ]),
+    registrarCompra: vi.fn(async (_p: string, compra: CompraApi) =>
+      compra.itens.map((item, indice) =>
+        custoDemo({
+          id: 500 + indice,
+          descricao: item.descricao,
+          valor: item.valor,
+          data_compra: compra.data_compra,
+          categoria_id: item.categoria_id,
+          registro_id: item.registro_id,
+          fornecedor: compra.fornecedor,
+        }),
+      ),
+    ),
+    listarCustos: vi.fn(async (_p: string, registroId?: string) =>
+      registroId ? custosDemo.filter((custo) => custo.registro === getRecord(registroId)?.name) : custosDemo,
+    ),
+    editarCusto: vi.fn(async (_p: string, id: number, dados: EdicaoDeCustoApi) => {
+      const atual = custosDemo.find((custo) => custo.id === id)!;
+      return {
+        ...atual,
+        descricao: dados.descricao,
+        valor: dados.valor,
+        categoria_id: dados.categoria_id,
+        categoria: categoria(dados.categoria_id).nome,
+      };
+    }),
+    estornarCusto: vi.fn(async (_p: string, id: number) => ({
+      ...custosDemo.find((custo) => custo.id === id)!,
+      estornado_em: "2026-11-20T12:00:00Z",
+    })),
   };
 }

@@ -16,13 +16,20 @@ export const recursos = {
   anotacoesDoLote: false, // M5
   corDaCategoria: false, // M6
   telefoneDoUsuario: false, // M7
-  custosDoLote: false, // 5: custos e custo acumulado no rebanho e no lote
+  notasFiscais: false, // 6: foto da nota, aba Notas e nota no lançamento
   vendasDoLote: false, // 7: vender, vendas, painel e margem do lote
   cotacaoNoLote: false, // 8: comparativo com a cotação de referência
   parametrosDaPropriedade: false, // A2
+  situacaoDePagamento: false, // A2: pago ou a pagar, vencimentos e aba A pagar
   pastos: false, // A3: pastos e filtros por pasto
   edicaoDosAnimais: false, // A3: dados individuais na edição, em massa e seleção
   movimentacoes: false, // A4: movimentações, histórico e atividade recente do lote
+  custosPrevistos: false, // A6: Lançar previsto e aba A confirmar
+  recorrencia: false, // A7
+  projecaoDeSaidas: false, // A8
+  filtrosDeCustos: false, // A9: período, fornecedor, pagamento e destino
+  sugestaoPorFornecedor: false, // A12
+  rascunhoDaCompra: false, // A14: rascunho e aviso de conexão
   correcaoJustificada: false, // A13
   gestaoDeMembros: false, // A5: membros, convites, inativar propriedade e alterar titular
   pesagens: false, // C1

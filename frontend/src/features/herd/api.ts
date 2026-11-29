@@ -1,6 +1,5 @@
 import { apiClient } from "@/shared/api/client";
 import type {
-  AnimalApi,
   DadosDoRegistroApi,
   NovoRegistroApi,
   RegistroApi,
@@ -10,7 +9,7 @@ import type {
 
 /** O registro no front-end: o id vira texto porque vem e vai pela rota. */
 export type Registro = Omit<RegistroApi, "id"> & { id: string };
-export type RegistroDetalhe = Registro & { animais: AnimalApi[] };
+export type RegistroDetalhe = Omit<RegistroDetalheApi, "id"> & { id: string };
 
 function doApi<T extends RegistroApi>(registro: T): Omit<T, "id"> & { id: string } {
   return { ...registro, id: String(registro.id) };

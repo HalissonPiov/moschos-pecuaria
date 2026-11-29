@@ -5,12 +5,17 @@
  *   ?origem=camera|galeria|sem-nota   como a compra começou
  *   ?etapa=1|2|3|4|concluida          etapa atual (1 = foto; sem nota começa na 2)
  *
- * Parâmetros de demonstração (sem botões na interface):
+ *   ?lote=<id>     já escolhe o lote ou animal de destino (vem do detalhe do lote)
+ *
+ * Pacote 5: compra sem nota, com os itens gravados na API (um custo por item e por lote).
+ * Foto da nota (6), pagamento (A2), recorrência (A7), sugestão pelo fornecedor (A12) e
+ * rascunho no aparelho (A14) ficam ocultos até o pacote de cada um (shared/config/recursos.ts).
+ * Com eles ligados, valem os parâmetros de demonstração do protótipo:
  *   ?conexao=off   faixa "Sem conexão. Nada do que você preencheu foi perdido."
  *   ?foto=falha    falha no envio da foto, com "Enviar a foto de novo" (precisa de origem com foto)
  *   ?rascunho=1    pergunta "Continuar a compra iniciada hoje às 09:42?"
  */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   ArrowLeft,
@@ -44,12 +49,19 @@ import {
   isoToBr,
   parseMoney,
   periodicities,
-  supplierOptions,
-  useActiveDestinations,
   type Periodicity,
 } from '@/features/costs/components/PredictedCostModal'
-import { costCategories, decimal, money } from '@/shared/demo/data'
+import { decimal, money } from '@/shared/demo/data'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
+import { ApiError } from '@/shared/api/client'
+import type { CategoriaApi, ItemDaCompraApi } from '@/shared/api/contracts'
+import { recursoLigado } from '@/shared/config/recursos'
+import { criarCategoria, listarCategorias, listarFornecedores, registrarCompra } from '@/features/costs/api'
+import { listarRegistros } from '@/features/herd/api'
+import { hojeIso } from '@/features/herd/model'
+
+/** Lote ou animal que pode receber custo: ativo, com animais e não vendido (RN05). */
+type Destination = { id: string; name: string; kind: 'Lote' | 'Individual' }
 
 type Source = 'camera' | 'galeria' | 'sem-nota'
 type PaymentMode = 'paid' | 'payable'
@@ -88,19 +100,21 @@ const lastPurchase: Record<string, { description: string; category: string }> = 
   'Carlos Andrade': { description: 'Locação de pasto', category: 'Locação de pasto' },
 }
 
-const initialNote: NoteState = {
-  supplier: 'Agropecuária Ponte Nova',
-  number: '',
-  date: '2026-11-05',
-  total: '2.400,00',
-  payment: { mode: 'paid', paidDate: '', dueDate: '' },
+function initialNote(): NoteState {
+  return {
+    supplier: '',
+    number: '',
+    date: hojeIso(),
+    total: '',
+    payment: { mode: 'paid', paidDate: '', dueDate: '' },
+  }
 }
 
 function newItem(id: number, destination: string): Item {
   return {
     id,
     description: '',
-    value: id === 1 ? '2.184,70' : '',
+    value: '',
     category: '',
     destination,
     split: false,
@@ -125,32 +139,117 @@ function paymentLabel(payment: PaymentState, purchaseDate: string) {
     : `A pagar · vence ${isoToBr(payment.dueDate)}`
 }
 
-/** Lançamentos gerados por um item (um por lote quando dividido). */
+/**
+ * Lançamentos gerados por um item (um por lote quando dividido, RN08). O último lote fica
+ * com os centavos que sobram do arredondamento, para a soma ser igual ao valor do item.
+ */
 function postingsOf(item: Item) {
   const value = parseMoney(item.value) || 0
   if (!item.split) return [{ destination: item.destination, value, share: 100 }]
-  return Object.entries(item.shares).map(([destination, share]) => {
+  const entries = Object.entries(item.shares)
+  let assigned = 0
+  return entries.map(([destination, share], index) => {
     const pct = parseMoney(share) || 0
-    return { destination, value: Math.round(value * pct) / 100, share: pct }
+    const part =
+      index === entries.length - 1
+        ? Math.round((value - assigned) * 100) / 100
+        : Math.round(value * pct) / 100
+    assigned += part
+    return { destination, value: part, share: pct }
   })
 }
 
 export default function PurchasePage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const { base, found } = useActiveProperty()
-  const destinations = useActiveDestinations()
-  const source = (params.get('origem') as Source | null) ?? null
+  const { base, found, id: propertyId } = useActiveProperty()
+  const notesOn = recursoLigado('notasFiscais')
+  const draftOn = recursoLigado('rascunhoDaCompra')
+  const [destinations, setDestinations] = useState<Destination[] | null>(null)
+  const [categories, setCategories] = useState<CategoriaApi[]>([])
+  const [suppliers, setSuppliers] = useState<string[]>([])
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [saving, setSaving] = useState(false)
+  // Sem a foto da nota (pacote 6), a compra sempre começa em "Dados da compra".
+  const source = notesOn ? ((params.get('origem') as Source | null) ?? null) : 'sem-nota'
   const hasPhoto = source === 'camera' || source === 'galeria'
   const rawStep = params.get('etapa')
   const done = rawStep === 'concluida'
   const step = Math.min(Math.max(Number(rawStep) || (hasPhoto ? 1 : 2), hasPhoto ? 1 : 2), 4)
-  const offline = params.get('conexao') === 'off'
+  const offline = draftOn && params.get('conexao') === 'off'
   const uploadFailed = params.get('foto') === 'falha' && hasPhoto
-  const draftAvailable = params.get('rascunho') === '1'
+  const draftAvailable = draftOn && params.get('rascunho') === '1'
 
   const [note, setNote] = useState<NoteState>(initialNote)
-  const [items, setItems] = useState<Item[]>([newItem(1, destinations[0]?.name ?? '')])
+  const [items, setItems] = useState<Item[]>([newItem(1, '')])
+
+  useEffect(() => {
+    if (!found) return
+    let active = true
+    Promise.all([listarRegistros(propertyId), listarCategorias(propertyId), listarFornecedores(propertyId)])
+      .then(([registros, categorias, fornecedores]) => {
+        if (!active) return
+        const open = registros
+          .filter(
+            (registro) =>
+              registro.ativo && registro.status !== 'vendido' && registro.status !== 'encerrado',
+          )
+          .map((registro) => ({
+            id: registro.id,
+            name: registro.identificacao,
+            kind: registro.modo_registro === 'lote' ? ('Lote' as const) : ('Individual' as const),
+          }))
+        setDestinations(open)
+        setCategories(categorias)
+        setSuppliers(fornecedores.map((fornecedor) => fornecedor.nome))
+        const preferred = open.find((registro) => registro.id === params.get('lote')) ?? open[0]
+        setItems((rows) =>
+          rows.map((row) => (row.destination ? row : { ...row, destination: preferred?.name ?? '' })),
+        )
+      })
+      .catch(() => active && setLoadFailed(true))
+    return () => {
+      active = false
+    }
+    // Carrega uma vez por propriedade; ?lote= só escolhe o destino inicial.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [propertyId, found])
+
+  async function save() {
+    if (!destinations) return
+    const ids = new Map(destinations.map((registro) => [registro.name, Number(registro.id)]))
+    const categoryIds = new Map(categories.map((categoria) => [categoria.nome, categoria.id]))
+    const itens: ItemDaCompraApi[] = items.flatMap((item) =>
+      postingsOf(item)
+        .filter((posting) => posting.value > 0)
+        .map((posting) => ({
+          registro_id: ids.get(posting.destination) ?? 0,
+          categoria_id: categoryIds.get(item.category) ?? 0,
+          descricao: item.description.trim() || item.category,
+          valor: posting.value.toFixed(2),
+        })),
+    )
+    setSaving(true)
+    try {
+      await registrarCompra(propertyId, {
+        fornecedor: note.supplier.trim() || null,
+        data_compra: note.date,
+        itens,
+      })
+      go({ etapa: 'concluida' })
+      setToast({ message: 'Compra salva. O custo já entrou nos destinos escolhidos.' })
+    } catch (erro) {
+      setToast({
+        message:
+          erro instanceof ApiError && [0, 409, 422].includes(erro.status)
+            ? erro.message
+            : 'Não foi possível salvar a compra agora. Tente de novo em instantes.',
+        tone: 'error',
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
   const [compressing, setCompressing] = useState(false)
   const [progress, setProgress] = useState(0)
   const [photoOpen, setPhotoOpen] = useState(false)
@@ -185,8 +284,8 @@ export default function PurchasePage() {
   }
 
   function restart() {
-    setNote(initialNote)
-    setItems([newItem(1, destinations[0]?.name ?? '')])
+    setNote(initialNote())
+    setItems([newItem(1, destinations?.[0]?.name ?? '')])
     setParams(new URLSearchParams())
   }
 
@@ -275,8 +374,21 @@ export default function PurchasePage() {
           </aside>
         )}
 
-        {done ? (
+        {loadFailed ? (
+          <StateView type="error" onAction={() => window.location.reload()} />
+        ) : destinations === null ? (
+          <StateView type="loading" title="Preparando a compra..." />
+        ) : destinations.length === 0 ? (
+          <StateView
+            type="empty"
+            title="Cadastre um lote ou animal antes"
+            text="Todo custo fica num lote ou animal ativo, que ainda não foi vendido."
+            actionLabel="Ir para o rebanho"
+            onAction={() => navigate(`${base}/rebanho/novo`)}
+          />
+        ) : done ? (
           <Success
+            hasPhoto={hasPhoto}
             items={items}
             purchaseDate={note.date}
             onRestart={restart}
@@ -333,17 +445,27 @@ export default function PurchasePage() {
                     <NoteDataStep
                       note={note}
                       setNote={setNote}
+                      suppliers={suppliers}
                       noPhoto={!hasPhoto}
                       onAttach={() => go({ origem: 'galeria' })}
                       onNext={() => go({ etapa: '3' })}
                       onBack={() =>
-                        hasPhoto ? go({ etapa: '1' }) : go({ origem: null, etapa: null })
+                        hasPhoto
+                          ? go({ etapa: '1' })
+                          : notesOn
+                            ? go({ origem: null, etapa: null })
+                            : navigate(`${base}/custos`)
                       }
                       onPredicted={() => navigate(`${base}/custos?aba=confirmar&novo=previsto`)}
                     />
                   )}
                   {step === 3 && (
                     <ItemsStep
+                      destinations={destinations}
+                      categories={categories}
+                      onCategoryCreated={(categoria) =>
+                        setCategories((rows) => [...rows, categoria])
+                      }
                       note={note}
                       items={items}
                       setItems={setItems}
@@ -358,6 +480,7 @@ export default function PurchasePage() {
                       hasPhoto={hasPhoto}
                       note={note}
                       items={items}
+                      saving={saving}
                       onBack={() => go({ etapa: '3' })}
                       onSave={() => {
                         if (offline) {
@@ -368,8 +491,7 @@ export default function PurchasePage() {
                           })
                           return
                         }
-                        go({ etapa: 'concluida' })
-                        setToast({ message: 'Compra salva. O custo já entrou nos destinos escolhidos.' })
+                        save()
                       }}
                     />
                   )}
@@ -626,6 +748,7 @@ function PaymentFields({
 function NoteDataStep({
   note,
   setNote,
+  suppliers,
   noPhoto,
   onAttach,
   onNext,
@@ -634,6 +757,7 @@ function NoteDataStep({
 }: {
   note: NoteState
   setNote: (note: NoteState) => void
+  suppliers: string[]
   noPhoto: boolean
   onAttach: () => void
   onNext: () => void
@@ -642,9 +766,21 @@ function NoteDataStep({
 }) {
   const [dueError, setDueError] = useState('')
   const [paidError, setPaidError] = useState('')
-  const futureDate = note.date > TODAY_ISO
+  const today = hojeIso()
+  const paymentOn = recursoLigado('situacaoDePagamento')
+  const predictedOn = recursoLigado('custosPrevistos')
+  const futureDate = note.date > today
+  const [dateError, setDateError] = useState('')
   function validate() {
+    if (!note.date) {
+      setDateError('Informe a data da compra')
+      return
+    }
     if (futureDate) return
+    if (!paymentOn) {
+      onNext()
+      return
+    }
     if (futurePayment(note.payment)) {
       setPaidError(FUTURE_PAYMENT_ERROR)
       return
@@ -662,7 +798,7 @@ function NoteDataStep({
         title={noPhoto ? 'Dados da compra' : 'Dados da nota'}
         text="Identifique a compra para encontrar esta nota facilmente depois."
       />
-      {noPhoto && (
+      {noPhoto && recursoLigado('notasFiscais') && (
         <button className="attach-later" onClick={onAttach}>
           <ImagePlus aria-hidden="true" />
           <span>
@@ -682,7 +818,7 @@ function NoteDataStep({
           list="purchase-suppliers"
         />
         <datalist id="purchase-suppliers">
-          {supplierOptions.map((option) => (
+          {suppliers.map((option) => (
             <option key={option} value={option} />
           ))}
         </datalist>
@@ -701,8 +837,18 @@ function NoteDataStep({
             label="Data da compra"
             type="date"
             value={note.date}
-            error={futureDate ? 'A compra ainda não aconteceu? Use Lançar previsto.' : undefined}
-            onChange={(event) => setNote({ ...note, date: event.target.value })}
+            max={today}
+            error={
+              futureDate
+                ? predictedOn
+                  ? 'A compra ainda não aconteceu? Use Lançar previsto.'
+                  : 'A data da compra não pode ser futura.'
+                : dateError || undefined
+            }
+            onChange={(event) => {
+              setNote({ ...note, date: event.target.value })
+              setDateError('')
+            }}
           />
           <Field
             label={noPhoto ? 'Valor total (opcional)' : 'Valor total'}
@@ -713,12 +859,13 @@ function NoteDataStep({
             suffix={<span className="field-suffix">R$</span>}
           />
         </div>
-        {futureDate && (
+        {futureDate && predictedOn && (
           <button className="inline-shortcut" onClick={onPredicted}>
             <CalendarClock aria-hidden="true" /> Lançar previsto
           </button>
         )}
       </div>
+      {paymentOn ? (
       <section className="form-section purchase-section payment-note">
         <PaymentFields
           label="Como foi pago?"
@@ -741,6 +888,11 @@ function NoteDataStep({
           situação serve para lembrar dos vencimentos.
         </p>
       </section>
+      ) : (
+        <p className="field-help">
+          O valor total é opcional e serve para conferir a soma dos itens.
+        </p>
+      )}
       <div className="form-footer">
         <Button variant="ghost" onClick={onBack}>
           Voltar
@@ -759,6 +911,9 @@ type ItemErrors = Record<
 >
 
 function ItemsStep({
+  destinations,
+  categories: apiCategories,
+  onCategoryCreated,
   note,
   items,
   setItems,
@@ -767,6 +922,9 @@ function ItemsStep({
   onNext,
   onBack,
 }: {
+  destinations: Destination[]
+  categories: CategoriaApi[]
+  onCategoryCreated: (categoria: CategoriaApi) => void
   note: NoteState
   items: Item[]
   setItems: (updater: (rows: Item[]) => Item[]) => void
@@ -775,13 +933,23 @@ function ItemsStep({
   onNext: () => void
   onBack: () => void
 }) {
-  const destinations = useActiveDestinations()
+  const { id: propertyId } = useActiveProperty()
   const [errors, setErrors] = useState<ItemErrors>({})
-  const [extraCategories, setExtraCategories] = useState<string[]>([])
-  const categories = [...costCategories, ...extraCategories]
+  const categories = apiCategories.filter((categoria) => categoria.ativa).map((c) => c.nome)
+
+  /** RF11: a categoria nova é criada na API na hora, com a confirmação do usuário (RN15). */
+  async function createCategory(name: string) {
+    const categoria = await criarCategoria(propertyId, name)
+    onCategoryCreated(categoria)
+    return categoria.nome
+  }
   const noteTotal = parseMoney(note.total)
   const itemsTotal = items.reduce((sum, item) => sum + (parseMoney(item.value) || 0), 0)
-  const missing = Number.isNaN(noteTotal) ? 0 : Math.round((noteTotal - itemsTotal) * 100) / 100
+  // RN08: com o total informado, avisa quando a soma dos itens for diferente (sem bloquear).
+  const missing =
+    Number.isNaN(noteTotal) || !note.total.trim()
+      ? 0
+      : Math.round((noteTotal - itemsTotal) * 100) / 100
 
   function validate() {
     const next: ItemErrors = {}
@@ -794,6 +962,7 @@ function ItemsStep({
         if (Object.keys(item.shares).length < 2) itemErrors.split = 'Escolha pelo menos dois lotes'
         else if (Math.abs(sum - 100) > 0.01) itemErrors.split = 'A divisão precisa somar 100%'
       }
+      if (!item.destination && !item.split) itemErrors.split = 'Escolha o lote ou animal'
       if (item.payment?.mode === 'payable' && !item.payment.dueDate)
         itemErrors.due = 'Informe o vencimento'
       if (item.payment && futurePayment(item.payment)) itemErrors.paid = FUTURE_PAYMENT_ERROR
@@ -827,7 +996,7 @@ function ItemsStep({
           index={index}
           note={note}
           categories={categories}
-          destinations={destinations.map((record) => ({ name: record.name, kind: record.kind }))}
+          destinations={destinations}
           errors={errors[item.id] ?? {}}
           canRemove={items.length > 1}
           onRemove={() => setItems((rows) => rows.filter((row) => row.id !== item.id))}
@@ -835,7 +1004,7 @@ function ItemsStep({
             updateItem(item.id, patch)
             setErrors((current) => ({ ...current, [item.id]: {} }))
           }}
-          onAddCategory={(name) => setExtraCategories((rows) => [...rows, name])}
+          onAddCategory={createCategory}
         />
       ))}
       <Button
@@ -845,7 +1014,7 @@ function ItemsStep({
         onClick={() =>
           setItems((rows) => [
             ...rows,
-            { ...newItem(Math.max(...rows.map((row) => row.id)) + 1, destinations[0]?.name ?? ''), value: '' },
+            newItem(Math.max(...rows.map((row) => row.id)) + 1, destinations[0]?.name ?? ''),
           ])
         }
       >
@@ -858,15 +1027,17 @@ function ItemsStep({
             <strong>
               {missing > 0
                 ? `Falta lançar ${money(missing)}`
-                : `Os itens passam o total da nota em ${money(-missing)}`}
+                : `Os itens passam o total ${hasPhoto ? 'da nota' : 'informado'} em ${money(-missing)}`}
             </strong>
             <small>
-              Soma dos itens: {money(itemsTotal)} · Total da nota: {money(noteTotal)}
+              Soma dos itens: {money(itemsTotal)} · Total {hasPhoto ? 'da nota' : 'informado'}:{' '}
+              {money(noteTotal)}
             </small>
           </span>
           <em>Isso não impede salvar</em>
         </div>
       )}
+      {hasPhoto && (
       <section className="bill-section bill-section--disabled">
         <button disabled aria-disabled="true">
           <span>
@@ -876,6 +1047,7 @@ function ItemsStep({
           <b>Em breve</b>
         </button>
       </section>
+      )}
       <div className="form-footer">
         <Button variant="ghost" onClick={onBack}>
           Voltar
@@ -904,20 +1076,24 @@ function ItemEditor({
   index: number
   note: NoteState
   categories: string[]
-  destinations: { name: string; kind: string }[]
+  destinations: Destination[]
   errors: ItemErrors[number]
   canRemove: boolean
   onRemove: () => void
   onChange: (patch: Partial<Item>) => void
-  onAddCategory: (name: string) => void
+  onAddCategory: (name: string) => Promise<string>
 }) {
+  const suggestionsOn = recursoLigado('sugestaoPorFornecedor')
   const [newCategoryOpen, setNewCategoryOpen] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [newCategory, setNewCategory] = useState('')
   const [newCategoryError, setNewCategoryError] = useState('')
   const supplierKey = note.supplier.replace(' (locação)', '').trim()
   const suggestion = lastPurchase[supplierKey]
-  const showSuggestion = suggestion && !item.category
+  const showSuggestion = suggestionsOn && suggestion && !item.category
   const lots = destinations.filter((record) => record.kind === 'Lote')
+  const recurringOn = recursoLigado('recorrencia')
+  const paymentOn = recursoLigado('situacaoDePagamento')
   const label = `ITEM ${String(index + 1).padStart(2, '0')}`
 
   function toggleSplit() {
@@ -937,7 +1113,7 @@ function ItemEditor({
       <div className="item-editor__top">
         <span>{label}</span>
         {canRemove && (
-          <button aria-label={`Remover ${label.toLowerCase()} deste rascunho`} onClick={onRemove}>
+          <button aria-label={`Remover ${label.toLowerCase()}`} onClick={onRemove}>
             <Trash2 aria-hidden="true" />
           </button>
         )}
@@ -946,7 +1122,9 @@ function ItemEditor({
         label="Descrição do item"
         autoComplete="off"
         value={item.description}
-        placeholder={suggestion ? suggestion.description : 'Ex.: Sal mineral proteinado'}
+        placeholder={
+          suggestionsOn && suggestion ? suggestion.description : 'Ex.: Sal mineral proteinado'
+        }
         onChange={(event) => onChange({ description: event.target.value })}
       />
       {showSuggestion && (
@@ -1035,15 +1213,26 @@ function ItemEditor({
             />
             <Button
               variant="secondary"
-              onClick={() => {
+              disabled={creating}
+              onClick={async () => {
                 const name = newCategory.trim()
                 if (!name) return setNewCategoryError('Informe um nome')
                 if (categories.some((option) => option.toLowerCase() === name.toLowerCase()))
                   return setNewCategoryError('Já existe uma categoria com este nome')
-                onAddCategory(name)
-                onChange({ category: name })
-                setNewCategory('')
-                setNewCategoryOpen(false)
+                setCreating(true)
+                try {
+                  onChange({ category: await onAddCategory(name) })
+                  setNewCategory('')
+                  setNewCategoryOpen(false)
+                } catch (erro) {
+                  setNewCategoryError(
+                    erro instanceof ApiError && erro.status === 409
+                      ? erro.message
+                      : 'Não foi possível criar a categoria agora.',
+                  )
+                } finally {
+                  setCreating(false)
+                }
               }}
             >
               Criar e usar
@@ -1114,6 +1303,7 @@ function ItemEditor({
           )}
         </div>
       )}
+      {recurringOn && (
       <label className="recurring-toggle">
         <span>
           <strong>Compra recorrente</strong>
@@ -1126,7 +1316,8 @@ function ItemEditor({
         />
         <i />
       </label>
-      {item.recurring && (
+      )}
+      {recurringOn && item.recurring && (
         <div className="recurring-fields">
           <label className="select-field">
             <span>Periodicidade</span>
@@ -1152,6 +1343,7 @@ function ItemEditor({
           </small>
         </div>
       )}
+      {paymentOn && (
       <section className="item-payment">
         {item.payment ? (
           <>
@@ -1182,6 +1374,7 @@ function ItemEditor({
           </p>
         )}
       </section>
+      )}
     </section>
   )
 }
@@ -1190,21 +1383,38 @@ function ReviewStep({
   hasPhoto,
   note,
   items,
+  saving,
   onBack,
   onSave,
 }: {
   hasPhoto: boolean
   note: NoteState
   items: Item[]
+  saving: boolean
   onBack: () => void
   onSave: () => void
 }) {
+  const recurringOn = recursoLigado('recorrencia')
+  const paymentOn = recursoLigado('situacaoDePagamento')
   const rows = items.flatMap((item) =>
     postingsOf(item).map((posting) => ({ item, ...posting })),
   )
   const total = rows.reduce((sum, row) => sum + row.value, 0)
   const noteTotal = parseMoney(note.total)
-  const difference = Number.isNaN(noteTotal) ? null : Math.round((noteTotal - total) * 100) / 100
+  const difference =
+    Number.isNaN(noteTotal) || !note.total.trim() ? null : Math.round((noteTotal - total) * 100) / 100
+  const totalLabel = hasPhoto ? 'total da nota' : 'valor total informado'
+  // RN08: a diferença não bloqueia, mas o usuário confirma antes de salvar.
+  const [confirmOpen, setConfirmOpen] = useState(false)
+
+  function requestSave() {
+    if (difference) {
+      setConfirmOpen(true)
+      return
+    }
+    onSave()
+  }
+
   return (
     <>
       <StepHeading
@@ -1222,7 +1432,8 @@ function ReviewStep({
             <div className="review-no-photo">
               <FileImage aria-hidden="true" />
               <span>
-                Sem foto<small>Você pode anexar depois</small>
+                Sem foto
+                {recursoLigado('notasFiscais') && <small>Você pode anexar depois</small>}
               </span>
             </div>
           )}
@@ -1232,7 +1443,9 @@ function ReviewStep({
             <small>
               {isoToBr(note.date)}
               {note.number ? ` · NF ${note.number}` : ''}
-              {Number.isNaN(noteTotal) ? '' : ` · Total da nota ${money(noteTotal)}`}
+              {Number.isNaN(noteTotal) || !note.total.trim()
+                ? ''
+                : ` · Total informado ${money(noteTotal)}`}
             </small>
           </div>
         </div>
@@ -1242,7 +1455,7 @@ function ReviewStep({
             <div className="review-posting" key={`${row.item.id}-${row.destination}`}>
               <span className="review-posting__title">
                 Lançamento {index + 1}
-                <strong>{row.item.description || 'Item sem descrição'}</strong>
+                <strong>{row.item.description.trim() || row.item.category}</strong>
               </span>
               <span>
                 Destino
@@ -1257,17 +1470,21 @@ function ReviewStep({
               <span>
                 Valor<strong>{money(row.value)}</strong>
               </span>
-              <span>
-                Recorrência
-                <strong>
-                  {row.item.recurring
-                    ? `${row.item.periodicity} · próxima ${isoToBr(nextDateOf(row.item, note.date))}`
-                    : 'Não recorrente'}
-                </strong>
-              </span>
-              <span>
-                Pagamento<strong>{paymentLabel(payment, note.date)}</strong>
-              </span>
+              {recurringOn && (
+                <span>
+                  Recorrência
+                  <strong>
+                    {row.item.recurring
+                      ? `${row.item.periodicity} · próxima ${isoToBr(nextDateOf(row.item, note.date))}`
+                      : 'Não recorrente'}
+                  </strong>
+                </span>
+              )}
+              {paymentOn && (
+                <span>
+                  Pagamento<strong>{paymentLabel(payment, note.date)}</strong>
+                </span>
+              )}
             </div>
           )
         })}
@@ -1283,31 +1500,73 @@ function ReviewStep({
         <Check aria-hidden="true" />
         <p>
           <strong>Pronto para salvar</strong>
-          <small>Pago ou a pagar, o custo passa a contar nos destinos escolhidos.</small>
+          <small>O custo passa a contar nos destinos escolhidos.</small>
         </p>
       </div>
-      <p className="integration-note">
-        {/* TODO(integração): persistir compra, nota e lançamentos na API. */}
-        Se a conexão cair, manteremos o rascunho neste aparelho para você tentar novamente.
-      </p>
+      {recursoLigado('rascunhoDaCompra') && (
+        <p className="integration-note">
+          Se a conexão cair, manteremos o rascunho neste aparelho para você tentar novamente.
+        </p>
+      )}
       <div className="form-footer">
         <Button variant="ghost" onClick={onBack}>
           Voltar e editar
         </Button>
-        <Button icon={<Check aria-hidden="true" />} onClick={onSave}>
-          Salvar compra
+        <Button icon={<Check aria-hidden="true" />} onClick={requestSave} disabled={saving}>
+          {saving ? 'Salvando...' : 'Salvar compra'}
         </Button>
       </div>
+      <Modal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title="Os itens não fecham com o total"
+      >
+        {difference !== null && (
+          <>
+            <p className="modal-copy">
+              {difference > 0
+                ? `Faltam ${money(difference)} para os itens chegarem ao ${totalLabel}.`
+                : `Os itens passam o ${totalLabel} em ${money(-difference)}.`}
+            </p>
+            <p className="support-copy">
+              Soma dos itens: {money(total)} · Total informado: {money(noteTotal)}. Só os itens
+              entram no custo dos lotes.
+            </p>
+            <div className="modal__actions">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setConfirmOpen(false)
+                  onBack()
+                }}
+              >
+                Voltar e ajustar os itens
+              </Button>
+              <Button
+                icon={<Check aria-hidden="true" />}
+                onClick={() => {
+                  setConfirmOpen(false)
+                  onSave()
+                }}
+              >
+                Salvar mesmo assim
+              </Button>
+            </div>
+          </>
+        )}
+      </Modal>
     </>
   )
 }
 
 function Success({
+  hasPhoto,
   items,
   purchaseDate,
   onRestart,
   onDone,
 }: {
+  hasPhoto: boolean
   items: Item[]
   purchaseDate: string
   onRestart: () => void
@@ -1316,7 +1575,7 @@ function Success({
   const postings = items.flatMap(postingsOf)
   const total = postings.reduce((sum, posting) => sum + posting.value, 0)
   const destinations = Array.from(new Set(postings.map((posting) => posting.destination)))
-  const recurring = items.filter((item) => item.recurring)
+  const recurring = recursoLigado('recorrencia') ? items.filter((item) => item.recurring) : []
   const summary: ReactNode[] = recurring.map((item) => (
     <div key={item.id}>
       <CalendarClock aria-hidden="true" />
@@ -1340,8 +1599,8 @@ function Success({
       <div className="eyebrow">COMPRA SALVA</div>
       <h2>Tudo certo por aqui</h2>
       <p>
-        O custo de <strong>{money(total)}</strong> já entrou em {destinations.join(' e ')}. A nota
-        está guardada com segurança.
+        O custo de <strong>{money(total)}</strong> já entrou em {destinations.join(' e ')}.
+        {hasPhoto ? ' A nota está guardada com segurança.' : ''}
       </p>
       {summary.length > 0 && <div className="success-summary">{summary}</div>}
       <div className="success-actions">

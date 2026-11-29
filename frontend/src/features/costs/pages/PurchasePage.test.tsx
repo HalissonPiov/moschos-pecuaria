@@ -1,236 +1,271 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/client";
+import { criarCategoria, registrarCompra } from "@/features/costs/api";
+import { listarRegistros } from "@/features/herd/api";
+import { demoParaRegistro } from "@/test/fakes";
+import { getRecord } from "@/shared/demo/data";
 import { renderRoute } from "@/test/renderRoute";
 
 const compra = "/fazenda/baixada/custos/nova-compra";
+type Usuario = ReturnType<typeof renderRoute>["user"];
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function abrir(query = "") {
   const tela = renderRoute(`${compra}${query}`);
   await screen.findByRole("heading", { level: 1, name: /registrar compra/i });
+  await screen.findByRole("heading", { name: /dados da compra/i });
   return tela;
 }
 
-describe("Registrar compra — início", () => {
-  it("avisa que só os membros da propriedade veem as fotos e marca a leitura automática como em breve", async () => {
+async function preencher(user: Usuario, campo: HTMLElement, texto: string) {
+  await user.clear(campo);
+  await user.click(campo);
+  await user.paste(texto);
+}
+
+/** Registros com id numérico, como a API devolve, para conferir o corpo da compra. */
+function registrosComId() {
+  return ["lote-safra-24", "lote-bezerros-sul", "boi-047"].map((slug, indice) => ({
+    ...demoParaRegistro(getRecord(slug)!),
+    id: String(indice + 7),
+  }));
+}
+
+async function irParaItens(user: Usuario) {
+  await user.click(screen.getByRole("button", { name: /continuar/i }));
+  return screen.findByRole("heading", { name: /itens e custos/i });
+}
+
+describe("Registrar compra — sem a foto da nota (pacote 6)", () => {
+  it("começa nos dados da compra, sem escolha de foto, leitura automática nem pagamento", async () => {
     await abrir();
 
-    expect(
-      screen.getByText(/só os membros desta propriedade veem as fotos das notas/i),
-    ).toBeInTheDocument();
-    const leitura = screen.getByRole("button", { name: /ler nota automaticamente/i });
-    expect(leitura).toBeDisabled();
-    expect(leitura).toHaveTextContent(/em breve/i);
-  });
-
-  it("lançar sem nota vai direto para os dados da compra", async () => {
-    const { user, router } = await abrir();
-
-    await user.click(screen.getByRole("button", { name: /lançar sem nota/i }));
-
-    expect(await screen.findByRole("heading", { name: /dados da compra/i })).toBeInTheDocument();
-    expect(router.state.location.search).toContain("origem=sem-nota");
     expect(screen.getByText(/etapa 1 de 3/i)).toBeInTheDocument();
-  });
-});
-
-describe("Registrar compra — dados da nota", () => {
-  it("o número da nota é opcional", async () => {
-    const { user } = await abrir("?origem=camera&etapa=2");
-
-    const numero = screen.getByLabelText("Número da nota (opcional)");
-    expect(numero).toHaveValue("");
-    await user.click(screen.getByRole("button", { name: /continuar/i }));
-
-    expect(await screen.findByRole("heading", { name: /itens e custos/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /tirar foto da nota/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /ler nota automaticamente/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /anexar foto agora/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/como foi pago/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Data da compra")).toHaveValue("2026-11-20");
   });
 
-  it("data futura mostra o erro e o atalho Lançar previsto", async () => {
-    const { user, router } = await abrir("?origem=camera&etapa=2");
+  it("data futura mostra o erro, sem o atalho de previsto (A6), e não avança", async () => {
+    await abrir();
 
-    fireEvent.change(screen.getByLabelText("Data da compra"), {
-      target: { value: "2026-11-25" },
-    });
+    fireEvent.change(screen.getByLabelText("Data da compra"), { target: { value: "2026-11-25" } });
 
-    expect(
-      screen.getByText(/a compra ainda não aconteceu\? use lançar previsto/i),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Data da compra")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Data da compra")).toHaveAccessibleDescription(
+      "A data da compra não pode ser futura.",
+    );
+    expect(screen.queryByRole("button", { name: /lançar previsto/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /continuar/i })).toBeDisabled();
-
-    await user.click(screen.getByRole("button", { name: /lançar previsto/i }));
-
-    await waitFor(() => expect(router.state.location.pathname).toBe("/fazenda/baixada/custos"));
-    expect(router.state.location.search).toContain("novo=previsto");
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("Pago com data de pagamento futura mostra o erro e não avança (T1)", async () => {
-    const { user } = await abrir("?origem=camera&etapa=2");
-    const pagamento = screen.getByLabelText("Data do pagamento");
+  it("os fornecedores já usados aparecem como sugestão", async () => {
+    await abrir();
 
-    fireEvent.change(pagamento, { target: { value: "2026-11-25" } });
-    await user.click(screen.getByRole("button", { name: /continuar/i }));
-
-    expect(pagamento).toHaveAccessibleDescription(/a data do pagamento não pode ser futura/i);
-    expect(screen.queryByRole("heading", { name: /itens e custos/i })).not.toBeInTheDocument();
-
-    fireEvent.change(pagamento, { target: { value: "2026-11-20" } });
-    expect(pagamento).toHaveAttribute("aria-invalid", "false");
-    await user.click(screen.getByRole("button", { name: /continuar/i }));
-    expect(await screen.findByRole("heading", { name: /itens e custos/i })).toBeInTheDocument();
-  });
-
-  it("Pago pede a data do pagamento e A pagar exige o vencimento", async () => {
-    const { user } = await abrir("?origem=camera&etapa=2");
-
-    const grupo = screen.getByRole("radiogroup", { name: /como foi pago\?/i });
-    expect(within(grupo).getByRole("radio", { name: "Pago" })).toBeChecked();
-    expect(screen.getByLabelText("Data do pagamento")).toHaveValue("2026-11-05");
-
-    await user.click(within(grupo).getByRole("radio", { name: "A pagar" }));
-    expect(screen.queryByLabelText("Data do pagamento")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /continuar/i }));
-
-    expect(screen.getByText("Informe o vencimento")).toBeInTheDocument();
-    expect(screen.getByLabelText("Vencimento")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.queryByRole("heading", { name: /itens e custos/i })).not.toBeInTheDocument();
+    const opcoes = Array.from(document.querySelectorAll("#purchase-suppliers option")).map(
+      (opcao) => (opcao as HTMLOptionElement).value,
+    );
+    expect(opcoes).toEqual(["Agropecuária Ponte Nova", "Vet Rural"]);
   });
 });
 
-describe("Registrar compra — itens e custos", () => {
-  it("o destino lista só registros ativos e explica que o custo fica no lote", async () => {
-    await abrir("?origem=sem-nota&etapa=3");
+describe("Registrar compra — itens (RF10, RN07, RN08)", () => {
+  it("o destino lista só lotes e animais ativos, com animais e não vendidos", async () => {
+    const { user } = await abrir();
+    await irParaItens(user);
 
-    const destino = screen.getByRole("combobox", { name: "Destino" });
-    const opcoes = within(destino)
+    const destinos = within(screen.getByLabelText("Destino"))
       .getAllByRole("option")
       .map((opcao) => opcao.textContent);
-    expect(opcoes).toEqual(["Lote Safra 24", "Lote Bezerros Sul", "Boi 047"]);
-    expect(opcoes).not.toContain("Lote Recria 23");
-    expect(opcoes).not.toContain("Lote Descarte 22");
+    expect(destinos.sort()).toEqual(["Boi 047", "Lote Bezerros Sul", "Lote Safra 24"]);
     expect(screen.getByText(/o custo fica no lote/i)).toBeInTheDocument();
   });
 
-  it("a categoria sugerida (RN15) não vem marcada e, sem escolha, aparece o erro", async () => {
-    const { user } = await abrir("?origem=sem-nota&etapa=3");
+  it("?lote= já escolhe o destino", async () => {
+    const { user } = await abrir("?lote=boi-047");
+    await irParaItens(user);
 
-    expect(
-      screen.getByText(/sugerido pela última compra de agropecuária ponte nova/i),
-    ).toBeInTheDocument();
-    const categorias = screen.getByRole("group", { name: "Categoria" });
-    for (const botao of within(categorias).getAllByRole("button")) {
-      expect(botao).not.toHaveAttribute("aria-pressed", "true");
-    }
+    expect(screen.getByLabelText("Destino")).toHaveValue("Boi 047");
+  });
 
+  it("as categorias vêm da API, só as ativas, e a categoria é obrigatória", async () => {
+    const { user } = await abrir();
+    await irParaItens(user);
+
+    const categorias = within(screen.getByRole("group", { name: "Categoria" }));
+    expect(categorias.getByRole("button", { name: "Alimentação" })).toBeInTheDocument();
+    expect(categorias.queryByRole("button", { name: "Locação" })).not.toBeInTheDocument();
+    await preencher(user, screen.getByLabelText("Valor"), "100");
     await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+
     expect(screen.getByRole("alert")).toHaveTextContent("Escolha a categoria");
-
-    await user.click(screen.getByRole("button", { name: /usar sugestão/i }));
-    expect(within(categorias).getByRole("button", { name: "Suplemento" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(screen.queryByText("Escolha a categoria")).not.toBeInTheDocument();
   });
 
-  it("a periodicidade tem Semestral e Anual e não tem Personalizada", async () => {
-    const { user } = await abrir("?origem=sem-nota&etapa=3");
+  it("sem recorrência (A7), sugestão (A12), pagamento por item (A2) nem boleto", async () => {
+    const { user } = await abrir();
+    await preencher(user, screen.getByLabelText(/fornecedor/i), "Agropecuária Ponte Nova");
+    await irParaItens(user);
 
-    await user.click(screen.getByRole("checkbox", { name: /compra recorrente/i }));
-
-    const periodicidade = screen.getByRole("combobox", { name: "Periodicidade" });
-    const opcoes = within(periodicidade)
-      .getAllByRole("option")
-      .map((opcao) => opcao.textContent);
-    expect(opcoes).toContain("Semestral");
-    expect(opcoes).toContain("Anual");
-    expect(opcoes).not.toContain("Personalizada");
-    expect(screen.getByLabelText("Próxima data prevista")).toHaveValue("2026-12-05");
+    expect(screen.queryByText(/compra recorrente/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/sugerido pela última compra/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/definir por item/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/boleto/i)).not.toBeInTheDocument();
   });
 
-  it("o boleto aparece desativado com Em breve", async () => {
-    await abrir("?origem=sem-nota&etapa=3");
+  it("nova categoria é criada na API e já fica escolhida", async () => {
+    const { user } = await abrir();
+    await irParaItens(user);
 
-    const boleto = screen.getByRole("button", { name: /boleto desta nota/i });
-    expect(boleto).toBeDisabled();
-    expect(boleto).toHaveTextContent(/em breve/i);
+    await user.click(screen.getByRole("button", { name: /nova categoria/i }));
+    await preencher(user, screen.getByLabelText("Nome da nova categoria"), "Ração");
+    await user.click(screen.getByRole("button", { name: "Criar e usar" }));
+
+    expect(criarCategoria).toHaveBeenCalledWith("baixada", "Ração");
+    expect(await screen.findByRole("button", { name: "Ração", pressed: true })).toBeInTheDocument();
+  });
+
+  it("avisa quando os itens não somam o total informado, sem impedir (RN08)", async () => {
+    const { user } = await abrir();
+    await preencher(user, screen.getByLabelText("Valor total (opcional)"), "2.400,00");
+    await irParaItens(user);
+
+    await preencher(user, screen.getByLabelText("Valor"), "2.184,70");
+
+    expect(screen.getByText("Falta lançar R$ 215,30")).toBeInTheDocument();
+    expect(screen.getByText("Isso não impede salvar")).toBeInTheDocument();
+  });
+
+  it("sem total informado, não há aviso de soma", async () => {
+    const { user } = await abrir();
+    await irParaItens(user);
+
+    await preencher(user, screen.getByLabelText("Valor"), "100");
+
+    expect(screen.queryByText(/falta lançar/i)).not.toBeInTheDocument();
   });
 });
 
-describe("Registrar compra — revisão", () => {
-  it("mostra A pagar · vence ... em cada lançamento", async () => {
-    const { user } = await abrir("?origem=sem-nota&etapa=2");
+describe("Registrar compra — salvar", () => {
+  it("cria um custo por item e por lote dividido, na API, e confirma", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(registrosComId());
+    const { user, pathname } = await abrir();
 
-    await user.click(screen.getByRole("radio", { name: "A pagar" }));
-    fireEvent.change(screen.getByLabelText("Vencimento"), { target: { value: "2026-12-10" } });
-    await user.click(screen.getByRole("button", { name: /continuar/i }));
-
-    await screen.findByRole("heading", { name: /itens e custos/i });
-    await user.click(screen.getByRole("button", { name: "Suplemento" }));
+    await preencher(user, screen.getByLabelText(/fornecedor/i), "Agropecuária Ponte Nova");
+    await irParaItens(user);
+    // Item 1: sal mineral no Lote Safra 24.
+    await preencher(user, screen.getByLabelText("Descrição do item"), "Sal mineral proteinado");
+    await preencher(user, screen.getByLabelText("Valor"), "2.184,70");
+    await user.selectOptions(screen.getByLabelText("Destino"), "Lote Safra 24");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    // Item 2: vacina dividida entre os dois lotes (60% e 40%).
+    await user.click(screen.getByRole("button", { name: /adicionar outro item/i }));
+    const item2 = within(screen.getByRole("region", { name: "ITEM 02" }));
+    await preencher(user, item2.getByLabelText("Valor"), "100,01");
+    await user.click(item2.getByRole("button", { name: "Sanidade" }));
+    await user.click(item2.getByRole("button", { name: /dividir entre lotes/i }));
     await user.click(screen.getByRole("button", { name: /revisar compra/i }));
 
     expect(await screen.findByRole("heading", { name: /revise e salve/i })).toBeInTheDocument();
-    expect(screen.getByText(/lançamento 1/i)).toBeInTheDocument();
-    expect(screen.getByText("A pagar · vence 10/12/2026")).toBeInTheDocument();
-  });
-
-  it("salvar leva à confirmação com o custo no destino", async () => {
-    const { user } = await abrir("?origem=sem-nota&etapa=3");
-
-    await user.click(screen.getByRole("button", { name: "Ração" }));
-    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
-    expect(await screen.findByText("Pago em 05/11/2026")).toBeInTheDocument();
+    expect(screen.queryByText(/recorrência/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /salvar compra/i }));
 
+    expect(registrarCompra).toHaveBeenCalledWith("baixada", {
+      fornecedor: "Agropecuária Ponte Nova",
+      data_compra: "2026-11-20",
+      itens: [
+        { registro_id: 7, categoria_id: 3, descricao: "Sal mineral proteinado", valor: "2184.70" },
+        // Sem descrição, vale o nome da categoria; o último lote fica com o centavo que sobra.
+        { registro_id: 7, categoria_id: 2, descricao: "Sanidade", valor: "60.01" },
+        { registro_id: 8, categoria_id: 2, descricao: "Sanidade", valor: "40.00" },
+      ],
+    });
     expect(await screen.findByRole("heading", { name: /tudo certo por aqui/i })).toBeInTheDocument();
-    expect(screen.getByText(/já entrou em lote safra 24/i)).toBeInTheDocument();
+    expect(screen.queryByText(/a nota está guardada/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /ver lançamentos/i }));
+    expect(pathname()).toBe("/fazenda/baixada/custos");
   });
-});
 
-describe("Registrar compra — conexão e rascunho", () => {
-  it("?conexao=off mostra a faixa sem conexão e não deixa salvar", async () => {
-    const { user } = await abrir("?origem=sem-nota&etapa=3&conexao=off");
-
-    expect(
-      screen.getByText(/sem conexão\. nada do que você preencheu foi perdido\./i),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Ração" }));
+  it("se a API recusa, mostra o motivo e continua na revisão", async () => {
+    vi.mocked(registrarCompra).mockRejectedValueOnce(
+      new ApiError("Lote vendido: os custos estão travados para manter o resultado correto.", 409),
+    );
+    const { user } = await abrir();
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "100");
+    await user.click(screen.getByRole("button", { name: "Alimentação" }));
     await user.click(screen.getByRole("button", { name: /revisar compra/i }));
     await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
 
-    expect(
-      await screen.findByText(/a compra fica guardada no aparelho/i),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /tudo certo por aqui/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/os custos estão travados/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /revise e salve/i })).toBeInTheDocument();
   });
 
-  it("?foto=falha com origem=camera oferece Enviar a foto de novo", async () => {
-    const { user } = await abrir("?origem=camera&etapa=2&foto=falha");
+  it("sem lote ou animal para receber o custo, convida a cadastrar", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce([]);
+    renderRoute(compra);
 
-    const alerta = screen.getByRole("alert");
-    expect(alerta).toHaveTextContent(/não conseguimos enviar a foto/i);
-
-    await user.click(within(alerta).getByRole("button", { name: /enviar a foto de novo/i }));
-
-    expect(await screen.findByText("Foto enviada.")).toBeInTheDocument();
-    expect(screen.queryByText(/não conseguimos enviar a foto/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /cadastre um lote ou animal antes/i })).toBeInTheDocument();
   });
 
-  it("?foto=falha sem foto (sem nota) não mostra a falha de envio", async () => {
-    await abrir("?origem=sem-nota&etapa=2&foto=falha");
+  it.each([
+    ["2.400,00", /faltam r\$ 215,30 para os itens chegarem ao valor total informado/i],
+    ["2.000,00", /os itens passam o valor total informado em r\$ 184,70/i],
+  ])("com total %s diferente dos itens, pede confirmação antes de salvar", async (total, aviso) => {
+    const { user } = await abrir();
+    await preencher(user, screen.getByLabelText("Valor total (opcional)"), total);
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "2.184,70");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
 
-    expect(screen.queryByRole("button", { name: /enviar a foto de novo/i })).not.toBeInTheDocument();
+    const confirmar = within(await screen.findByRole("dialog", { name: /os itens não fecham com o total/i }));
+    expect(confirmar.getByText(aviso)).toBeInTheDocument();
+    expect(registrarCompra).not.toHaveBeenCalled();
+
+    await user.click(confirmar.getByRole("button", { name: /salvar mesmo assim/i }));
+
+    expect(registrarCompra).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole("heading", { name: /tudo certo por aqui/i })).toBeInTheDocument();
   });
 
-  it("?rascunho=1 pergunta se quer continuar e retoma nos itens", async () => {
-    const { user } = await abrir("?rascunho=1");
+  it("na confirmação, voltar leva aos itens sem salvar", async () => {
+    const { user, router } = await abrir();
+    await preencher(user, screen.getByLabelText("Valor total (opcional)"), "2.400,00");
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "2.184,70");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
 
-    expect(screen.getByText(/continuar a compra iniciada hoje às 09:42\?/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^continuar$/i }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: /voltar e ajustar os itens/i }),
+    );
 
     expect(await screen.findByRole("heading", { name: /itens e custos/i })).toBeInTheDocument();
-    expect(screen.getByText("Compra retomada de onde você parou.")).toBeInTheDocument();
-    expect(screen.queryByText(/continuar a compra iniciada/i)).not.toBeInTheDocument();
+    expect(new URLSearchParams(router.state.location.search).get("etapa")).toBe("3");
+    expect(registrarCompra).not.toHaveBeenCalled();
+  });
+
+  it("com o total igual à soma dos itens, salva sem perguntar", async () => {
+    const { user } = await abrir();
+    await preencher(user, screen.getByLabelText("Valor total (opcional)"), "2.184,70");
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "2.184,70");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
+
+    expect(registrarCompra).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

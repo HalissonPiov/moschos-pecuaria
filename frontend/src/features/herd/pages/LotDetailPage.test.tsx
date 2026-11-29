@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { alterarAtivo, alterarSituacao, obterRegistro } from "@/features/herd/api";
+import { listarCustos } from "@/features/costs/api";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
@@ -11,6 +12,12 @@ async function abrir(slug: string, nome: string, query = "") {
   const view = renderRoute(`${rebanho}/${slug}${query}`);
   await screen.findByRole("heading", { level: 1, name: nome });
   return view;
+}
+
+/** Valor de um dos números do topo, sem espaços (ex.: "R$84.251,84"). */
+function numero(rotulo: string) {
+  const span = screen.getByText(rotulo, { selector: ".lot-numbers span" });
+  return span.parentElement?.querySelector("strong")?.textContent?.replace(/\s/g, "");
 }
 
 function abas() {
@@ -80,33 +87,63 @@ describe("Detalhe do lote: dados da API (RF04)", () => {
   });
 });
 
-describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
-  it("lote tem só Visão geral e Animais; aba oculta na URL abre a Visão geral", async () => {
+describe("Detalhe do lote: custos (pacote 5, RF18)", () => {
+  it("o topo mostra o custo acumulado e o custo por cabeça no saldo", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(numero("Custo acumulado")).toBe("R$84.251,84");
+    expect(numero("Custo por cabeça no saldo")).toBe("R$2.230,14");
+  });
+
+  it("a aba Custos mostra a aquisição, as categorias e os lançamentos da API", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=custos");
 
-    expect(abas()).toEqual(["Visão geral", "Animais"]);
+    const tabela = within(screen.getByRole("table", { name: "Custos por categoria" }));
+    expect(tabela.getByText("Aquisição dos animais")).toBeInTheDocument();
+    expect(tabela.getByText("R$ 84.251,84")).toBeInTheDocument();
+    expect(listarCustos).toHaveBeenCalledWith("baixada", "lote-safra-24");
+    expect(await screen.findByText("Últimos lançamentos")).toBeInTheDocument();
+    expect(screen.getByText(/sal mineral proteinado · lançado por joão batista/i)).toBeInTheDocument();
+    // Lançamento estornado não aparece; nota fiscal só com o pacote 6.
+    expect(screen.queryByText(/locação de pasto · lançado/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Nota", { selector: "span" })).not.toBeInTheDocument();
+  });
+
+  it("Registrar compra leva à compra com o lote já escolhido", async () => {
+    const { user, pathname, router } = await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
+
+    await user.click(within(document.querySelector(".lot-fixed-actions") as HTMLElement).getByRole("button", { name: /registrar compra/i }));
+
+    expect(pathname()).toBe("/fazenda/baixada/custos/nova-compra");
+    expect(new URLSearchParams(router.state.location.search).get("lote")).toBe("lote-bezerros-sul");
+  });
+});
+
+describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
+  it("lote tem Visão geral, Animais e Custos; aba oculta na URL abre a Visão geral", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=vendas");
+
+    expect(abas()).toEqual(["Visão geral", "Animais", "Custos"]);
     expect(screen.getByRole("tab", { name: "Visão geral" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("animal individual tem só a Visão geral", async () => {
+  it("animal individual tem Visão geral e Custos", async () => {
     await abrir("boi-047", "Boi 047", "?aba=animais");
 
-    expect(abas()).toEqual(["Visão geral"]);
+    expect(abas()).toEqual(["Visão geral", "Custos"]);
   });
 
-  it("sem custos, margem, cotação, compra, venda nem atividade recente", async () => {
+  it("sem margem, custo por arroba, cotação, venda nem atividade recente", async () => {
     await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
 
-    expect(screen.queryByText("Custo acumulado")).not.toBeInTheDocument();
     expect(screen.queryByText("Margem líquida")).not.toBeInTheDocument();
+    expect(screen.queryByText("Custo por @ do saldo")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("region", { name: /comparativo com a cotação de referência/i }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText(/custos por categoria/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/últimos acontecimentos/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/anotações|características livres|documentos anexos/i)).not.toBeInTheDocument();
-    // "Registrar compra" do menu lateral é do AppShell; aqui só sai a barra de ações do lote.
-    expect(document.querySelector(".lot-fixed-actions")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /vender/i })).not.toBeInTheDocument();
   });
 });
 
@@ -267,7 +304,7 @@ describe("Detalhe do lote: edição dos animais e pesagens (A3 e C1, quando liga
 });
 
 describe("Detalhe do lote: abas de outros pacotes (quando ligadas)", () => {
-  comRecursos("custosDoLote", "vendasDoLote", "movimentacoes");
+  comRecursos("vendasDoLote", "movimentacoes");
 
   it("lote volta a ter as sete abas", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=custos");

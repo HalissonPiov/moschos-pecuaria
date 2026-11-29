@@ -7,10 +7,12 @@ from decimal import Decimal
 from sqlalchemy import Select, and_, case, delete, exists, func, literal, or_, select
 from sqlalchemy.orm import Session
 
+from app.domain.costs.enums import NaturezaCusto
 from app.domain.herd.enums import ModoRegistro, TipoMovimentacao
 from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
 from app.infrastructure.database.models import (
     Animal,
+    CategoriaCusto,
     Custo,
     MovimentacaoEstoque,
     OfertaFrigorifico,
@@ -59,6 +61,39 @@ _vinculos = or_(
     )
 )
 
+# RN10 e RN16: entram os custos realizados, não estornados, com compra até hoje.
+CUSTO_CONTA = and_(
+    Custo.natureza == NaturezaCusto.REALIZADO.value,
+    Custo.estornado_em.is_(None),
+    Custo.data_compra <= func.current_date(),
+)
+_custos_realizados = (
+    select(func.coalesce(func.sum(Custo.valor), 0))
+    .where(Custo.registro_estoque_id == RegistroEstoque.id, CUSTO_CONTA)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+# Aquisição das entradas (A4): já entra na conta para não mudar quando o pacote chegar.
+_aquisicao_entradas = (
+    select(func.coalesce(func.sum(MovimentacaoEstoque.custo_aquisicao), 0))
+    .where(
+        MovimentacaoEstoque.registro_estoque_id == RegistroEstoque.id,
+        MovimentacaoEstoque.tipo == TipoMovimentacao.ENTRADA.value,
+        MovimentacaoEstoque.estornada_em.is_(None),
+        MovimentacaoEstoque.data_movimentacao <= func.current_date(),
+    )
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+CUSTO_ACUMULADO_SQL = RegistroEstoque.custo_aquisicao + _aquisicao_entradas + _custos_realizados
+# Custo que já saiu com as vendas não estornadas (RN17, ADR 0004; gravado pelo pacote 7).
+_custo_alocado = (
+    select(func.coalesce(func.sum(Venda.custo_alocado), 0))
+    .where(Venda.registro_estoque_id == RegistroEstoque.id, Venda.estornada_em.is_(None))
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+
 # Mesma tabela da função status_do_registro (domain/herd/regras.py).
 STATUS_SQL = case(
     (and_(_tem_venda, _saldo == 0), literal(StatusRegistro.VENDIDO.value)),
@@ -78,6 +113,15 @@ class RegistroResumo:
     racas: list[str]
     peso_medio_kg: Decimal | None
     tem_vinculos: bool
+    custo_acumulado: Decimal
+    custo_alocado: Decimal
+    aquisicao_entradas: Decimal
+
+
+@dataclass(frozen=True)
+class CustoPorCategoria:
+    categoria: str
+    valor: Decimal
 
 
 @dataclass(frozen=True)
@@ -101,6 +145,9 @@ class RegistroRepository:
             _racas.label("racas"),
             _peso_medio.label("peso_medio"),
             _vinculos.label("vinculos"),
+            CUSTO_ACUMULADO_SQL.label("custo_acumulado"),
+            _custo_alocado.label("custo_alocado"),
+            _aquisicao_entradas.label("aquisicao_entradas"),
         )
 
     @staticmethod
@@ -114,6 +161,9 @@ class RegistroRepository:
             racas=sorted(linha.racas or []),
             peso_medio_kg=linha.peso_medio,
             tem_vinculos=linha.vinculos,
+            custo_acumulado=Decimal(linha.custo_acumulado),
+            custo_alocado=Decimal(linha.custo_alocado),
+            aquisicao_entradas=Decimal(linha.aquisicao_entradas),
         )
 
     def listar(
@@ -191,6 +241,17 @@ class RegistroRepository:
             AnimalDoRegistro(animal=linha[0], ordem=indice, situacao=SituacaoAnimal(linha.situacao))
             for indice, linha in enumerate(linhas, start=1)
         ]
+
+    def custos_por_categoria(self, registro_id: int) -> list[CustoPorCategoria]:
+        """RF18: custos que entram no acumulado, somados por categoria, do maior ao menor."""
+        linhas = self.session.execute(
+            select(CategoriaCusto.nome, func.sum(Custo.valor).label("valor"))
+            .join(CategoriaCusto, CategoriaCusto.id == Custo.categoria_custo_id)
+            .where(Custo.registro_estoque_id == registro_id, CUSTO_CONTA)
+            .group_by(CategoriaCusto.nome)
+            .order_by(func.sum(Custo.valor).desc(), CategoriaCusto.nome)
+        ).all()
+        return [CustoPorCategoria(categoria=linha.nome, valor=linha.valor) for linha in linhas]
 
     def adicionar(self, registro: RegistroEstoque, animais: Sequence[Animal]) -> None:
         self.session.add(registro)

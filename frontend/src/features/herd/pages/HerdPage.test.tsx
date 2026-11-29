@@ -104,24 +104,42 @@ describe("Rebanho: lista vinda da API (RF04)", () => {
   });
 });
 
+describe("Rebanho: custos no cartão (pacote 5)", () => {
+  it("o cartão mostra o custo por cabeça e a ação Custos", async () => {
+    const { user, pathname, router } = await abrir();
+
+    const safra = cartao("Lote Safra 24");
+    expect(safra.getByText("Custo por cabeça")).toBeInTheDocument();
+    expect(safra.getByText("2.230,14")).toBeInTheDocument();
+    await user.click(safra.getByRole("button", { name: /custos/i }));
+
+    expect(pathname()).toBe("/fazenda/baixada/rebanho/lote-safra-24");
+    expect(new URLSearchParams(router.state.location.search).get("aba")).toBe("custos");
+  });
+
+  it("ordena pelo maior custo acumulado", async () => {
+    await abrir("?ordem=custo");
+
+    expect(cartoes()[0]).toBe("Lote Safra 24");
+  });
+});
+
 describe("Rebanho: partes de outros pacotes ficam ocultas", () => {
-  it("cartão não mostra custo, cotação, pasto nem ações de custos e vendas", async () => {
+  it("cartão não mostra cotação, pasto nem ações de venda e painel", async () => {
     await abrir();
 
     const boi = cartao("Boi 047");
-    expect(boi.queryByText(/custo/i)).not.toBeInTheDocument();
     expect(boi.queryByText(/equilíbrio/i)).not.toBeInTheDocument();
     expect(boi.queryByText("Piquete 3")).not.toBeInTheDocument();
-    expect(boi.queryByRole("button", { name: /custos|painel|vender|vendas/i })).not.toBeInTheDocument();
+    expect(boi.queryByRole("button", { name: /painel|vender|vendas/i })).not.toBeInTheDocument();
   });
 
-  it("não há pastos (A3) nem ordenação por custo (5)", async () => {
+  it("não há pastos (A3)", async () => {
     await abrir("?pastos=1");
 
     expect(screen.queryByRole("button", { name: "Pastos" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /filtrar por pasto/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: /maior custo acumulado/i })).not.toBeInTheDocument();
   });
 });
 
@@ -187,10 +205,10 @@ describe("Rebanho: inativos (RN04)", () => {
   });
 });
 
-describe("Rebanho: com os pacotes 5, 7, 8 e A3 ligados", () => {
-  comRecursos("custosDoLote", "vendasDoLote", "pastos");
+describe("Rebanho: com os pacotes 7 e A3 ligados", () => {
+  comRecursos("vendasDoLote", "pastos");
 
-  it("o cartão volta a ter as ações de custos, painel e venda", async () => {
+  it("o cartão volta a ter as ações de painel e venda", async () => {
     await abrir();
 
     const bezerros = cartao("Lote Bezerros Sul");

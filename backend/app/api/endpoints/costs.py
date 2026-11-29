@@ -1,0 +1,150 @@
+"""Custos da propriedade ativa: categorias, fornecedores, compras e lançamentos (ADR 0002)."""
+
+from datetime import UTC, date, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Path, Response, status
+
+from app.api.deps import CurrentMembership, DbSession
+from app.api.erros import executar
+from app.api.schemas.costs import (
+    CategoriaAtivaIn,
+    CategoriaIn,
+    CategoriaOut,
+    CompraIn,
+    CustoIn,
+    CustoOut,
+    FornecedorOut,
+)
+from app.application.costs.casos_de_uso import (
+    DadosDoCusto,
+    ItemDaCompra,
+    NovaCompra,
+    alterar_categoria_ativa,
+    criar_categoria,
+    editar_custo,
+    estornar_custo,
+    excluir_categoria,
+    listar_categorias,
+    listar_custos,
+    listar_fornecedores,
+    registrar_compra,
+    renomear_categoria,
+)
+
+router = APIRouter(prefix="/properties/{property_id}")
+
+Id = Annotated[int, Path(gt=0)]
+
+
+def _hoje() -> date:
+    return datetime.now(UTC).date()
+
+
+# Categorias (RF11) ------------------------------------------------------------
+
+
+@router.get("/categories", summary="Lista as categorias de custo, com o uso de cada uma")
+def list_categories(membro: CurrentMembership, db: DbSession) -> list[CategoriaOut]:
+    return [CategoriaOut.de(item) for item in listar_categorias(db, membro.propriedade.id)]
+
+
+@router.post("/categories", status_code=status.HTTP_201_CREATED, summary="Cria uma categoria")
+def create_category(dados: CategoriaIn, membro: CurrentMembership, db: DbSession) -> CategoriaOut:
+    return CategoriaOut.de(executar(lambda: criar_categoria(db, membro.propriedade.id, dados.nome)))
+
+
+@router.patch("/categories/{category_id}", summary="Renomeia uma categoria")
+def rename_category(
+    category_id: Id, dados: CategoriaIn, membro: CurrentMembership, db: DbSession
+) -> CategoriaOut:
+    return CategoriaOut.de(
+        executar(lambda: renomear_categoria(db, membro.propriedade.id, category_id, dados.nome))
+    )
+
+
+@router.put("/categories/{category_id}/ativa", summary="Inativa ou reativa uma categoria")
+def set_category_active(
+    category_id: Id, dados: CategoriaAtivaIn, membro: CurrentMembership, db: DbSession
+) -> CategoriaOut:
+    return CategoriaOut.de(
+        executar(
+            lambda: alterar_categoria_ativa(db, membro.propriedade.id, category_id, dados.ativa)
+        )
+    )
+
+
+@router.delete(
+    "/categories/{category_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Exclui uma categoria sem lançamentos",
+)
+def delete_category(category_id: Id, membro: CurrentMembership, db: DbSession) -> Response:
+    executar(lambda: excluir_categoria(db, membro.propriedade.id, category_id))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/suppliers", summary="Lista os fornecedores já usados nas compras")
+def list_suppliers(membro: CurrentMembership, db: DbSession) -> list[FornecedorOut]:
+    return [FornecedorOut.de(f) for f in listar_fornecedores(db, membro.propriedade.id)]
+
+
+# Compras e lançamentos (RF10, RF16, RN05, RN07 a RN10) -----------------------
+
+
+@router.post(
+    "/purchases",
+    status_code=status.HTTP_201_CREATED,
+    summary="Registra uma compra: cada item vira um custo no seu lote ou animal",
+)
+def create_purchase(dados: CompraIn, membro: CurrentMembership, db: DbSession) -> list[CustoOut]:
+    compra = NovaCompra(
+        fornecedor=dados.fornecedor or None,
+        data_compra=dados.data_compra,
+        itens=[
+            ItemDaCompra(
+                registro_id=item.registro_id,
+                categoria_id=item.categoria_id,
+                descricao=item.descricao,
+                valor=item.valor,
+            )
+            for item in dados.itens
+        ],
+    )
+    criados = executar(
+        lambda: registrar_compra(
+            db, membro.propriedade.id, membro.vinculo.usuario_id, compra, _hoje()
+        )
+    )
+    return [CustoOut.de(item) for item in criados]
+
+
+@router.get("/costs", summary="Lista os custos realizados, de um registro ou de todos")
+def list_costs(
+    membro: CurrentMembership,
+    db: DbSession,
+    registro_id: int | None = None,
+    incluir_estornados: bool = False,
+) -> list[CustoOut]:
+    return [
+        CustoOut.de(item)
+        for item in listar_custos(
+            db,
+            membro.propriedade.id,
+            registro_id=registro_id,
+            incluir_estornados=incluir_estornados,
+        )
+    ]
+
+
+@router.patch("/costs/{cost_id}", summary="Edita descrição, valor e categoria de um custo")
+def update_cost(cost_id: Id, dados: CustoIn, membro: CurrentMembership, db: DbSession) -> CustoOut:
+    novos = DadosDoCusto(
+        descricao=dados.descricao, valor=dados.valor, categoria_id=dados.categoria_id
+    )
+    return CustoOut.de(executar(lambda: editar_custo(db, membro.propriedade.id, cost_id, novos)))
+
+
+@router.post("/costs/{cost_id}/estorno", summary="Estorna um custo (RF16)")
+def reverse_cost(cost_id: Id, membro: CurrentMembership, db: DbSession) -> CustoOut:
+    return CustoOut.de(executar(lambda: estornar_custo(db, membro.propriedade.id, cost_id)))
