@@ -97,7 +97,7 @@ Os recursos devem respeitar a propriedade como fronteira:
 | Acesso | POST auth/register, auth/login, auth/refresh e auth/logout |
 | Propriedades | GET/POST properties, GET/PATCH properties/{id}, membros e convites (aceite em invites/{token}; incluir invites na lista de caminhos da API quando o A5 entrar) |
 | Rebanho | GET/POST properties/{id}/records, GET/PATCH/DELETE records/{id}, PUT records/{id}/situacao e records/{id}/ativo (pacote 4); pastos, movimentações e pesagens depois |
-| Custos | notas (com a foto), categorias, fornecedores, custos, recorrências e projeção |
+| Custos | GET/POST categories, PATCH/DELETE categories/{id}, PUT categories/{id}/ativa, GET suppliers, POST purchases (uma compra, um custo por item), GET costs, PATCH costs/{id} e POST costs/{id}/estorno (pacote 5); notas com foto, recorrências e projeção depois |
 | Vendas | compradores, vendas, ofertas e simulações por registro |
 | Mercado | cotações manuais e cotação de referência |
 | Painel | resumo da propriedade |

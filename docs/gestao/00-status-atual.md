@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 27/11/2026 (semana 3, depois do pacote 4) |
+| Atualizado em | 28/11/2026 (semana 3, fim do pacote 5) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -14,14 +14,16 @@
 | 2 Fundação | Concluído | ADRs 0001 a 0007; modelo v2 com migration 0001; Vitest no CI |
 | 3 Acesso e propriedade | Concluído | Validado no navegador contra a API real e integrado à develop |
 | 4 Rebanho | Concluído | Validado no navegador contra a API real e integrado à develop |
-| 5 a 10 | Não iniciados | Próximo: 5 Custos |
+| 5 Custos | Concluído | Validado no navegador contra a API real e integrado à develop |
+| 6 a 10 | Não iniciados | Próximo: 6 Nota fiscal com foto |
 
-O que os pacotes 3 e 4 entregam:
+O que os pacotes 3 a 5 entregam:
 
 - **Acesso (3):** cadastro, login, renovação da sessão e logout (ADR 0001).
 - **Propriedade (3):** cadastro com declaração do papel e aceite do termo, que cria as categorias sugeridas (RN35); seletor de propriedade ativa e rotas protegidas, com 404 para quem não é membro (RNF05, ADR 0002).
 - **Rebanho (4):** cadastro de lote ou animal com um animal por cabeça (RF03, RN01, RN06); lista com saldo, filtros por status e modo e inativos; detalhe com a lista de animais; edição; troca entre "Em produção" e "Pronto para venda" (RF05); inativação, reativação e exclusão só sem custos, vendas ou movimentações (RN04). O status exibido é derivado do saldo, por consulta testada contra a função do domínio (ADR 0003).
-- **Testes:** 138 no back-end e 274 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
+- **Custos (5):** registrar compra sem nota, com um custo por item e por lote dividido e o aviso da RN08 (com confirmação ao salvar quando os itens não fecham com o total); lançamentos com edição e estorno; categorias com criar, renomear, inativar e excluir sem uso; custo acumulado e custo por cabeça no rebanho e no lote, com os custos por categoria (RF18, RN16, RN17); custos travados no lote vendido (RN05).
+- **Testes:** 162 no back-end e 300 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
 
 ## Decisões e mudanças de escopo aprovadas
 
@@ -33,6 +35,7 @@ O que os pacotes 3 e 4 entregam:
 | 19/11 | Funções do protótipo sem suporte no modelo (M1 a M7) adiadas para depois da v1.0; P1 a P7 com solução provisória | escopo.md, seção 8 |
 | 21/11 | Telas do protótipo V2 no front-end; cada parte de tela fica oculta até o pacote dela; edição dos parâmetros da propriedade entra no A2 (+0,5 h) | escopo.md, seções 5.5 e 8; cronograma.md 2.1 |
 | 27/11 | Rotas da API sem o prefixo /api/v1; o docker compose sobe também o app (Nginx na porta 3000) | ADR 0001 (atualização); docs/arquitetura.md; README |
+| 28/11 | Categorias geridas só em Custos > Categorias; a seção Cadastros das Configurações continua oculta | escopo.md, seção 5.5 |
 
 ## Fora do escopo da v1.0
 
@@ -43,7 +46,7 @@ O que os pacotes 3 e 4 entregam:
 
 ## Estado transitório e pendências
 
-- As telas dos pacotes 5 a 9 ainda não foram integradas. Para uma propriedade real, mostram estados vazios, mas alguns dados de demonstração globais ainda aparecem: a cotação de R$ 318,00 e os contadores "A confirmar" e "A pagar". Eles saem nos pacotes 5 e 8.
-- No rebanho e no detalhe do lote, custos, margem, cotação, pastos, movimentações e pesagens ficam ocultos até o pacote de cada um (escopo.md, seção 5.5). Lotes vendidos ou encerrados só aparecem quando os pacotes 7 e A4 existirem.
+- As telas dos pacotes 6 a 9 ainda não foram integradas. Para uma propriedade real, mostram estados vazios, mas alguns dados de demonstração globais ainda aparecem no Resumo: a cotação de R$ 318,00 e os contadores "A confirmar" e "A pagar". Eles saem nos pacotes 8 e 9.
+- No rebanho e no detalhe do lote, margem, cotação, pastos, movimentações e pesagens ficam ocultos até o pacote de cada um; em Custos, notas, pagamento, previstos, recorrência, projeção e filtros também (escopo.md, seção 5.5). Lotes vendidos ou encerrados só aparecem quando os pacotes 7 e A4 existirem.
 - O CI no GitHub precisa ser conferido depois do push da develop.
 - Limitação aceita (ADR 0001): o logout não invalida um refresh token já copiado, que vale até expirar (7 dias).
