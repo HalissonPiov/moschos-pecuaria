@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.infrastructure.database.models import Fornecedor
 from app.infrastructure.repositories.custos import CategoriaComUso, CustoDetalhado
+from app.infrastructure.repositories.notas import NotaResumo
 
 
 def _texto(tamanho: int) -> StringConstraints:
@@ -105,3 +106,58 @@ class CustoOut(BaseModel):
             criado_em=c.criado_em,
             bloqueado=item.bloqueado,
         )
+
+
+# Notas fiscais (RF09, RN08, ADR 0006) -------------------------------------------
+
+
+class NotaIn(BaseModel):
+    """Dados da compra com nota; a foto vai no mesmo envio, como arquivo."""
+
+    fornecedor: Annotated[str, _texto(120)]
+    numero_documento: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None
+    ) = None
+    data_compra: date
+    valor_total: Valor
+    itens: Annotated[list[ItemDaCompraIn], Field(min_length=1, max_length=50)]
+
+
+class EdicaoDeNotaIn(BaseModel):
+    fornecedor: Annotated[str, _texto(120)]
+    numero_documento: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None
+    ) = None
+
+
+class NotaOut(BaseModel):
+    id: int
+    fornecedor: str
+    numero_documento: str | None
+    data_compra: date
+    valor_total: Decimal
+    autor: str | None
+    lancamentos_ativos: int
+    soma_lancamentos: Decimal = Field(description="Soma dos lançamentos não estornados.")
+    diferenca: Decimal = Field(description="Total da nota menos a soma (RN08: só avisa).")
+    criado_em: datetime
+
+    @classmethod
+    def de(cls, resumo: NotaResumo) -> "NotaOut":
+        n = resumo.nota
+        return cls(
+            id=n.id,
+            fornecedor=resumo.fornecedor,
+            numero_documento=n.numero_documento,
+            data_compra=n.data_compra,
+            valor_total=n.valor_total,
+            autor=resumo.autor,
+            lancamentos_ativos=resumo.lancamentos_ativos,
+            soma_lancamentos=resumo.soma_ativos,
+            diferenca=n.valor_total - resumo.soma_ativos,
+            criado_em=n.criado_em,
+        )
+
+
+class NotaCriadaOut(NotaOut):
+    custos: list[CustoOut]

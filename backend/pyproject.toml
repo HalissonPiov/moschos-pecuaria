@@ -11,6 +11,7 @@ dependencies = [
   "psycopg[binary]>=3.2,<4",
   "pwdlib[argon2]>=0.2,<0.4",
   "pyjwt>=2.9,<3",
+  "python-multipart>=0.0.18,<0.1",
   "sqlalchemy>=2.0,<3",
   "uvicorn[standard]>=0.32,<1",
 ]

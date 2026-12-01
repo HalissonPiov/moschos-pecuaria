@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 7
     frontend_origins: str = "http://localhost:5173,http://localhost:4173"
+    # Fotos das notas: diretório privado, fora de qualquer pasta pública (ADR 0006).
+    upload_dir: str = "uploads"
+    # O front-end reduz a foto antes do envio (RNF07); o limite barra arquivos fora do comum.
+    foto_max_bytes: int = 8 * 1024 * 1024
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
