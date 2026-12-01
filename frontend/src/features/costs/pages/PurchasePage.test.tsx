@@ -1,11 +1,17 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
-import { criarCategoria, registrarCompra } from "@/features/costs/api";
+import { criarCategoria, registrarCompra, registrarNota } from "@/features/costs/api";
+import { comprimirImagem } from "@/shared/media/comprimirImagem";
 import { listarRegistros } from "@/features/herd/api";
 import { demoParaRegistro } from "@/test/fakes";
 import { getRecord } from "@/shared/demo/data";
 import { renderRoute } from "@/test/renderRoute";
+
+vi.mock("@/shared/media/comprimirImagem", async (original) => ({
+  ...(await original<typeof import("@/shared/media/comprimirImagem")>()),
+  comprimirImagem: vi.fn(),
+}));
 
 const compra = "/fazenda/baixada/custos/nova-compra";
 type Usuario = ReturnType<typeof renderRoute>["user"];
@@ -18,8 +24,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** Abre a compra sem nota (os testes com foto usam abrirEscolha). */
 async function abrir(query = "") {
-  const tela = renderRoute(`${compra}${query}`);
+  const filtros = new URLSearchParams(query);
+  if (!filtros.has("origem")) filtros.set("origem", "sem-nota");
+  const tela = renderRoute(`${compra}?${filtros}`);
   await screen.findByRole("heading", { level: 1, name: /registrar compra/i });
   await screen.findByRole("heading", { name: /dados da compra/i });
   return tela;
@@ -44,16 +53,15 @@ async function irParaItens(user: Usuario) {
   return screen.findByRole("heading", { name: /itens e custos/i });
 }
 
-describe("Registrar compra — sem a foto da nota (pacote 6)", () => {
-  it("começa nos dados da compra, sem escolha de foto, leitura automática nem pagamento", async () => {
+describe("Registrar compra — sem nota", () => {
+  it("lançar sem nota vai aos dados da compra, sem pagamento (A2), com a opção de anexar a foto", async () => {
     await abrir();
 
     expect(screen.getByText(/etapa 1 de 3/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /tirar foto da nota/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /ler nota automaticamente/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /anexar foto agora/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /anexar foto agora/i })).toBeInTheDocument();
     expect(screen.queryByText(/como foi pago/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Data da compra")).toHaveValue("2026-11-20");
+    expect(screen.getByLabelText("Fornecedor (opcional)")).toBeInTheDocument();
   });
 
   it("data futura mostra o erro, sem o atalho de previsto (A6), e não avança", async () => {
@@ -211,7 +219,7 @@ describe("Registrar compra — salvar", () => {
 
   it("sem lote ou animal para receber o custo, convida a cadastrar", async () => {
     vi.mocked(listarRegistros).mockResolvedValueOnce([]);
-    renderRoute(compra);
+    renderRoute(`${compra}?origem=sem-nota`);
 
     expect(await screen.findByRole("heading", { name: /cadastre um lote ou animal antes/i })).toBeInTheDocument();
   });
@@ -267,5 +275,110 @@ describe("Registrar compra — salvar", () => {
 
     expect(registrarCompra).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("Registrar compra — com a foto da nota (RF09, RNF06, RNF07)", () => {
+  const foto = new File(["foto-original"], "IMG_0001.jpg", { type: "image/jpeg" });
+  const reduzida = new Blob(["foto-reduzida"], { type: "image/jpeg" });
+
+  beforeEach(() => {
+    vi.mocked(comprimirImagem).mockResolvedValue(reduzida);
+  });
+
+  async function abrirEscolha() {
+    const tela = renderRoute(compra);
+    await screen.findByRole("heading", { name: /a nota ajuda você a guardar cada detalhe/i });
+    return tela;
+  }
+
+  async function escolherFoto(user: Usuario) {
+    await user.upload(screen.getByLabelText("Escolher a foto da nota na galeria"), foto);
+    return screen.findByRole("heading", { name: /confira a foto/i });
+  }
+
+  it("começa pela escolha, avisa que só os membros veem as fotos e não lê a nota sozinho", async () => {
+    await abrirEscolha();
+
+    expect(screen.getByRole("button", { name: /tirar foto da nota/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /escolher da galeria/i })).toBeInTheDocument();
+    expect(screen.getByText(/só os membros desta propriedade veem as fotos das notas/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ler nota automaticamente/i })).toBeDisabled();
+    // A câmera do celular abre direto pelo campo com capture.
+    expect(screen.getByLabelText("Tirar foto da nota com a câmera")).toHaveAttribute("capture", "environment");
+  });
+
+  it("reduz a foto no aparelho e mostra a foto durante o lançamento", async () => {
+    const { user } = await abrirEscolha();
+
+    await escolherFoto(user);
+
+    expect(comprimirImagem).toHaveBeenCalledWith(foto);
+    expect(screen.getByText(/etapa 1 de 4/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /usar esta foto/i }));
+    expect(await screen.findByRole("heading", { name: /dados da nota/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ampliar a foto da nota/i })).toContainElement(
+      screen.getAllByAltText("Foto da nota")[0],
+    );
+  });
+
+  it("com foto, fornecedor e total são obrigatórios", async () => {
+    const { user } = await abrirEscolha();
+    await escolherFoto(user);
+    await user.click(screen.getByRole("button", { name: /usar esta foto/i }));
+
+    await user.click(await screen.findByRole("button", { name: /continuar/i }));
+
+    expect(screen.getByLabelText("Fornecedor")).toHaveAccessibleDescription("Informe o fornecedor da nota");
+    expect(screen.getByLabelText("Valor total")).toHaveAccessibleDescription(/informe o valor total da nota/i);
+  });
+
+  it("salva a nota com a foto reduzida e os itens", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(registrosComId());
+    const { user } = await abrirEscolha();
+    await escolherFoto(user);
+    await user.click(screen.getByRole("button", { name: /usar esta foto/i }));
+    await preencher(user, await screen.findByLabelText("Fornecedor"), "Agropecuária Ponte Nova");
+    await preencher(user, screen.getByLabelText("Número da nota (opcional)"), "18492");
+    await preencher(user, screen.getByLabelText("Valor total"), "2.184,70");
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "2.184,70");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
+
+    expect(registrarNota).toHaveBeenCalledWith(
+      "baixada",
+      {
+        fornecedor: "Agropecuária Ponte Nova",
+        numero_documento: "18492",
+        data_compra: "2026-11-20",
+        valor_total: "2184.70",
+        itens: [{ registro_id: 7, categoria_id: 3, descricao: "Suplementos", valor: "2184.70" }],
+      },
+      reduzida,
+    );
+    expect(registrarCompra).not.toHaveBeenCalled();
+    expect(await screen.findByText(/a nota está guardada com segurança/i)).toBeInTheDocument();
+  });
+
+  it("arquivo que não é foto mostra o motivo e não avança", async () => {
+    vi.mocked(comprimirImagem).mockRejectedValueOnce(new Error("Escolha uma foto em JPEG, PNG ou WebP."));
+    const { user } = await abrirEscolha();
+
+    await user.upload(screen.getByLabelText("Escolher a foto da nota na galeria"), foto);
+
+    expect(await screen.findByText("Escolha uma foto em JPEG, PNG ou WebP.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /a nota ajuda você a guardar cada detalhe/i })).toBeInTheDocument();
+  });
+
+  it("refazer volta à escolha e descarta a foto", async () => {
+    const { user } = await abrirEscolha();
+    await escolherFoto(user);
+
+    // Há "Refazer" ao lado da foto e na etapa; os dois descartam a foto.
+    await user.click(screen.getAllByRole("button", { name: /refazer/i }).at(-1)!);
+
+    expect(await screen.findByRole("heading", { name: /a nota ajuda você a guardar cada detalhe/i })).toBeInTheDocument();
   });
 });

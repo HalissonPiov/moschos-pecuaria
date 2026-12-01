@@ -12,7 +12,7 @@
  *   Aba Movimentações: ?estornadas=1
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -842,7 +842,7 @@ function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }
   const { id: propertyId } = useActiveProperty()
   const [entries, setEntries] = useState<CustoApi[] | null>(null)
   const [failed, setFailed] = useState(false)
-  const notesOn = recursoLigado('notasFiscais')
+  const { base } = useActiveProperty()
 
   useEffect(() => {
     let active = true
@@ -920,7 +920,7 @@ function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }
                     <span>Data</span>
                     <span>Categoria</span>
                     <span>Fornecedor</span>
-                    {notesOn && <span>Nota</span>}
+                    <span>Nota</span>
                     <span>Valor</span>
                   </div>
                   {entries.slice(0, 10).map((cost) => (
@@ -934,9 +934,18 @@ function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }
                         </small>
                       </strong>
                       <span>{cost.fornecedor ?? '—'}</span>
-                      {notesOn && (
-                        <span>{cost.nota_fiscal_id ? <FileText aria-label="Com nota fiscal" /> : '—'}</span>
-                      )}
+                      <span>
+                        {cost.nota_fiscal_id ? (
+                          <Link
+                            to={`${base}/custos?aba=notas&nota=${cost.nota_fiscal_id}`}
+                            aria-label={`Ver a nota de ${cost.fornecedor ?? 'compra'}`}
+                          >
+                            <FileText aria-hidden="true" />
+                          </Link>
+                        ) : (
+                          '—'
+                        )}
+                      </span>
                       <b>{money(Number(cost.valor))}</b>
                     </div>
                   ))}

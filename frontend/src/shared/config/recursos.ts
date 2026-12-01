@@ -16,7 +16,6 @@ export const recursos = {
   anotacoesDoLote: false, // M5
   corDaCategoria: false, // M6
   telefoneDoUsuario: false, // M7
-  notasFiscais: false, // 6: foto da nota, aba Notas e nota no lançamento
   vendasDoLote: false, // 7: vender, vendas, painel e margem do lote
   cotacaoNoLote: false, // 8: comparativo com a cotação de referência
   parametrosDaPropriedade: false, // A2

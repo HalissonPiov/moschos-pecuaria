@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiClient, renovarSessao } from "./client";
+import { ApiError, apiClient, baixarArquivo, renovarSessao } from "./client";
 import { getAccessToken, onSessaoExpirada, setAccessToken } from "./token";
 import { env } from "@/shared/config/env";
 
@@ -171,3 +171,25 @@ describe("apiClient · sessão (ADR 0001)", () => {
   });
 });
 
+describe("apiClient · arquivos (ADR 0006)", () => {
+  it("envia FormData sem forçar o Content-Type, para o navegador montar o multipart", async () => {
+    const fetchMock = mockFetch(Response.json({}));
+    const formulario = new FormData();
+    formulario.append("foto", new Blob(["x"], { type: "image/jpeg" }), "nota.jpg");
+
+    await apiClient("/properties/1/invoices", { method: "POST", body: formulario });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.body).toBe(formulario);
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+  });
+
+  it("baixa um arquivo autenticado como Blob", async () => {
+    mockFetch(new Response("foto", { headers: { "Content-Type": "image/jpeg" } }));
+
+    const foto = await baixarArquivo("/properties/1/invoices/2/photo");
+
+    expect(foto.type).toBe("image/jpeg");
+    expect(await foto.text()).toBe("foto");
+  });
+});

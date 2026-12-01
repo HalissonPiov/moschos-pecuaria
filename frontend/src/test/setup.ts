@@ -37,6 +37,9 @@ class ObserverStub {
 globalThis.ResizeObserver ??= ObserverStub as unknown as typeof ResizeObserver;
 globalThis.IntersectionObserver ??= ObserverStub as unknown as typeof IntersectionObserver;
 window.scrollTo = () => {};
+// Fotos das notas: o jsdom não cria endereços locais de arquivos.
+URL.createObjectURL ??= () => "blob:foto-de-teste";
+URL.revokeObjectURL ??= () => {};
 Element.prototype.scrollIntoView ??= () => {};
 
 afterEach(() => {

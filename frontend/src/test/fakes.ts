@@ -7,6 +7,10 @@ import type {
   CustoApi,
   DadosDoRegistroApi,
   EdicaoDeCustoApi,
+  EdicaoDeNotaApi,
+  NotaApi,
+  NotaCriadaApi,
+  NovaNotaApi,
   NovaPropriedadeApi,
   NovoRegistroApi,
   SituacaoProducao,
@@ -271,7 +275,14 @@ function custoDemo(dados: Partial<CustoApi> & Pick<CustoApi, "id" | "descricao" 
 
 /** Lançamentos da Fazenda da Baixada nos testes de tela (o destino é o nome do registro). */
 export const custosDemo: CustoApi[] = [
-  custoDemo({ id: 11, descricao: "Sal mineral proteinado", valor: "2184.70", categoria_id: 3, categoria: "Suplementos" }),
+  custoDemo({
+    id: 11,
+    descricao: "Sal mineral proteinado",
+    valor: "2184.70",
+    categoria_id: 3,
+    categoria: "Suplementos",
+    nota_fiscal_id: 31,
+  }),
   custoDemo({
     id: 12,
     descricao: "Ração de crescimento",
@@ -307,6 +318,34 @@ export const custosDemo: CustoApi[] = [
     fornecedor: "Carlos Andrade",
     estornado_em: "2026-10-10T12:00:00Z",
   }),
+];
+
+/** Notas da Fazenda da Baixada: uma com lançamento ativo (o sal mineral) e uma sem. */
+export const notasDemo: NotaApi[] = [
+  {
+    id: 31,
+    fornecedor: "Agropecuária Ponte Nova",
+    numero_documento: "18492",
+    data_compra: "2026-11-05",
+    valor_total: "2400.00",
+    autor: "João Batista",
+    lancamentos_ativos: 1,
+    soma_lancamentos: "2184.70",
+    diferenca: "215.30",
+    criado_em: "2026-11-05T12:00:00Z",
+  },
+  {
+    id: 32,
+    fornecedor: "Vet Rural",
+    numero_documento: null,
+    data_compra: "2026-10-10",
+    valor_total: "320.00",
+    autor: "Ana Batista",
+    lancamentos_ativos: 0,
+    soma_lancamentos: "0.00",
+    diferenca: "320.00",
+    criado_em: "2026-10-10T12:00:00Z",
+  },
 ];
 
 export function fakeCostsApi() {
@@ -357,5 +396,24 @@ export function fakeCostsApi() {
       ...custosDemo.find((custo) => custo.id === id)!,
       estornado_em: "2026-11-20T12:00:00Z",
     })),
+    listarNotas: vi.fn(async () => notasDemo.map((nota) => ({ ...nota }))),
+    baixarFotoDaNota: vi.fn(async () => new Blob(["foto"], { type: "image/jpeg" })),
+    registrarNota: vi.fn(
+      async (_p: string, dados: NovaNotaApi): Promise<NotaCriadaApi> => ({
+        ...notasDemo[0],
+        id: 40,
+        fornecedor: dados.fornecedor,
+        numero_documento: dados.numero_documento,
+        data_compra: dados.data_compra,
+        valor_total: dados.valor_total,
+        custos: [],
+      }),
+    ),
+    editarNota: vi.fn(async (_p: string, id: number, dados: EdicaoDeNotaApi) => ({
+      ...notasDemo.find((nota) => nota.id === id)!,
+      ...dados,
+    })),
+    trocarFotoDaNota: vi.fn(async (_p: string, id: number) => notasDemo.find((nota) => nota.id === id)!),
+    excluirNota: vi.fn(async () => undefined),
   };
 }

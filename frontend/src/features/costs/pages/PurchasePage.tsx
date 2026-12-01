@@ -15,7 +15,7 @@
  *   ?foto=falha    falha no envio da foto, com "Enviar a foto de novo" (precisa de origem com foto)
  *   ?rascunho=1    pergunta "Continuar a compra iniciada hoje às 09:42?"
  */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   ArrowLeft,
@@ -42,7 +42,9 @@ import {
 import { motion } from 'motion/react'
 import AppShell from '@/shared/layout/AppShell'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
-import { PaymentChoice, ReceiptMock } from '@/features/costs/pages/CostsPage'
+import { PaymentChoice } from '@/features/costs/pages/CostsPage'
+import { useObjectUrl } from '@/features/costs/components/FotoDaNota'
+import { comprimirImagem } from '@/shared/media/comprimirImagem'
 import {
   TODAY_ISO,
   addPeriod,
@@ -56,7 +58,13 @@ import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/naviga
 import { ApiError } from '@/shared/api/client'
 import type { CategoriaApi, ItemDaCompraApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
-import { criarCategoria, listarCategorias, listarFornecedores, registrarCompra } from '@/features/costs/api'
+import {
+  criarCategoria,
+  listarCategorias,
+  listarFornecedores,
+  registrarCompra,
+  registrarNota,
+} from '@/features/costs/api'
 import { listarRegistros } from '@/features/herd/api'
 import { hojeIso } from '@/features/herd/model'
 
@@ -163,21 +171,24 @@ export default function PurchasePage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const { base, found, id: propertyId } = useActiveProperty()
-  const notesOn = recursoLigado('notasFiscais')
   const draftOn = recursoLigado('rascunhoDaCompra')
   const [destinations, setDestinations] = useState<Destination[] | null>(null)
   const [categories, setCategories] = useState<CategoriaApi[]>([])
   const [suppliers, setSuppliers] = useState<string[]>([])
   const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
-  // Sem a foto da nota (pacote 6), a compra sempre começa em "Dados da compra".
-  const source = notesOn ? ((params.get('origem') as Source | null) ?? null) : 'sem-nota'
-  const hasPhoto = source === 'camera' || source === 'galeria'
+  // A foto fica só na memória desta tela: sem ela (ex.: recarregar), volta à escolha.
+  const [photo, setPhoto] = useState<Blob | null>(null)
+  const photoUrl = useObjectUrl(photo)
+  const cameraInput = useRef<HTMLInputElement>(null)
+  const galleryInput = useRef<HTMLInputElement>(null)
+  const requested = (params.get('origem') as Source | null) ?? null
+  const source = requested && requested !== 'sem-nota' && !photo ? null : requested
+  const hasPhoto = (source === 'camera' || source === 'galeria') && photo !== null
   const rawStep = params.get('etapa')
   const done = rawStep === 'concluida'
   const step = Math.min(Math.max(Number(rawStep) || (hasPhoto ? 1 : 2), hasPhoto ? 1 : 2), 4)
   const offline = draftOn && params.get('conexao') === 'off'
-  const uploadFailed = params.get('foto') === 'falha' && hasPhoto
   const draftAvailable = draftOn && params.get('rascunho') === '1'
 
   const [note, setNote] = useState<NoteState>(initialNote)
@@ -231,11 +242,25 @@ export default function PurchasePage() {
     )
     setSaving(true)
     try {
-      await registrarCompra(propertyId, {
-        fornecedor: note.supplier.trim() || null,
-        data_compra: note.date,
-        itens,
-      })
+      if (hasPhoto && photo) {
+        await registrarNota(
+          propertyId,
+          {
+            fornecedor: note.supplier.trim(),
+            numero_documento: note.number.trim() || null,
+            data_compra: note.date,
+            valor_total: (parseMoney(note.total) || 0).toFixed(2),
+            itens,
+          },
+          photo,
+        )
+      } else {
+        await registrarCompra(propertyId, {
+          fornecedor: note.supplier.trim() || null,
+          data_compra: note.date,
+          itens,
+        })
+      }
       go({ etapa: 'concluida' })
       setToast({ message: 'Compra salva. O custo já entrou nos destinos escolhidos.' })
     } catch (erro) {
@@ -273,17 +298,39 @@ export default function PurchasePage() {
       go({ origem: next, etapa: '2' })
       return
     }
-    go({ origem: next, etapa: '1' })
+    // A câmera abre direto no celular (capture); a galeria abre o seletor de arquivos.
+    ;(next === 'camera' ? cameraInput : galleryInput).current?.click()
+  }
+
+  /** RNF07: reduz a foto no aparelho antes de seguir; a etapa seguinte depende da origem. */
+  async function receivePhoto(origin: 'camera' | 'galeria', file: File | undefined) {
+    if (!file) return
+    const fromNoPhoto = source === 'sem-nota'
     setCompressing(true)
-    setProgress(18)
-    window.setTimeout(() => setProgress(68), 350)
-    window.setTimeout(() => {
+    setProgress(30)
+    try {
+      const reduced = await comprimirImagem(file)
       setProgress(100)
+      setPhoto(reduced)
+      setRotation(0)
+      go({ origem: origin, etapa: fromNoPhoto ? '2' : '1' })
+    } catch (erro) {
+      setToast({
+        message: erro instanceof Error ? erro.message : 'Não foi possível usar esta foto.',
+        tone: 'error',
+      })
+    } finally {
       setCompressing(false)
-    }, 800)
+    }
+  }
+
+  function retake() {
+    setPhoto(null)
+    go({ origem: null, etapa: null })
   }
 
   function restart() {
+    setPhoto(null)
     setNote(initialNote())
     setItems([newItem(1, destinations?.[0]?.name ?? '')])
     setParams(new URLSearchParams())
@@ -394,18 +441,19 @@ export default function PurchasePage() {
             onRestart={restart}
             onDone={() => navigate(`${base}/custos`)}
           />
+        ) : compressing ? (
+          <Compressing progress={progress} />
         ) : source === null ? (
           <SourceChoice onChoose={chooseSource} />
         ) : (
           <div className={`purchase-workspace ${!hasPhoto ? 'purchase-workspace--no-photo' : ''}`}>
             {hasPhoto && (
               <ReceiptAside
+                photoUrl={photoUrl}
+                rotation={rotation}
                 onOpen={() => setPhotoOpen(true)}
-                onRotate={() => {
-                  setRotation((value) => (value + 90) % 360)
-                  setPhotoOpen(true)
-                }}
-                onRetake={() => go({ origem: null, etapa: null })}
+                onRotate={() => setRotation((value) => (value + 90) % 360)}
+                onRetake={retake}
               />
             )}
             <motion.main
@@ -414,31 +462,14 @@ export default function PurchasePage() {
               initial={{ opacity: 0, x: 12 }}
               animate={{ opacity: 1, x: 0 }}
             >
-              {uploadFailed && (
-                <aside className="upload-error" role="alert">
-                  <WifiOff aria-hidden="true" />
-                  <p>
-                    <strong>Não conseguimos enviar a foto. Seus dados estão guardados.</strong>
-                  </p>
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      go({ foto: null })
-                      setToast({ message: 'Foto enviada.' })
-                    }}
-                  >
-                    Enviar a foto de novo
-                  </Button>
-                </aside>
-              )}
-              {compressing ? (
-                <Compressing progress={progress} />
-              ) : (
+              {(
                 <>
                   {step === 1 && (
                     <PhotoStep
+                      photoUrl={photoUrl}
+                      rotation={rotation}
                       onNext={() => go({ etapa: '2' })}
-                      onRetake={() => go({ origem: null, etapa: null })}
+                      onRetake={retake}
                     />
                   )}
                   {step === 2 && (
@@ -447,15 +478,9 @@ export default function PurchasePage() {
                       setNote={setNote}
                       suppliers={suppliers}
                       noPhoto={!hasPhoto}
-                      onAttach={() => go({ origem: 'galeria' })}
+                      onAttach={() => galleryInput.current?.click()}
                       onNext={() => go({ etapa: '3' })}
-                      onBack={() =>
-                        hasPhoto
-                          ? go({ etapa: '1' })
-                          : notesOn
-                            ? go({ origem: null, etapa: null })
-                            : navigate(`${base}/custos`)
-                      }
+                      onBack={() => (hasPhoto ? go({ etapa: '1' }) : retake())}
                       onPredicted={() => navigate(`${base}/custos?aba=confirmar&novo=previsto`)}
                     />
                   )}
@@ -478,6 +503,7 @@ export default function PurchasePage() {
                   {step === 4 && (
                     <ReviewStep
                       hasPhoto={hasPhoto}
+                      photoUrl={photoUrl}
                       note={note}
                       items={items}
                       saving={saving}
@@ -501,13 +527,38 @@ export default function PurchasePage() {
           </div>
         )}
       </div>
+      <input
+        ref={cameraInput}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
+        aria-label="Tirar foto da nota com a câmera"
+        tabIndex={-1}
+        onChange={(event) => {
+          receivePhoto('camera', event.target.files?.[0])
+          event.target.value = ''
+        }}
+      />
+      <input
+        ref={galleryInput}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="sr-only"
+        aria-label="Escolher a foto da nota na galeria"
+        tabIndex={-1}
+        onChange={(event) => {
+          receivePhoto('galeria', event.target.files?.[0])
+          event.target.value = ''
+        }}
+      />
       <Modal open={photoOpen} onClose={() => setPhotoOpen(false)} title="Foto da nota">
         <div className="receipt-fullscreen">
           <div
             className="receipt-photo"
             style={{ transform: `rotate(${rotation}deg) scale(${zoomed ? 1.4 : 1})` }}
           >
-            <ReceiptMock compact={false} />
+            {photoUrl && <img src={photoUrl} alt="Foto da nota" />}
           </div>
           <div className="photo-tools">
             <Button
@@ -592,10 +643,14 @@ function SourceChoice({ onChoose }: { onChoose: (source: Source) => void }) {
 }
 
 function ReceiptAside({
+  photoUrl,
+  rotation,
   onOpen,
   onRotate,
   onRetake,
 }: {
+  photoUrl: string | null
+  rotation: number
   onOpen: () => void
   onRotate: () => void
   onRetake: () => void
@@ -612,7 +667,9 @@ function ReceiptAside({
         </button>
       </div>
       <button className="receipt-photo" onClick={onOpen} aria-label="Ampliar a foto da nota">
-        <ReceiptMock compact={false} />
+        {photoUrl && (
+          <img src={photoUrl} alt="Foto da nota" style={{ transform: `rotate(${rotation}deg)` }} />
+        )}
         <span>
           <ZoomIn aria-hidden="true" /> Toque para ampliar
         </span>
@@ -662,7 +719,17 @@ function StepHeading({ number, title, text }: { number: string; title: string; t
   )
 }
 
-function PhotoStep({ onNext, onRetake }: { onNext: () => void; onRetake: () => void }) {
+function PhotoStep({
+  photoUrl,
+  rotation,
+  onNext,
+  onRetake,
+}: {
+  photoUrl: string | null
+  rotation: number
+  onNext: () => void
+  onRetake: () => void
+}) {
   return (
     <>
       <StepHeading
@@ -671,7 +738,9 @@ function PhotoStep({ onNext, onRetake }: { onNext: () => void; onRetake: () => v
         text="Veja se todas as informações estão nítidas antes de continuar."
       />
       <div className="photo-mobile-preview">
-        <ReceiptMock compact={false} />
+        {photoUrl && (
+          <img src={photoUrl} alt="Foto da nota" style={{ transform: `rotate(${rotation}deg)` }} />
+        )}
       </div>
       <div className="framing-tip">
         <Info aria-hidden="true" />
@@ -771,12 +840,23 @@ function NoteDataStep({
   const predictedOn = recursoLigado('custosPrevistos')
   const futureDate = note.date > today
   const [dateError, setDateError] = useState('')
+  const [supplierError, setSupplierError] = useState('')
+  const [totalError, setTotalError] = useState('')
   function validate() {
     if (!note.date) {
       setDateError('Informe a data da compra')
       return
     }
     if (futureDate) return
+    // Com foto, a nota guarda fornecedor e total (RF09); sem foto, os dois são opcionais.
+    const total = parseMoney(note.total)
+    const missingSupplier = !noPhoto && !note.supplier.trim()
+    const badTotal = note.total.trim()
+      ? !(total > 0)
+      : !noPhoto
+    setSupplierError(missingSupplier ? 'Informe o fornecedor da nota' : '')
+    setTotalError(badTotal ? 'Informe o valor total da nota. Ex.: 2.400,00' : '')
+    if (missingSupplier || badTotal) return
     if (!paymentOn) {
       onNext()
       return
@@ -798,7 +878,7 @@ function NoteDataStep({
         title={noPhoto ? 'Dados da compra' : 'Dados da nota'}
         text="Identifique a compra para encontrar esta nota facilmente depois."
       />
-      {noPhoto && recursoLigado('notasFiscais') && (
+      {noPhoto && (
         <button className="attach-later" onClick={onAttach}>
           <ImagePlus aria-hidden="true" />
           <span>
@@ -814,7 +894,11 @@ function NoteDataStep({
           autoComplete="organization"
           value={note.supplier}
           placeholder="Comece a digitar para ver sugestões"
-          onChange={(event) => setNote({ ...note, supplier: event.target.value })}
+          error={supplierError || undefined}
+          onChange={(event) => {
+            setNote({ ...note, supplier: event.target.value })
+            setSupplierError('')
+          }}
           list="purchase-suppliers"
         />
         <datalist id="purchase-suppliers">
@@ -855,7 +939,11 @@ function NoteDataStep({
             inputMode="decimal"
             autoComplete="off"
             value={note.total}
-            onChange={(event) => setNote({ ...note, total: event.target.value })}
+            error={totalError || undefined}
+            onChange={(event) => {
+              setNote({ ...note, total: event.target.value })
+              setTotalError('')
+            }}
             suffix={<span className="field-suffix">R$</span>}
           />
         </div>
@@ -1381,6 +1469,7 @@ function ItemEditor({
 
 function ReviewStep({
   hasPhoto,
+  photoUrl,
   note,
   items,
   saving,
@@ -1388,6 +1477,7 @@ function ReviewStep({
   onSave,
 }: {
   hasPhoto: boolean
+  photoUrl: string | null
   note: NoteState
   items: Item[]
   saving: boolean
@@ -1426,14 +1516,13 @@ function ReviewStep({
         <div className="review-note">
           {hasPhoto ? (
             <div className="review-thumb">
-              <ReceiptMock compact />
+              {photoUrl && <img src={photoUrl} alt="Foto da nota" />}
             </div>
           ) : (
             <div className="review-no-photo">
               <FileImage aria-hidden="true" />
               <span>
                 Sem foto
-                {recursoLigado('notasFiscais') && <small>Você pode anexar depois</small>}
               </span>
             </div>
           )}

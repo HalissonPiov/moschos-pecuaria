@@ -499,3 +499,65 @@
     grid-template-columns: 37px 1fr auto;
   }
 }
+
+/* Pacote 6: foto real da nota (baixada pela API autenticada) no lugar da ilustração. */
+.nota-foto {
+  background: var(--paper, #fffdf6);
+  border-radius: 8px;
+  display: block;
+  height: 100%;
+  object-fit: contain;
+  width: 100%;
+}
+.nota-foto--vazia {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+  min-height: 140px;
+}
+.receipt-card__image .nota-foto {
+  height: 180px;
+  object-fit: cover;
+}
+.receipt-detail__photo {
+  max-height: 60vh;
+}
+.receipt-photo img,
+.photo-mobile-preview img,
+.review-thumb img,
+.receipt-fullscreen img {
+  border-radius: 8px;
+  display: block;
+  max-height: 70vh;
+  max-width: 100%;
+  object-fit: contain;
+  transition: transform 0.2s ease;
+}
+.entry-note-link {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 72px 1fr;
+  margin-top: 14px;
+  padding: 8px;
+  text-align: left;
+  width: 100%;
+}
+.entry-note-link .nota-foto {
+  height: 72px;
+  min-height: 0;
+  object-fit: cover;
+}
+.entry-note-link span {
+  align-items: center;
+  display: flex;
+  font-weight: 700;
+  gap: 6px;
+}

@@ -104,9 +104,12 @@ describe("Detalhe do lote: custos (pacote 5, RF18)", () => {
     expect(listarCustos).toHaveBeenCalledWith("baixada", "lote-safra-24");
     expect(await screen.findByText("Últimos lançamentos")).toBeInTheDocument();
     expect(screen.getByText(/sal mineral proteinado · lançado por joão batista/i)).toBeInTheDocument();
-    // Lançamento estornado não aparece; nota fiscal só com o pacote 6.
+    // Lançamento estornado não aparece; o lançamento com nota leva à nota (pacote 6).
     expect(screen.queryByText(/locação de pasto · lançado/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("Nota", { selector: "span" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ver a nota de agropecuária ponte nova/i })).toHaveAttribute(
+      "href",
+      "/fazenda/baixada/custos?aba=notas&nota=31",
+    );
   });
 
   it("Registrar compra leva à compra com o lote já escolhido", async () => {
