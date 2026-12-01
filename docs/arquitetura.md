@@ -97,7 +97,7 @@ Os recursos devem respeitar a propriedade como fronteira:
 | Acesso | POST auth/register, auth/login, auth/refresh e auth/logout |
 | Propriedades | GET/POST properties, GET/PATCH properties/{id}, membros e convites (aceite em invites/{token}; incluir invites na lista de caminhos da API quando o A5 entrar) |
 | Rebanho | GET/POST properties/{id}/records, GET/PATCH/DELETE records/{id}, PUT records/{id}/situacao e records/{id}/ativo (pacote 4); pastos, movimentações e pesagens depois |
-| Custos | GET/POST categories, PATCH/DELETE categories/{id}, PUT categories/{id}/ativa, GET suppliers, POST purchases (uma compra, um custo por item), GET costs, PATCH costs/{id} e POST costs/{id}/estorno (pacote 5); notas com foto, recorrências e projeção depois |
+| Custos | GET/POST categories, PATCH/DELETE categories/{id}, PUT categories/{id}/ativa, GET suppliers, POST purchases (uma compra, um custo por item), GET costs, PATCH costs/{id} e POST costs/{id}/estorno (pacote 5); POST invoices (multipart: foto e dados, cria a nota e os custos), GET invoices, GET/PUT invoices/{id}/photo, PATCH e DELETE invoices/{id} (pacote 6); recorrências e projeção depois |
 | Vendas | compradores, vendas, ofertas e simulações por registro |
 | Mercado | cotações manuais e cotação de referência |
 | Painel | resumo da propriedade |
@@ -124,7 +124,7 @@ Os erros de regra seguem o formato do FastAPI (`detail` com a mensagem) e, quand
 
 ## Segurança e armazenamento
 
-Senhas devem usar hash forte; tokens e autorização ficam no módulo core. O banco guarda a chave da imagem, não uma URL pública. O adaptador em infrastructure/storage envia e lê fotos somente após a API autenticada autorizar o usuário e a propriedade. Nesta entrega a implementação é um diretório local privado, fora da pasta pública. Essa fronteira permite trocar por um provedor em nuvem (por exemplo, Vercel Blob privado) sem alterar os casos de uso (RNF14).
+Senhas devem usar hash forte; tokens e autorização ficam no módulo core. As fotos das notas passam pela interface `PhotoStorage` (infrastructure/storage/fotos.py), com a implementação `LocalPhotoStorage` gravando em `UPLOAD_DIR`, que no Docker é o volume `fotos-notas`. O tipo da imagem é conferido pelo conteúdo (JPEG, PNG ou WebP), o nome do arquivo é gerado pelo servidor e a foto só sai pelo endpoint autenticado da propriedade. O front-end reduz a foto para no máximo 1600 px em JPEG antes do envio (RNF07). O banco guarda a chave da imagem, não uma URL pública. O adaptador em infrastructure/storage envia e lê fotos somente após a API autenticada autorizar o usuário e a propriedade. Nesta entrega a implementação é um diretório local privado, fora da pasta pública. Essa fronteira permite trocar por um provedor em nuvem (por exemplo, Vercel Blob privado) sem alterar os casos de uso (RNF14).
 
 OCR e cotação automática continuam fora do MVP. Quando existirem, serão adaptadores chamados pela aplicação, nunca dependências diretas de páginas ou regras de domínio.
 

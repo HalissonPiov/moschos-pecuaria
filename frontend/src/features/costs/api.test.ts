@@ -4,8 +4,14 @@ vi.unmock("@/features/costs/api");
 const {
   alterarCategoriaAtiva,
   criarCategoria,
+  baixarFotoDaNota,
   editarCusto,
+  editarNota,
   estornarCusto,
+  excluirNota,
+  listarNotas,
+  registrarNota,
+  trocarFotoDaNota,
   excluirCategoria,
   listarCategorias,
   listarCustos,
@@ -83,5 +89,48 @@ describe("adaptador de custos", () => {
       },
       { url: "/properties/12/costs/40/estorno", metodo: "POST", corpo: undefined },
     ]);
+  });
+
+  it("notas: envia a foto com os dados e baixa a foto pela API autenticada", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url, init) =>
+        init?.method === "DELETE"
+          ? new Response(null, { status: 204 })
+          : String(url).endsWith("/photo") && !init?.method
+            ? new Response("foto", { headers: { "Content-Type": "image/jpeg" } })
+            : Response.json({}),
+      );
+    const foto = new Blob(["foto"], { type: "image/jpeg" });
+    const dados = {
+      fornecedor: "Vet Rural",
+      numero_documento: null,
+      data_compra: "2026-11-20",
+      valor_total: "100.00",
+      itens: [{ registro_id: 7, categoria_id: 2, descricao: "Vacina", valor: "100.00" }],
+    };
+
+    await registrarNota("12", dados, foto);
+    await listarNotas("12");
+    await baixarFotoDaNota("12", 31);
+    await editarNota("12", 31, { fornecedor: "Vet Rural", numero_documento: "9" });
+    await trocarFotoDaNota("12", 31, foto);
+    await excluirNota("12", 31);
+
+    const urls = fetchMock.mock.calls.map((chamada: unknown[]) => {
+      const [url, init] = chamada as [string, RequestInit | undefined];
+      return `${init?.method ?? "GET"} ${url}`;
+    });
+    expect(urls).toEqual([
+      "POST /properties/12/invoices",
+      "GET /properties/12/invoices",
+      "GET /properties/12/invoices/31/photo",
+      "PATCH /properties/12/invoices/31",
+      "PUT /properties/12/invoices/31/photo",
+      "DELETE /properties/12/invoices/31",
+    ]);
+    const envio = (fetchMock.mock.calls[0] as [string, RequestInit])[1].body as FormData;
+    expect(envio.get("foto")).toBeInstanceOf(Blob);
+    expect(JSON.parse(String(envio.get("dados")))).toEqual(dados);
   });
 });

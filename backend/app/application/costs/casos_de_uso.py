@@ -156,10 +156,15 @@ def _categoria_ativa(categorias: CategoriaRepository, propriedade_id: int, categ
     return categoria
 
 
-def registrar_compra(
-    session: Session, propriedade_id: int, usuario_id: int, compra: NovaCompra, hoje: date
-) -> list[CustoDetalhado]:
-    """RF10 e RN08: cada item vira um custo no seu registro, todos na mesma transação."""
+def preparar_custos(
+    session: Session,
+    propriedade_id: int,
+    usuario_id: int,
+    compra: NovaCompra,
+    hoje: date,
+    nota_fiscal_id: int | None = None,
+) -> list[Custo]:
+    """Valida a compra e cria os custos na sessão, sem gravar (a compra com nota usa também)."""
     if not compra.itens:
         raise DadosInvalidos("itens", "Informe pelo menos um item da compra.")
     _validar_data(compra.data_compra, hoje)
@@ -179,6 +184,7 @@ def registrar_compra(
                 registro_estoque_id=item.registro_id,
                 categoria_custo_id=categoria.id,
                 fornecedor_id=fornecedor.id if fornecedor else None,
+                nota_fiscal_id=nota_fiscal_id,
                 descricao=item.descricao,
                 valor=item.valor,
                 data_compra=compra.data_compra,
@@ -187,9 +193,22 @@ def registrar_compra(
             )
         )
     session.add_all(custos)
-    session.commit()
+    session.flush()
+    return custos
+
+
+def detalhar(session: Session, propriedade_id: int, custos: list[Custo]) -> list[CustoDetalhado]:
     repositorio = CustoRepository(session)
     return [repositorio.obter(propriedade_id, custo.id) for custo in custos]  # type: ignore[misc]
+
+
+def registrar_compra(
+    session: Session, propriedade_id: int, usuario_id: int, compra: NovaCompra, hoje: date
+) -> list[CustoDetalhado]:
+    """RF10 e RN08: cada item vira um custo no seu registro, todos na mesma transação."""
+    custos = preparar_custos(session, propriedade_id, usuario_id, compra, hoje)
+    session.commit()
+    return detalhar(session, propriedade_id, custos)
 
 
 def listar_custos(

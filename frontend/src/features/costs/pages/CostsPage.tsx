@@ -58,18 +58,24 @@ import { SoldLockBanner } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import { TODAY, daysBetween, decimal, money, parseBrDate } from '@/shared/demo/data'
 import { ApiError } from '@/shared/api/client'
-import type { CategoriaApi, CustoApi } from '@/shared/api/contracts'
+import type { CategoriaApi, CustoApi, NotaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import {
   alterarCategoriaAtiva,
   criarCategoria,
   editarCusto,
+  editarNota,
   estornarCusto,
   excluirCategoria,
+  excluirNota,
   listarCategorias,
   listarCustos,
+  listarNotas,
   renomearCategoria,
+  trocarFotoDaNota,
 } from '@/features/costs/api'
+import FotoDaNota from '@/features/costs/components/FotoDaNota'
+import { comprimirImagem } from '@/shared/media/comprimirImagem'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 
 // ---------------------------------------------------------------------------
@@ -103,61 +109,31 @@ export type Entry = {
 
 type Receipt = {
   id: string
+  noteId: number
   supplier: string
   date: string
   total: number
   number: string | null
   author: string
-  tone: string
+  /** Lançamentos não estornados ligados à nota. */
+  linked: number
+  /** Total da nota menos a soma dos lançamentos (RN08: só avisa). */
+  difference: number
 }
 
-const initialReceipts: Receipt[] = [
-  {
-    id: 'n5',
-    supplier: 'Casa do Criador',
-    date: '14/11/2026',
-    total: 2150,
-    number: 'NF 01277',
-    author: 'Ana Batista',
-    tone: 'green',
-  },
-  {
-    id: 'n1',
-    supplier: 'Agropecuária Ponte Nova',
-    date: '05/11/2026',
-    total: 2400,
-    number: 'NF 18492',
-    author: 'João Batista',
-    tone: 'green',
-  },
-  {
-    id: 'n2',
-    supplier: 'Vet Rural',
-    date: '22/10/2026',
-    total: 786.45,
-    number: 'NF 00983',
-    author: 'Ana Batista',
-    tone: 'sand',
-  },
-  {
-    id: 'n3',
-    supplier: 'Casa do Criador',
-    date: '19/09/2026',
-    total: 5174.98,
-    number: null,
-    author: 'João Batista',
-    tone: 'navy',
-  },
-  {
-    id: 'n4',
-    supplier: 'Casa do Criador',
-    date: '02/09/2026',
-    total: 640,
-    number: 'NF 55120',
-    author: 'Ana Batista',
-    tone: 'pale',
-  },
-]
+function paraReceipt(nota: NotaApi): Receipt {
+  return {
+    id: String(nota.id),
+    noteId: nota.id,
+    supplier: nota.fornecedor,
+    date: isoToBr(nota.data_compra),
+    total: Number(nota.valor_total),
+    number: nota.numero_documento,
+    author: nota.autor ?? '—',
+    linked: nota.lancamentos_ativos,
+    difference: Number(nota.diferenca),
+  }
+}
 
 type PendingStatus = 'ativo' | 'pulado' | 'cancelado' | 'encerrado'
 
@@ -339,7 +315,6 @@ const tabLabels: [string, string][] = [
 
 /** Sub-abas visíveis na v1.0: cada uma aparece quando o pacote dela é integrado. */
 function tabOn(key: string) {
-  if (key === 'notas') return recursoLigado('notasFiscais')
   if (key === 'confirmar') return recursoLigado('custosPrevistos')
   if (key === 'pagar') return recursoLigado('situacaoDePagamento')
   if (key === 'projecao') return recursoLigado('projecaoDeSaidas')
@@ -367,7 +342,7 @@ export default function CostsPage() {
   const [load, setLoad] = useState<'loading' | 'error' | 'ready'>('loading')
   const [attempt, setAttempt] = useState(0)
   const [entries, setEntries] = useState<Entry[]>([])
-  const [receipts, setReceipts] = useState(initialReceipts)
+  const [receipts, setReceipts] = useState<Receipt[]>([])
   const [pending, setPending] = useState(initialPending)
   const [categories, setCategories] = useState<Category[]>([])
   const [toast, setToast] = useState<ToastState | null>(null)
@@ -381,11 +356,12 @@ export default function CostsPage() {
     if (!found) return
     let active = true
     setLoad('loading')
-    Promise.all([listarCustos(id), listarCategorias(id)])
-      .then(([custos, categorias]) => {
+    Promise.all([listarCustos(id), listarCategorias(id), listarNotas(id)])
+      .then(([custos, categorias, notas]) => {
         if (!active) return
         setEntries(custos.map(paraEntry))
         setCategories(categorias.map(paraCategory))
+        setReceipts(notas.map(paraReceipt))
         setLoad('ready')
       })
       .catch(() => active && setLoad('error'))
@@ -425,6 +401,11 @@ export default function CostsPage() {
     setBusy(true)
     try {
       replaceEntry(await estornarCusto(id, target.costId))
+      if (target.noteId) {
+        listarNotas(id)
+          .then((notas) => setReceipts(notas.map(paraReceipt)))
+          .catch(() => undefined)
+      }
       setReversingId(null)
       setParam('lancamento', null)
       notify(`Lançamento estornado. O custo do ${target.destination} foi recalculado.`)
@@ -522,11 +503,16 @@ export default function CostsPage() {
           <ReceiptsTab
             receipts={receipts}
             entries={entries}
-            onUpdate={(receiptId, patch) =>
-              setReceipts((rows) =>
-                rows.map((row) => (row.id === receiptId ? { ...row, ...patch } : row)),
+            onUpdate={(nota) => {
+              const updated = paraReceipt(nota)
+              setReceipts((rows) => rows.map((row) => (row.id === updated.id ? updated : row)))
+              // O fornecedor da nota vale para os lançamentos dela.
+              setEntries((rows) =>
+                rows.map((row) =>
+                  row.noteId === updated.id ? { ...row, supplier: updated.supplier } : row,
+                ),
               )
-            }
+            }}
             onDelete={(receiptId) => {
               setReceipts((rows) => rows.filter((row) => row.id !== receiptId))
               setParam('nota', null)
@@ -613,6 +599,7 @@ export default function CostsPage() {
           setParam('lancamento', null)
           setEditingId(entryId)
         }}
+        onOpenNote={(noteId) => setParams(new URLSearchParams({ aba: 'notas', nota: noteId }))}
       />
 
       {paying && (
@@ -965,15 +952,18 @@ function EntryDetail({
   onReverse,
   onPay,
   onEdit,
+  onOpenNote,
 }: {
   entry: Entry | null
   onClose: () => void
+  onOpenNote: (noteId: string) => void
   onReverse: (id: string) => void
   onPay: (id: string) => void
   onEdit: (id: string) => void
 }) {
   const locked = Boolean(entry?.locked)
   const paymentOn = recursoLigado('situacaoDePagamento')
+  const { id: propertyId } = useActiveProperty()
   return (
     <Modal open={Boolean(entry)} onClose={onClose} title="Detalhe do lançamento">
       {entry && (
@@ -1016,6 +1006,18 @@ function EntryDetail({
               </span>
             )}
           </div>
+          {entry.noteId && (
+            <button type="button" className="entry-note-link" onClick={() => onOpenNote(entry.noteId!)}>
+              <FotoDaNota
+                propriedadeId={propertyId}
+                notaId={Number(entry.noteId)}
+                alt={`Nota de ${entry.supplier} de ${entry.date}`}
+              />
+              <span>
+                <FileText aria-hidden="true" /> Ver a nota desta compra
+              </span>
+            </button>
+          )}
           <p className="authorship">
             Lançado por {entry.author}.
             {entry.reversedOn ? ` Estornado em ${entry.reversedOn}.` : ''}
@@ -1193,12 +1195,15 @@ function ReceiptsTab({
 }: {
   receipts: Receipt[]
   entries: Entry[]
-  onUpdate: (id: string, patch: Partial<Receipt>) => void
+  onUpdate: (nota: NotaApi) => void
   onDelete: (id: string) => void
-  onToast: (message: string) => void
+  onToast: (message: string, action?: ToastState['action'], tone?: ToastState['tone']) => void
 }) {
   const [params, setParams] = useSearchParams()
-  const situation = params.get('situacao') || ''
+  const { id: propertyId, base } = useActiveProperty()
+  const navigate = useNavigate()
+  const paymentOn = recursoLigado('situacaoDePagamento')
+  const situation = paymentOn ? params.get('situacao') || '' : ''
   const openId = params.get('nota')
   const activeEntries = (receiptId: string) =>
     entries.filter((entry) => entry.noteId === receiptId && !entry.reversedOn)
@@ -1219,61 +1224,76 @@ function ReceiptsTab({
   })
   const open = receipts.find((receipt) => receipt.id === openId) ?? null
 
+  if (receipts.length === 0) {
+    return (
+      <StateView
+        type="empty"
+        title="Nenhuma nota guardada ainda"
+        text="Ao registrar uma compra com a foto da nota, ela fica guardada aqui, só para os membros da propriedade."
+        actionLabel="Registrar compra"
+        onAction={() => navigate(`${base}/custos/nova-compra`)}
+      />
+    )
+  }
+
   return (
     <>
       <section className="gallery-toolbar">
         <div>
           <span className="eyebrow">ARQUIVO DIGITAL</span>
           <h2>Suas notas em um só lugar</h2>
-          <p>Número, autoria e lançamentos vinculados.</p>
+          <p>Fornecedor, autoria e lançamentos vinculados. Só os membros desta propriedade veem as fotos.</p>
         </div>
-        <FilterSelect
-          label="Pagamento dos lançamentos"
-          value={situation}
-          onChange={(value) => setParam('situacao', value)}
-          options={[
-            ['pago', 'Pago'],
-            ['a-pagar', 'A pagar'],
-          ]}
-        />
+        {paymentOn && (
+          <FilterSelect
+            label="Pagamento dos lançamentos"
+            value={situation}
+            onChange={(value) => setParam('situacao', value)}
+            options={[
+              ['pago', 'Pago'],
+              ['a-pagar', 'A pagar'],
+            ]}
+          />
+        )}
       </section>
       {visible.length ? (
         <div className="receipt-gallery">
-          {visible.map((receipt) => {
-            const linked = activeEntries(receipt.id).length
-            return (
-              <article className="receipt-card" key={receipt.id}>
+          {visible.map((receipt) => (
+            <article className="receipt-card" key={receipt.id}>
+              <button
+                className="receipt-card__image"
+                onClick={() => setParam('nota', receipt.id)}
+                aria-label={`Abrir a nota de ${receipt.supplier} de ${receipt.date}`}
+              >
+                <FotoDaNota
+                  propriedadeId={propertyId}
+                  notaId={receipt.noteId}
+                  alt={`Nota de ${receipt.supplier} de ${receipt.date}`}
+                />
+                <span>
+                  <FileText aria-hidden="true" />{' '}
+                  {plural(receipt.linked, 'lançamento ativo', 'lançamentos ativos')}
+                </span>
+              </button>
+              <div className="receipt-card__body">
+                <p>
+                  <strong>{receipt.supplier}</strong>
+                  <small>
+                    {receipt.number ? `NF ${receipt.number}` : 'Sem número'} · {receipt.date}
+                  </small>
+                  <small>Por {receipt.author}</small>
+                </p>
+                <b>{money(receipt.total)}</b>
                 <button
-                  className={`receipt-card__image tone-${receipt.tone}`}
+                  className="icon-button"
+                  aria-label={`Ações da nota de ${receipt.supplier}`}
                   onClick={() => setParam('nota', receipt.id)}
-                  aria-label={`Abrir a nota de ${receipt.supplier} de ${receipt.date}`}
                 >
-                  <ReceiptMock compact />
-                  <span>
-                    <FileText aria-hidden="true" />{' '}
-                    {plural(linked, 'lançamento ativo', 'lançamentos ativos')}
-                  </span>
+                  <MoreHorizontal aria-hidden="true" />
                 </button>
-                <div className="receipt-card__body">
-                  <p>
-                    <strong>{receipt.supplier}</strong>
-                    <small>
-                      {receipt.number ?? 'Sem número'} · {receipt.date}
-                    </small>
-                    <small>Por {receipt.author}</small>
-                  </p>
-                  <b>{money(receipt.total)}</b>
-                  <button
-                    className="icon-button"
-                    aria-label={`Ações da nota de ${receipt.supplier}`}
-                    onClick={() => setParam('nota', receipt.id)}
-                  >
-                    <MoreHorizontal aria-hidden="true" />
-                  </button>
-                </div>
-              </article>
-            )
-          })}
+              </div>
+            </article>
+          ))}
         </div>
       ) : (
         <StateView
@@ -1290,10 +1310,7 @@ function ReceiptsTab({
           receipt={open}
           linked={activeEntries(open.id)}
           onClose={() => setParam('nota', null)}
-          onUpdate={(patch) => {
-            onUpdate(open.id, patch)
-            onToast('Dados da nota atualizados.')
-          }}
+          onUpdate={onUpdate}
           onDelete={() => onDelete(open.id)}
           onToast={onToast}
         />
@@ -1313,14 +1330,73 @@ function ReceiptDetail({
   receipt: Receipt
   linked: Entry[]
   onClose: () => void
-  onUpdate: (patch: Partial<Receipt>) => void
+  onUpdate: (nota: NotaApi) => void
   onDelete: () => void
-  onToast: (message: string) => void
+  onToast: (message: string, action?: ToastState['action'], tone?: ToastState['tone']) => void
 }) {
+  const { id: propertyId } = useActiveProperty()
   const [editing, setEditing] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [supplier, setSupplier] = useState(receipt.supplier)
   const [number, setNumber] = useState(receipt.number ?? '')
+  const [supplierError, setSupplierError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [photoVersion, setPhotoVersion] = useState(0)
+
+  async function saveData() {
+    if (!supplier.trim()) return setSupplierError('Informe o fornecedor')
+    setBusy(true)
+    try {
+      onUpdate(
+        await editarNota(propertyId, receipt.noteId, {
+          fornecedor: supplier.trim(),
+          numero_documento: number.trim() || null,
+        }),
+      )
+      setEditing(false)
+      onToast('Dados da nota atualizados.')
+    } catch (erro) {
+      onToast(apiMessage(erro, 'Não foi possível salvar agora. Tente de novo.'), undefined, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function replacePhoto(file: File | undefined) {
+    if (!file) return
+    setBusy(true)
+    try {
+      onUpdate(await trocarFotoDaNota(propertyId, receipt.noteId, await comprimirImagem(file)))
+      setPhotoVersion((value) => value + 1)
+      onToast('Foto da nota trocada.')
+    } catch (erro) {
+      onToast(
+        erro instanceof ApiError
+          ? apiMessage(erro, 'Não foi possível trocar a foto agora.')
+          : erro instanceof Error
+            ? erro.message
+            : 'Não foi possível trocar a foto agora.',
+        undefined,
+        'error',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    setBusy(true)
+    try {
+      await excluirNota(propertyId, receipt.noteId)
+      onDelete()
+    } catch (erro) {
+      setConfirmDelete(false)
+      onToast(apiMessage(erro, 'Não foi possível excluir agora. Tente de novo.'), undefined, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (confirmDelete) {
     return (
       <Modal open onClose={() => setConfirmDelete(false)} title="Excluir esta nota?">
@@ -1332,7 +1408,7 @@ function ReceiptDetail({
           <Button variant="ghost" onClick={() => setConfirmDelete(false)}>
             Voltar
           </Button>
-          <Button variant="danger" onClick={onDelete}>
+          <Button variant="danger" onClick={remove} disabled={busy}>
             Excluir nota
           </Button>
         </div>
@@ -1342,20 +1418,30 @@ function ReceiptDetail({
   return (
     <Modal open onClose={onClose} title="Nota da compra">
       <div className="receipt-detail">
-        <ReceiptMock compact={false} />
+        <FotoDaNota
+          propriedadeId={propertyId}
+          notaId={receipt.noteId}
+          versao={photoVersion}
+          alt={`Nota de ${receipt.supplier} de ${receipt.date}`}
+          className="receipt-detail__photo"
+        />
         {editing ? (
           <form
             className="form-stack"
+            noValidate
             onSubmit={(event: FormEvent) => {
               event.preventDefault()
-              onUpdate({ supplier: supplier.trim() || receipt.supplier, number: number.trim() || null })
-              setEditing(false)
+              saveData()
             }}
           >
             <Field
               label="Fornecedor"
               value={supplier}
-              onChange={(event) => setSupplier(event.target.value)}
+              error={supplierError || undefined}
+              onChange={(event) => {
+                setSupplier(event.target.value)
+                setSupplierError('')
+              }}
             />
             <Field
               label="Número da nota (opcional)"
@@ -1366,7 +1452,9 @@ function ReceiptDetail({
               <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
                 Cancelar
               </Button>
-              <Button type="submit">Salvar dados</Button>
+              <Button type="submit" disabled={busy}>
+                Salvar dados
+              </Button>
             </div>
           </form>
         ) : (
@@ -1382,9 +1470,20 @@ function ReceiptDetail({
                 Data<strong>{receipt.date}</strong>
               </span>
               <span>
+                Total da nota<strong>{money(receipt.total)}</strong>
+              </span>
+              <span>
                 Autor<strong>{receipt.author}</strong>
               </span>
             </div>
+            {receipt.difference !== 0 && (
+              <p className="support-copy" role="note">
+                <Info aria-hidden="true" />{' '}
+                {receipt.difference > 0
+                  ? `Os lançamentos somam ${money(receipt.total - receipt.difference)}: faltam ${money(receipt.difference)} para o total da nota.`
+                  : `Os lançamentos passam o total da nota em ${money(-receipt.difference)}.`}
+              </p>
+            )}
             {linked.length > 0 && (
               <ul className="receipt-linked">
                 {linked.map((entry) => (
@@ -1394,24 +1493,28 @@ function ReceiptDetail({
                 ))}
               </ul>
             )}
-            {linked.length > 0 ? (
+            {receipt.linked > 0 ? (
               <p className="support-copy">
                 <Info aria-hidden="true" /> Esta nota tem{' '}
-                {plural(linked.length, 'lançamento', 'lançamentos')}. Estorne os lançamentos antes
+                {plural(receipt.linked, 'lançamento', 'lançamentos')}. Estorne os lançamentos antes
                 de excluir a nota.
               </p>
             ) : (
               <p className="support-copy">Esta nota não tem lançamentos ativos.</p>
             )}
             <div className="modal__actions">
-              <label className="button button--secondary">
+              <label className={`button button--secondary ${busy ? 'is-disabled' : ''}`}>
                 <RefreshCw aria-hidden="true" />
                 Trocar foto
                 <input
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept="image/jpeg,image/png,image/webp"
                   className="sr-only"
-                  onChange={() => onToast('Foto da nota trocada.')}
+                  disabled={busy}
+                  onChange={(event) => {
+                    replacePhoto(event.target.files?.[0])
+                    event.target.value = ''
+                  }}
                 />
               </label>
               <Button
@@ -1421,7 +1524,7 @@ function ReceiptDetail({
               >
                 Editar dados
               </Button>
-              {linked.length === 0 && (
+              {receipt.linked === 0 && (
                 <Button variant="danger" onClick={() => setConfirmDelete(true)}>
                   Excluir nota
                 </Button>
@@ -2517,24 +2620,5 @@ function CategoriesTab({
         </form>
       </Modal>
     </>
-  )
-}
-
-// ---------------------------------------------------------------------------
-
-export function ReceiptMock({ compact }: { compact: boolean }) {
-  return (
-    <div className={`receipt-mock ${compact ? 'receipt-mock--compact' : ''}`} aria-hidden="true">
-      <div className="receipt-mock__logo">APN</div>
-      <strong>AGROPECUÁRIA PONTE NOVA</strong>
-      <small>CNPJ 18.043.221/0001-09</small>
-      <i />
-      <p>01 SAL MINERAL PROTEINADO</p>
-      <p>02 SACOS 30KG</p>
-      <i />
-      <b>TOTAL R$ 2.184,70</b>
-      <small>05/11/2026 09:42</small>
-      <div className="receipt-bars">|||| ||| |||| || |||||</div>
-    </div>
   )
 }

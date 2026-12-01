@@ -3,11 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import {
   alterarCategoriaAtiva,
+  baixarFotoDaNota,
   criarCategoria,
   editarCusto,
+  editarNota,
   estornarCusto,
   excluirCategoria,
+  excluirNota,
   listarCustos,
+  listarNotas,
   renomearCategoria,
 } from "@/features/costs/api";
 import { renderRoute } from "@/test/renderRoute";
@@ -158,11 +162,11 @@ describe("Custos — Lançamentos (RF10, RF16)", () => {
 });
 
 describe("Custos — partes de outros pacotes ficam ocultas", () => {
-  it("só há Lançamentos e Categorias; aba oculta na URL abre Lançamentos", async () => {
+  it("há Lançamentos, Notas e Categorias; aba oculta na URL abre Lançamentos", async () => {
     await abrir("?aba=pagar");
 
     const abas = screen.getAllByRole("tab").map((aba) => aba.textContent);
-    expect(abas).toEqual(["Lançamentos", "Categorias"]);
+    expect(abas).toEqual(["Lançamentos", "Notas", "Categorias"]);
     expect(screen.getByRole("tab", { name: "Lançamentos" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -271,5 +275,80 @@ describe("Custos — Categorias (RF11)", () => {
     expect(excluirCategoria).toHaveBeenCalledWith("baixada", 3);
     expect(await screen.findByText("Categoria Suplementos excluída.")).toBeInTheDocument();
     expect(screen.queryByText("Suplementos", { selector: "strong" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Custos — Notas (RF09, RF16, RN08, RN09)", () => {
+  async function abrirNotas(query = "") {
+    const tela = await abrir(`?aba=notas${query}`);
+    await screen.findByRole("heading", { name: /suas notas em um só lugar/i });
+    return tela;
+  }
+
+  it("lista as notas da API com a foto baixada pela API autenticada", async () => {
+    await abrirNotas();
+
+    expect(listarNotas).toHaveBeenCalledWith("baixada");
+    const nota = screen.getByRole("button", { name: /abrir a nota de agropecuária ponte nova de 05\/11\/2026/i });
+    expect(nota).toHaveTextContent("1 lançamento ativo");
+    const imagem = await within(nota).findByAltText(/nota de agropecuária ponte nova/i);
+    expect(imagem.getAttribute("src")).toMatch(/^blob:/);
+    expect(baixarFotoDaNota).toHaveBeenCalledWith("baixada", 31);
+    expect(screen.queryByLabelText(/pagamento dos lançamentos/i)).not.toBeInTheDocument();
+  });
+
+  it("o detalhe avisa a diferença entre a nota e os lançamentos (RN08) e não deixa excluir", async () => {
+    await abrirNotas("&nota=31");
+
+    const detalhe = within(await screen.findByRole("dialog", { name: "Nota da compra" }));
+    expect(detalhe.getByRole("note")).toHaveTextContent(/faltam r\$ 215,30 para o total da nota/i);
+    expect(detalhe.getByText(/estorne os lançamentos antes de excluir a nota/i)).toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /excluir nota/i })).not.toBeInTheDocument();
+  });
+
+  it("edita o fornecedor e o número da nota", async () => {
+    const { user } = await abrirNotas("&nota=31");
+
+    const detalhe = within(await screen.findByRole("dialog", { name: "Nota da compra" }));
+    await user.click(detalhe.getByRole("button", { name: /editar dados/i }));
+    const fornecedor = detalhe.getByLabelText("Fornecedor");
+    await user.clear(fornecedor);
+    await user.type(fornecedor, "Casa do Criador");
+    await user.click(detalhe.getByRole("button", { name: /salvar dados/i }));
+
+    expect(editarNota).toHaveBeenCalledWith("baixada", 31, {
+      fornecedor: "Casa do Criador",
+      numero_documento: "18492",
+    });
+    expect(await screen.findByText("Dados da nota atualizados.")).toBeInTheDocument();
+  });
+
+  it("nota sem lançamentos ativos pode ser excluída", async () => {
+    const { user } = await abrirNotas("&nota=32");
+
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Nota da compra" })).getByRole("button", {
+        name: /excluir nota/i,
+      }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Excluir esta nota?" })).getByRole("button", {
+        name: /excluir nota/i,
+      }),
+    );
+
+    expect(excluirNota).toHaveBeenCalledWith("baixada", 32);
+    expect(await screen.findByText("Nota excluída.")).toBeInTheDocument();
+  });
+
+  it("o lançamento com nota leva à nota", async () => {
+    const { user, router } = await abrir("?lancamento=11");
+
+    const detalhe = within(await screen.findByRole("dialog", { name: /detalhe do lançamento/i }));
+    await user.click(detalhe.getByRole("button", { name: /ver a nota desta compra/i }));
+
+    const busca = new URLSearchParams(router.state.location.search);
+    expect(busca.get("aba")).toBe("notas");
+    expect(busca.get("nota")).toBe("31");
   });
 });

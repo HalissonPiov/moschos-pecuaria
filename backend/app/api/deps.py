@@ -6,9 +6,11 @@ from sqlalchemy.orm import Session
 
 from app.application.identity.casos_de_uso import usuario_ativo
 from app.application.properties.casos_de_uso import PropriedadeDoUsuario, obter_propriedade
+from app.core.config import get_settings
 from app.core.security import TokenInvalido, ler_token
 from app.infrastructure.database.models import Usuario
 from app.infrastructure.database.session import get_db
+from app.infrastructure.storage.fotos import LocalPhotoStorage, PhotoStorage
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -60,3 +62,11 @@ def get_current_membership(
 
 
 CurrentMembership = Annotated[PropriedadeDoUsuario, Depends(get_current_membership)]
+
+
+def get_storage() -> PhotoStorage:
+    """Armazenamento das fotos das notas (ADR 0006). Os testes trocam por um diretório temporário."""
+    return LocalPhotoStorage(get_settings().upload_dir)
+
+
+Storage = Annotated[PhotoStorage, Depends(get_storage)]

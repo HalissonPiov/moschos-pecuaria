@@ -194,3 +194,33 @@ export type CompraApi = {
 };
 
 export type EdicaoDeCustoApi = { descricao: string; valor: string; categoria_id: number };
+
+// Notas fiscais com foto (RF09, RN08, RNF06, ADR 0006) -------------------------------
+
+export type NotaApi = {
+  id: number;
+  fornecedor: string;
+  numero_documento: string | null;
+  data_compra: string;
+  valor_total: string;
+  autor: string | null;
+  lancamentos_ativos: number;
+  /** Soma dos lançamentos não estornados. */
+  soma_lancamentos: string;
+  /** Total da nota menos a soma (RN08: só avisa). */
+  diferenca: string;
+  criado_em: string;
+};
+
+export type NotaCriadaApi = NotaApi & { custos: CustoApi[] };
+
+/** Dados da compra com nota; a foto vai no mesmo envio, como arquivo. */
+export type NovaNotaApi = {
+  fornecedor: string;
+  numero_documento: string | null;
+  data_compra: string;
+  valor_total: string;
+  itens: ItemDaCompraApi[];
+};
+
+export type EdicaoDeNotaApi = { fornecedor: string; numero_documento: string | null };

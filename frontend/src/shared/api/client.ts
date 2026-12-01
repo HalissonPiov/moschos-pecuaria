@@ -50,16 +50,18 @@ export function renovarSessao(): Promise<Sessao | null> {
 async function enviar(path: string, options: RequestOptions): Promise<Response> {
   const { body, headers, renovarSessao: _ignorado, ...requestOptions } = options;
   const token = getAccessToken();
+  // FormData (envio de arquivo) vai como está: o navegador monta o multipart e o boundary.
+  const formulario = body instanceof FormData;
   try {
     return await fetch(`${env.apiUrl}${path}`, {
       credentials: "same-origin",
       ...requestOptions,
       headers: {
-        "Content-Type": "application/json",
+        ...(formulario ? {} : { "Content-Type": "application/json" }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...headers,
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : formulario ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(MENSAGEM_SEM_CONEXAO, 0);
@@ -71,6 +73,17 @@ async function enviar(path: string, options: RequestOptions): Promise<Response> 
  * renovação falhar, avisa que a sessão expirou.
  */
 export async function apiClient<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const response = await responder(path, options);
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+/** Baixa um arquivo autenticado (ex.: foto da nota, RNF06): o <img> não envia o token. */
+export async function baixarArquivo(path: string): Promise<Blob> {
+  return (await responder(path, {})).blob();
+}
+
+async function responder(path: string, options: RequestOptions): Promise<Response> {
   let response = await enviar(path, options);
 
   if (response.status === 401 && options.renovarSessao !== false) {
@@ -90,7 +103,5 @@ export async function apiClient<T>(path: string, options: RequestOptions = {}): 
     const campo = typeof payload?.campo === "string" ? payload.campo : null;
     throw new ApiError(detail, response.status, campo);
   }
-
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  return response;
 }

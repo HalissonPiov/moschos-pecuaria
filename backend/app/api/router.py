@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.costs import router as costs_router
 from app.api.endpoints.health import router as health_router
+from app.api.endpoints.invoices import router as invoices_router
 from app.api.endpoints.properties import router as properties_router
 from app.api.endpoints.records import router as records_router
 
@@ -12,3 +13,4 @@ api_router.include_router(auth_router, tags=["auth"])
 api_router.include_router(properties_router, tags=["properties"])
 api_router.include_router(records_router, tags=["records"])
 api_router.include_router(costs_router, tags=["costs"])
+api_router.include_router(invoices_router, tags=["invoices"])

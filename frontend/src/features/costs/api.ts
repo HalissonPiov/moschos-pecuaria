@@ -1,10 +1,14 @@
-import { apiClient } from "@/shared/api/client";
+import { apiClient, baixarArquivo } from "@/shared/api/client";
 import type {
   CategoriaApi,
   CompraApi,
   CustoApi,
   EdicaoDeCustoApi,
+  EdicaoDeNotaApi,
   FornecedorApi,
+  NotaApi,
+  NotaCriadaApi,
+  NovaNotaApi,
 } from "@/shared/api/contracts";
 
 const base = (propriedadeId: string) => `/properties/${encodeURIComponent(propriedadeId)}`;
@@ -78,4 +82,55 @@ export function editarCusto(
 
 export function estornarCusto(propriedadeId: string, custoId: number): Promise<CustoApi> {
   return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}/estorno`, { method: "POST" });
+}
+
+// Notas fiscais com foto (RF09, RF16, RNF06) ------------------------------------------
+
+function comFoto(foto: Blob, campos: Record<string, string> = {}) {
+  const formulario = new FormData();
+  formulario.append("foto", foto, "nota.jpg");
+  Object.entries(campos).forEach(([nome, valor]) => formulario.append(nome, valor));
+  return formulario;
+}
+
+/** A nota, a foto e os custos dela são gravados juntos. */
+export function registrarNota(
+  propriedadeId: string,
+  dados: NovaNotaApi,
+  foto: Blob,
+): Promise<NotaCriadaApi> {
+  return apiClient<NotaCriadaApi>(`${base(propriedadeId)}/invoices`, {
+    method: "POST",
+    body: comFoto(foto, { dados: JSON.stringify(dados) }),
+  });
+}
+
+export function listarNotas(propriedadeId: string): Promise<NotaApi[]> {
+  return apiClient<NotaApi[]>(`${base(propriedadeId)}/invoices`);
+}
+
+export function baixarFotoDaNota(propriedadeId: string, notaId: number): Promise<Blob> {
+  return baixarArquivo(`${base(propriedadeId)}/invoices/${notaId}/photo`);
+}
+
+export function editarNota(
+  propriedadeId: string,
+  notaId: number,
+  dados: EdicaoDeNotaApi,
+): Promise<NotaApi> {
+  return apiClient<NotaApi>(`${base(propriedadeId)}/invoices/${notaId}`, {
+    method: "PATCH",
+    body: dados,
+  });
+}
+
+export function trocarFotoDaNota(propriedadeId: string, notaId: number, foto: Blob): Promise<NotaApi> {
+  return apiClient<NotaApi>(`${base(propriedadeId)}/invoices/${notaId}/photo`, {
+    method: "PUT",
+    body: comFoto(foto),
+  });
+}
+
+export async function excluirNota(propriedadeId: string, notaId: number): Promise<void> {
+  await apiClient<void>(`${base(propriedadeId)}/invoices/${notaId}`, { method: "DELETE" });
 }
