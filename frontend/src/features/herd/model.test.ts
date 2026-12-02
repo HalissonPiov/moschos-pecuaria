@@ -40,6 +40,8 @@ const registro: Registro = {
   arrobas_saldo: "105.00",
   custo_por_arroba_saldo: "342.86",
   ponto_de_equilibrio_saldo: "342.86",
+  diferenca_cotacao: "-24.86",
+  abaixo_do_equilibrio: true,
 };
 
 describe("modelo do rebanho", () => {
@@ -69,8 +71,8 @@ describe("modelo do rebanho", () => {
       balanceArrobas: 105,
       costPerArroba: 342.86,
       breakEven: 342.86,
-      // A comparação com a cotação chega com o pacote 8.
-      quoteDifference: null,
+      // RF27: cotação de referência menos o equilíbrio do saldo.
+      quoteDifference: -24.86,
     });
     expect(paraLivestockRecord({ ...registro, status: "vendido" }, "12").locked).toBe(true);
   });

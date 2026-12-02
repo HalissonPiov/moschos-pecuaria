@@ -2,6 +2,7 @@ import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { listarVendas, registrarVenda } from "@/features/sales/api";
+import { listarCotacoes } from "@/features/market/api";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
@@ -42,8 +43,8 @@ describe("Vendas · registradas (RF22)", () => {
     const venda = await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i });
     expect(venda).toHaveTextContent("Frigorífico União");
     expect(screen.getAllByRole("tab").map((aba) => aba.textContent)).toEqual(["Registradas"]);
-    // Cotação de referência chega com o pacote 8.
-    expect(screen.queryByText(/cotação de referência/i)).not.toBeInTheDocument();
+    // RN27: a cotação de referência da praça configurada, com a data.
+    expect(screen.getByText(/Minas Gerais · R\$ 318,00 \/ @ · registrada em 06\/11\/2026/)).toBeInTheDocument();
   });
 
   it("o detalhe mostra os números da venda e os animais, sem editar nem estornar (A1)", async () => {
@@ -100,12 +101,17 @@ describe("Vendas · registrar venda (RF20, RF21, RN32)", () => {
     expect(painel.getByText("Os 5 primeiros em estoque, na ordem de cadastro.")).toBeInTheDocument();
   });
 
-  it("o rendimento vem da propriedade e o preço não vem preenchido sem cotação (pacote 8)", async () => {
+  it("o rendimento vem da propriedade e o preço, da última cotação salva", async () => {
     const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&passo=2");
 
+    expect(listarCotacoes).toHaveBeenCalledWith("baixada");
     expect(painel.getByLabelText("Rendimento de carcaça")).toHaveValue(50);
-    expect(painel.getByLabelText("Preço por arroba")).toHaveValue(0);
-    expect(painel.queryByRole("button", { name: /usar a cotação de referência/i })).not.toBeInTheDocument();
+    expect(painel.getByLabelText("Preço por arroba")).toHaveValue(318);
+    expect(painel.getByText(/cotação usada:/i)).toHaveTextContent(
+      "Cotação usada: 06/11/2026 · Minas Gerais · Escritório local",
+    );
+    // As outras cotações ficam recolhidas até o produtor pedir.
+    expect(painel.queryByRole("menu")).not.toBeInTheDocument();
     await preencher(user, painel.getByLabelText("Peso vivo total"), "2250");
     expect(painel.getByText(/2\.250 kg × 50% ÷ 15 =/)).toHaveTextContent("75,00 @");
   });
@@ -182,8 +188,70 @@ describe("Vendas · registrar venda (RF20, RF21, RN32)", () => {
   });
 });
 
+describe("Vendas · preço pelas cotações salvas em Mercado", () => {
+  async function abrirMenu(painel: ReturnType<typeof within>, user: Usuario) {
+    await user.click(painel.getByRole("button", { name: "Usar outra cotação salva" }));
+    return within(painel.getByRole("menu", { name: "Cotações salvas em Mercado" }));
+  }
+
+  it("o menu sobreposto troca o preço e a legenda, inclusive por uma sub-praça", async () => {
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&passo=2");
+
+    const menu = await abrirMenu(painel, user);
+    expect(menu.getAllByRole("menuitemradio")).toHaveLength(3);
+    expect(menu.getByRole("menuitemradio", { checked: true })).toHaveTextContent("06/11/2026");
+    await user.click(menu.getByRole("menuitemradio", { name: /Triângulo Mineiro/ }));
+
+    expect(painel.getByLabelText("Preço por arroba")).toHaveValue(315.5);
+    expect(painel.getByText(/cotação usada:/i)).toHaveTextContent(
+      "14/10/2026 · Minas Gerais › Triângulo Mineiro · Sindicato rural",
+    );
+    expect(painel.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("Esc fecha só o menu, sem mudar o preço nem fechar a venda", async () => {
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&passo=2");
+
+    await abrirMenu(painel, user);
+    await user.keyboard("{ArrowDown}{Escape}");
+
+    expect(painel.queryByRole("menu")).not.toBeInTheDocument();
+    expect(painel.getByLabelText("Preço por arroba")).toHaveValue(318);
+    expect(screen.getByRole("dialog", { name: "Registrar venda" })).toBeInTheDocument();
+    expect(painel.getByRole("button", { name: "Usar outra cotação salva" })).toHaveFocus();
+  });
+
+  it("digitar o preço troca a legenda para preço digitado", async () => {
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&passo=2");
+
+    await preencher(user, painel.getByLabelText("Preço por arroba"), "300");
+
+    expect(painel.getByText("Preço digitado, sem cotação salva.")).toBeInTheDocument();
+  });
+
+  it("a última cotação vale mesmo sendo de uma sub-praça", async () => {
+    vi.mocked(listarCotacoes).mockResolvedValueOnce([
+      { id: 8, data_cotacao: "2026-11-19", praca: "Minas Gerais", sub_praca: "Zona da Mata", valor_arroba: "309.90", fonte: "Frigorífico", criado_em: "2026-11-19T12:00:00Z" },
+      { id: 3, data_cotacao: "2026-11-06", praca: "Minas Gerais", sub_praca: null, valor_arroba: "318.00", fonte: "Escritório local", criado_em: "2026-11-06T12:00:00Z" },
+    ]);
+    const { painel } = await abrirRegistro("&lote=lote-bezerros-sul&passo=2");
+
+    expect(painel.getByLabelText("Preço por arroba")).toHaveValue(309.9);
+    expect(painel.getByText(/cotação usada:/i)).toHaveTextContent("Minas Gerais › Zona da Mata");
+  });
+
+  it("sem cotações salvas, o preço começa vazio e não há legenda nem menu", async () => {
+    vi.mocked(listarCotacoes).mockResolvedValueOnce([]);
+    const { painel } = await abrirRegistro("&lote=lote-bezerros-sul&passo=2");
+
+    expect(painel.getByLabelText("Preço por arroba")).toHaveValue(0);
+    expect(painel.queryByRole("button", { name: "Usar outra cotação salva" })).not.toBeInTheDocument();
+    expect(painel.queryByText(/cotação usada/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("Vendas · simulador e ofertas (A10 e C2, quando ligados)", () => {
-  comRecursos("simuladorDeVenda", "ofertasDeCompradores", "cotacaoNoLote");
+  comRecursos("simuladorDeVenda", "ofertasDeCompradores");
 
   it("simulador não salva nada", async () => {
     await abrir("?aba=simulador");

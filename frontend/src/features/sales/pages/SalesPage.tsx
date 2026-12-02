@@ -45,6 +45,14 @@ import { recursoLigado } from '@/shared/config/recursos'
 import { listarRegistros, type Registro } from '@/features/herd/api'
 import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
 import { listarCompradores, listarVendas, registrarVenda } from '@/features/sales/api'
+import { SavedQuotePicker } from '@/features/sales/components/SavedQuotePicker'
+import { cotacaoDeReferencia, listarCotacoes } from '@/features/market/api'
+import {
+  paraQuoteRow,
+  paraReferencia,
+  type QuoteRow,
+  type Referencia,
+} from '@/features/market/model'
 import { ordensDosAnimais, paraSaleRecord } from '@/features/sales/model'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import {
@@ -208,17 +216,32 @@ export default function SalesPage() {
   const [vendas, setVendas] = useState<VendaApi[]>([])
   const [registros, setRegistros] = useState<Registro[]>([])
   const [compradores, setCompradores] = useState<string[]>([])
+  const [referencia, setReferencia] = useState<Referencia | undefined>()
+  const [cotacoes, setCotacoes] = useState<QuoteRow[]>([])
 
   useEffect(() => {
     if (!found) return
     let active = true
     setLoad('loading')
-    Promise.all([listarVendas(id), listarRegistros(id), listarCompradores(id)])
-      .then(([lista, regs, comps]) => {
+    Promise.all([
+      listarVendas(id),
+      listarRegistros(id),
+      listarCompradores(id),
+      // Sem a cotação de referência a tela funciona; só não mostra o atalho e o cartão (RN27).
+      cotacaoDeReferencia(id).then(paraReferencia, () => undefined),
+      // Cotações salvas em Mercado, para o preço da venda; sem elas, o preço começa vazio.
+      listarCotacoes(id).then(
+        (lista) => lista.map(paraQuoteRow),
+        () => [] as QuoteRow[],
+      ),
+    ])
+      .then(([lista, regs, comps, ref, cots]) => {
         if (!active) return
         setVendas(lista)
         setRegistros(regs)
         setCompradores(comps.map((comprador) => comprador.nome))
+        setReferencia(ref)
+        setCotacoes(cots)
         setLoad('ready')
       })
       .catch(() => active && setLoad('error'))
@@ -321,6 +344,7 @@ export default function SalesPage() {
               <RegisteredSales
                 vendas={vendas}
                 registros={registros}
+                referencia={referencia}
                 hideDetail={registerOpen}
                 onRegister={() => openRegister()}
                 onHelp={() => setHelpOpen(true)}
@@ -356,6 +380,7 @@ export default function SalesPage() {
           editing={editingSale}
           registros={registros}
           compradores={compradores}
+          quotes={cotacoes}
           step={params.get('passo') === '2' ? 2 : 1}
           onStep={setStep}
           onClose={closeRegister}
@@ -384,6 +409,7 @@ export default function SalesPage() {
 function RegisteredSales({
   vendas,
   registros,
+  referencia,
   hideDetail,
   onRegister,
   onHelp,
@@ -391,6 +417,8 @@ function RegisteredSales({
 }: {
   vendas: VendaApi[]
   registros: Registro[]
+  /** RN27; undefined enquanto carrega ou se a API falhar. */
+  referencia: Referencia | undefined
   hideDetail: boolean
   onRegister: () => void
   onHelp: () => void
@@ -483,7 +511,7 @@ function RegisteredSales({
   if (!propertySales.length) {
     return (
       <>
-        {recursoLigado('cotacaoNoLote') && <ReferenceQuote />}
+        {referencia && <ReferenceQuote quote={referencia.cotacao} market={referencia.praca} />}
         <StateView
           type="empty"
           title="Nenhuma venda registrada"
@@ -497,7 +525,7 @@ function RegisteredSales({
 
   return (
     <>
-      {recursoLigado('cotacaoNoLote') && <ReferenceQuote />}
+      {referencia && <ReferenceQuote quote={referencia.cotacao} market={referencia.praca} />}
       <section className="sales-summary" aria-label="Totais das vendas no filtro">
         <div>
           <span>Receita calculada</span>
@@ -799,6 +827,7 @@ function RegisterSale({
   editing,
   registros,
   compradores,
+  quotes,
   step,
   onStep,
   onClose,
@@ -810,13 +839,17 @@ function RegisterSale({
   editing?: SaleRecord
   registros: Registro[]
   compradores: string[]
+  /**
+   * Cotações salvas em Mercado, da mais recente para a mais antiga (data e ordem de registro).
+   * A primeira preenche o preço, de qualquer praça ou sub-praça; as outras podem ser escolhidas.
+   */
+  quotes: QuoteRow[]
   step: number
   onStep: (step: number) => void
   onClose: () => void
   onSaved: (message: string) => void
 }) {
   const navigate = useNavigate()
-  const quoteOn = recursoLigado('cotacaoNoLote')
   // Só registros ativos, com saldo e não vendidos podem vender (RN03, RN05).
   const vendaveis = registros.filter(
     (registro) => registro.ativo && registro.saldo > 0 && registro.status !== 'vendido',
@@ -843,7 +876,11 @@ function RegisterSale({
   const [yieldRate, setYieldRate] = useState(editing?.yieldRate ?? yieldOf(initialRecord?.slug))
   const [carcassArrobas, setCarcassArrobas] = useState(editing?.arrobas ?? 0)
   const [price, setPrice] = useState(
-    editing?.price ?? prefill.price ?? (quoteOn ? referenceQuote.value : 0),
+    editing?.price ?? prefill.price ?? quotes[0]?.value ?? 0,
+  )
+  // Cotação salva de onde veio o preço; vazio quando o preço foi digitado.
+  const [quoteId, setQuoteId] = useState(
+    editing?.price ?? prefill.price ? '' : (quotes[0]?.id ?? ''),
   )
   const [buyer, setBuyer] = useState(editing?.buyer ?? prefill.buyer ?? '')
   const [fees, setFees] = useState<Fee[]>(
@@ -1222,18 +1259,21 @@ function RegisterSale({
                 min="0"
                 value={price}
                 error={show(priceError)}
-                onChange={(e) => touch(setPrice)(Number(e.target.value))}
+                onChange={(e) => {
+                  setQuoteId('')
+                  touch(setPrice)(Number(e.target.value))
+                }}
                 suffix={<span className="field-suffix">R$ / @</span>}
               />
-              {quoteOn && price !== referenceQuote.value && (
-                <button
-                  type="button"
-                  className="inline-shortcut"
-                  onClick={() => touch(setPrice)(referenceQuote.value)}
-                >
-                  Usar a cotação de referência ({money(referenceQuote.value)} em{' '}
-                  {referenceQuote.date.slice(0, 5)})
-                </button>
+              {quotes.length > 0 && (
+                <SavedQuotePicker
+                  quotes={quotes}
+                  selectedId={quoteId}
+                  onPick={(escolhida) => {
+                    setQuoteId(escolhida.id)
+                    touch(setPrice)(escolhida.value)
+                  }}
+                />
               )}
             </section>
             <section className="sim-section">

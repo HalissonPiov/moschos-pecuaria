@@ -124,12 +124,40 @@ describe("Rebanho: custos no cartão (pacote 5)", () => {
   });
 });
 
+describe("Rebanho: cotação no cartão (pacote 8: RF27, RN28)", () => {
+  it("o cartão mostra a diferença entre a cotação e o equilíbrio, vinda da API", async () => {
+    vi.mocked(listarRegistros).mockImplementationOnce(async (propriedadeId: string) => {
+      const lista = await vi.mocked(listarRegistros).getMockImplementation()!(propriedadeId);
+      return lista.map((registro) =>
+        registro.identificacao === "Boi 047"
+          ? { ...registro, diferenca_cotacao: "-12.40", abaixo_do_equilibrio: true }
+          : registro.identificacao === "Lote Safra 24"
+            ? { ...registro, diferenca_cotacao: "85.30", abaixo_do_equilibrio: false }
+            : registro,
+      );
+    });
+    await abrir();
+
+    expect(cartao("Boi 047").getByText("R$ 12,40 / @ abaixo do equilíbrio")).toBeInTheDocument();
+    expect(cartao("Lote Safra 24").getByText("R$ 85,30 / @ acima do equilíbrio")).toBeInTheDocument();
+  });
+
+  it("sem cotação, o cartão não mostra comparação", async () => {
+    vi.mocked(listarRegistros).mockImplementationOnce(async (propriedadeId: string) => {
+      const lista = await vi.mocked(listarRegistros).getMockImplementation()!(propriedadeId);
+      return lista.map((registro) => ({ ...registro, diferenca_cotacao: null, abaixo_do_equilibrio: false }));
+    });
+    await abrir();
+
+    expect(cartao("Boi 047").queryByText(/equilíbrio/i)).not.toBeInTheDocument();
+  });
+});
+
 describe("Rebanho: partes de outros pacotes ficam ocultas", () => {
-  it("cartão tem Painel e Vender (7), sem cotação (8) nem pasto (A3)", async () => {
+  it("cartão tem Painel e Vender (7), sem pasto (A3)", async () => {
     const { user, pathname, router } = await abrir();
 
     const boi = cartao("Boi 047");
-    expect(boi.queryByText(/equilíbrio/i)).not.toBeInTheDocument();
     expect(boi.queryByText("Piquete 3")).not.toBeInTheDocument();
     expect(boi.getByRole("button", { name: /painel/i })).toBeInTheDocument();
     await user.click(boi.getByRole("button", { name: /vender/i }));

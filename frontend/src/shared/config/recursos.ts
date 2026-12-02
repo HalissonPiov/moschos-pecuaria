@@ -16,7 +16,7 @@ export const recursos = {
   anotacoesDoLote: false, // M5
   corDaCategoria: false, // M6
   telefoneDoUsuario: false, // M7
-  cotacaoNoLote: false, // 8: comparativo com a cotação de referência
+  graficoDeCotacoes: false, // A11
   parametrosDaPropriedade: false, // A2
   situacaoDePagamento: false, // A2: pago ou a pagar, vencimentos e aba A pagar
   pastos: false, // A3: pastos e filtros por pasto

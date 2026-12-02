@@ -187,27 +187,61 @@ export function MarginLabel({
   )
 }
 
-type QuoteInfo = {
+export type QuoteInfo = {
   category: string
   market: string
   value: number
+  /** dd/mm/aaaa */
   date: string
+  /** Dias desde a data da cotação. */
   age: number
   source: string
+  /** RN27: mais de 7 dias. Sem o campo, vale a regra local. */
+  stale?: boolean
 }
 
 export function ReferenceQuote({
   onRegister,
   quote = referenceQuote,
+  market,
 }: {
   /** Sem onRegister, o botão leva a /fazenda/:id/mercado?acao=registrar. */
   onRegister?: () => void
-  quote?: QuoteInfo
+  /** null: nenhuma cotação registrada para a praça configurada (RN27). */
+  quote?: QuoteInfo | null
+  /** Praça configurada, para o estado sem cotação. */
+  market?: string
 }) {
   const navigate = useNavigate()
   const { base } = useActiveProperty()
-  const stale = isQuoteStale(quote.age)
   const register = onRegister ?? (() => navigate(`${base}/mercado?acao=registrar`))
+  if (quote === null) {
+    return (
+      <article className="reference-quote">
+        <div>
+          <TrendingUp aria-hidden="true" />
+          <span>
+            <strong>Cotação de referência</strong>
+            <small>
+              Nenhuma cotação {market ? `de ${market} ` : ''}registrada. Registre a cotação da arroba
+              para comparar com o ponto de equilíbrio dos seus lotes.
+            </small>
+          </span>
+        </div>
+        <div className="quote-stale">
+          <AlertTriangle aria-hidden="true" />
+          <span>
+            <strong>Sem cotação de referência</strong>
+            <small>Os comparativos aparecem depois do primeiro registro.</small>
+          </span>
+          <button type="button" onClick={register}>
+            Registrar cotação
+          </button>
+        </div>
+      </article>
+    )
+  }
+  const stale = quote.stale ?? isQuoteStale(quote.age)
   return (
     <article className="reference-quote">
       <div>

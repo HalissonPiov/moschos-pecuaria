@@ -81,8 +81,8 @@ export function descreverRacas(racas: string[]) {
 
 /**
  * Converte o registro da API para o formato das telas do protótipo.
- * Custos (pacote 5) e vendas e margens (pacote 7) vêm da API. A comparação com a cotação
- * fica vazia até o pacote 8 (shared/config/recursos.ts). Pastos chegam com o A3.
+ * Custos (pacote 5), vendas e margens (pacote 7) e a comparação com a cotação de referência
+ * (pacote 8, RF27) vêm da API. Pastos chegam com o A3.
  */
 export function paraLivestockRecord(
   registro: Registro | RegistroDetalhe,
@@ -118,7 +118,7 @@ export function paraLivestockRecord(
       registro.custo_por_arroba_saldo === null ? null : Number(registro.custo_por_arroba_saldo),
     breakEven:
       registro.ponto_de_equilibrio_saldo === null ? null : Number(registro.ponto_de_equilibrio_saldo),
-    quoteDifference: null,
+    quoteDifference: registro.diferenca_cotacao === null ? null : Number(registro.diferenca_cotacao),
     hasSale: registro.tem_venda,
     netMargin: registro.margem_liquida === null ? null : Number(registro.margem_liquida),
     marginPartial: registro.margem_parcial,
