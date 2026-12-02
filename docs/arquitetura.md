@@ -100,7 +100,7 @@ Os recursos devem respeitar a propriedade como fronteira:
 | Custos | GET/POST categories, PATCH/DELETE categories/{id}, PUT categories/{id}/ativa, GET suppliers, POST purchases (uma compra, um custo por item), GET costs, PATCH costs/{id} e POST costs/{id}/estorno (pacote 5); POST invoices (multipart: foto e dados, cria a nota e os custos), GET invoices, GET/PUT invoices/{id}/photo, PATCH e DELETE invoices/{id} (pacote 6); recorrências e projeção depois |
 | Vendas | POST records/{id}/sales (venda total ou parcial, animais escolhidos na ordem de cadastro), GET sales e GET buyers (pacote 7); editar e estornar (A1), ofertas e simulações depois |
 | Mercado | POST e GET quotes, PUT e DELETE quotes/{id} (cotação manual com sub-praça opcional; a da mesma data, praça, sub-praça e fonte só é trocada com `substituir`, senão 409 com campo `duplicada`) e GET quotes/reference (a geral mais recente da praça configurada ou, sem ela, a regional, com dias e aviso de desatualizada) (pacote 8); os registros trazem `diferenca_cotacao` e `abaixo_do_equilibrio` (RF27, RN28) |
-| Painel | resumo da propriedade |
+| Painel | GET summary: cabeças em estoque, registros por status, custos do mês, custo acumulado e margem dos registros ativos e custo por categoria dos registros com saldo (pacote 9, RF30, domain/dashboard/regras.py); vencimentos com o A2 |
 
 Exceto acesso, convites e a lista das próprias propriedades, todo recurso fica sob /properties/{property_id}/. Uma dependência do FastAPI resolve a propriedade ativa a partir da rota, confere o vínculo do usuário autenticado e entrega ao caso de uso o vínculo com o papel (RN31, RN37). Os repositórios sempre filtram por propriedade, então um id de outra propriedade é tratado como inexistente (404).
 
