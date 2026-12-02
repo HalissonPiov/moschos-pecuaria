@@ -4,6 +4,7 @@ import { ApiError } from "@/shared/api/client";
 import { alterarAtivo, alterarSituacao, obterRegistro } from "@/features/herd/api";
 import { listarCustos } from "@/features/costs/api";
 import { listarVendas } from "@/features/sales/api";
+import { cotacaoDeReferencia } from "@/features/market/api";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
@@ -140,7 +141,7 @@ describe("Detalhe do lote: vendas e margens (pacote 7)", () => {
     expect(within(venda).getByText(/custo alocado/i)).toBeInTheDocument();
     expect(within(venda).getByText("Margem líquida")).toBeInTheDocument();
     expect(within(venda).getByText(/animais #32/)).toBeInTheDocument();
-    // Simulador (A10), ofertas (C2) e cotação (8) ficam de fora.
+    // Simulador (A10) e ofertas (C2) ficam de fora.
     expect(screen.queryByRole("button", { name: /simular venda/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/oferta de comprador/i)).not.toBeInTheDocument();
   });
@@ -159,12 +160,50 @@ describe("Detalhe do lote: vendas e margens (pacote 7)", () => {
     expect(busca.get("lote")).toBe("lote-bezerros-sul");
   });
 
-  it("o Painel mostra o ponto de equilíbrio do saldo, sem a cotação (8)", async () => {
+  it("o Painel mostra o ponto de equilíbrio do saldo comparado à cotação (8)", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=painel");
 
     expect(screen.getByText("Você precisa receber pelo menos")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/cotação de referência: R\$ 318,00 \/ @ \(R\$ [\d.,]+ \/ @ (acima|abaixo)\)/i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/despesas de venda \(frete, taxas\) ainda somam/i)).toBeInTheDocument();
-    expect(screen.queryByText(/cotação de referência:/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: cotação de referência (pacote 8: RF27, RN27, RN28)", () => {
+  it("o topo compara a cotação com o custo por arroba e o equilíbrio do saldo", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    const comparativo = await screen.findByRole("region", {
+      name: /comparativo com a cotação de referência/i,
+    });
+    expect(comparativo).toHaveTextContent("R$ 318,00 / @");
+    expect(comparativo).toHaveTextContent("Ponto de equilíbrio do saldo");
+  });
+
+  it("a Visão geral mostra a cotação de referência com a data e o aviso de desatualizada", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(
+      await screen.findByText(/Minas Gerais · R\$ 318,00 \/ @ · registrada em 06\/11\/2026, há 14 dias/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Pode estar desatualizada")).toBeInTheDocument();
+  });
+
+  it("sem cotação registrada, não há comparativo e a Visão geral convida a registrar", async () => {
+    vi.mocked(cotacaoDeReferencia).mockResolvedValueOnce({
+      praca: "Minas Gerais",
+      cotacao: null,
+      dias: null,
+      desatualizada: false,
+    });
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(await screen.findByText(/Nenhuma cotação de Minas Gerais registrada/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: /comparativo com a cotação de referência/i }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -182,12 +221,9 @@ describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
     expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas"]);
   });
 
-  it("sem cotação nem atividade recente", async () => {
+  it("sem atividade recente, anotações nem documentos", async () => {
     await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
 
-    expect(
-      screen.queryByRole("region", { name: /comparativo com a cotação de referência/i }),
-    ).not.toBeInTheDocument();
     expect(screen.queryByText(/últimos acontecimentos/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/anotações|características livres|documentos anexos/i)).not.toBeInTheDocument();
   });

@@ -112,6 +112,10 @@ export type RegistroApi = {
   custo_por_arroba_saldo: string | null;
   /** RN25, sem as despesas de venda. */
   ponto_de_equilibrio_saldo: string | null;
+  /** RF27: cotação de referência menos o equilíbrio do saldo; null sem um dos dois. */
+  diferenca_cotacao: string | null;
+  /** RN28: a cotação de referência está abaixo do equilíbrio do saldo. */
+  abaixo_do_equilibrio: boolean;
 };
 
 export type AnimalApi = {
@@ -287,3 +291,37 @@ export type NovaVendaApi = {
 };
 
 export type CompradorApi = { id: number; nome: string };
+
+// Mercado (RF25, RF27, RN26, RN27) -------------------------------------------
+
+export type CotacaoApi = {
+  id: number;
+  data_cotacao: string;
+  praca: string;
+  /** Região dentro da praça; null é a cotação geral. */
+  sub_praca: string | null;
+  valor_arroba: string;
+  fonte: string;
+  criado_em: string;
+};
+
+export type NovaCotacaoApi = {
+  data_cotacao: string;
+  praca: string;
+  sub_praca: string | null;
+  valor_arroba: string;
+  fonte: string;
+  /** RN26: confirma a troca da cotação da mesma data, praça, sub-praça e fonte. */
+  substituir?: boolean;
+};
+
+export type CotacaoRegistradaApi = CotacaoApi & { substituida: boolean };
+
+export type ReferenciaApi = {
+  /** Praça configurada na propriedade (RN27). */
+  praca: string;
+  cotacao: CotacaoApi | null;
+  dias: number | null;
+  /** Mais de 7 dias (RN27). */
+  desatualizada: boolean;
+};

@@ -266,6 +266,7 @@ CREATE TABLE "cotacao" (
   "propriedade_id" integer NOT NULL,
   "data_cotacao" date NOT NULL,
   "praca" varchar(60) NOT NULL,
+  "sub_praca" varchar(60) NOT NULL DEFAULT '',
   "valor_arroba" numeric(10,2) NOT NULL,
   "fonte" varchar(80) NOT NULL,
   "criado_em" timestamptz NOT NULL DEFAULT (now()),
@@ -327,7 +328,7 @@ CREATE UNIQUE INDEX ON "comprador" ("propriedade_id", "nome");
 
 CREATE INDEX ON "venda" ("registro_estoque_id", "data_venda");
 
-CREATE UNIQUE INDEX "uq_cotacao_data_praca_fonte" ON "cotacao" ("propriedade_id", "data_cotacao", "praca", "fonte");
+CREATE UNIQUE INDEX "uq_cotacao_data_praca_sub_praca_fonte" ON "cotacao" ("propriedade_id", "data_cotacao", "praca", "sub_praca", "fonte");
 
 CREATE INDEX ON "cotacao" ("propriedade_id", "praca", "data_cotacao");
 
@@ -492,6 +493,8 @@ COMMENT ON TABLE "oferta_frigorifico" IS 'RF29 (prioridade Baixa), RN30. Apenas 
 COMMENT ON TABLE "cotacao" IS 'RF25, RN26. Cotação registrada manualmente. Se a integração automática vier no futuro, a tabela pode passar a ser compartilhada entre propriedades.';
 
 COMMENT ON COLUMN "cotacao"."praca" IS 'ex.: Minas Gerais';
+
+COMMENT ON COLUMN "cotacao"."sub_praca" IS 'região dentro da praça, ex.: Triângulo Mineiro; vazio é a cotação geral (mudança de 02/12/2026)';
 
 COMMENT ON TABLE "correcao_justificada" IS 'RN05. Registra correções feitas após a venda total do registro.';
 

@@ -71,7 +71,7 @@
 - **Foto fora do banco.** Só o caminho no armazenamento privado é gravado (RNF06, RNF14).
 - **Tokens de convite e de recuperação guardados como hash** (RN39).
 - **Estorno em vez de exclusão física** para custos, vendas e baixas (RF16, RF24, RN34), e a tabela correcao_justificada para a RN05.
-- **Unicidade de negócio no banco:** identificação do registro, brinco, categoria, fornecedor, comprador e cotação por data, praça e fonte (RN26).
+- **Unicidade de negócio no banco:** identificação do registro, brinco, categoria, fornecedor, comprador e cotação por data, praça, sub-praça e fonte (RN26; a sub-praça entrou na migration 0002, em 02/12/2026, e vale vazio para a cotação geral).
 
 ## 3. Ajustes aplicados na versão 2
 

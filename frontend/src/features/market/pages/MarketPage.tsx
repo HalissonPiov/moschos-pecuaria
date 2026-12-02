@@ -1,24 +1,32 @@
 /*
- * Mercado — cotações (Etapa 5.1).
+ * Mercado: cotações registradas e cotação de referência (pacote 8: RF25, RF27, RN26, RN27).
  * Parâmetros na URL:
  *   ?uf=MG|SP|...            praça selecionada no mapa ilustrativo
  *   ?periodo=30 dias|6 meses|12 meses|Tudo   período do gráfico ilustrativo
  *   ?historico=30 dias|6 meses|12 meses|Tudo período do histórico de cotações registradas (padrão 6 meses)
- *   ?acao=registrar          abre "Registrar cotação"
- * Demonstração de estados do histórico: ?estado=vazio | carregando | erro
+ *   ?acao=registrar          abre "Registrar cotação" (ou "Editar cotação", vindo de uma linha)
+ * O mapa e o painel da praça são ilustrativos e não usam a tabela de cotações.
+ * Sub-praças, editar e excluir: mudança de escopo de 02/12/2026. Gráfico do histórico: A11.
  */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { Calendar, Edit3, Heart, MapPin, Plus, Trash2, TrendingUp } from 'lucide-react'
 import { gsap } from 'gsap'
 import AppShell from '@/shared/layout/AppShell'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import { ReferenceQuote } from '@/shared/ui/BusinessRules'
-import { useBackendData } from '@/shared/demo/backend-data'
 import { useActiveProperty } from '@/shared/routing/navigation'
-import { decimal, money, parseBrDate, referenceQuote, TODAY, user } from '@/shared/demo/data'
-
-const TODAY_ISO = TODAY.split('/').reverse().join('-')
+import { decimal, money, parseBrDate } from '@/shared/demo/data'
+import { ApiError } from '@/shared/api/client'
+import { recursoLigado } from '@/shared/config/recursos'
+import { decimalParaApi, hojeIso, isoParaBr, padraoDecimal } from '@/features/herd/model'
+import { editarCotacao, excluirCotacao, listarCotacoes, registrarCotacao } from '@/features/market/api'
+import {
+  nomeDaPraca,
+  paraQuoteRow,
+  useCotacaoDeReferencia,
+  type QuoteRow,
+} from '@/features/market/model'
 const SOURCES = ['Escritório local', 'Frigorífico', 'Sindicato rural', 'CEPEA (consulta manual)']
 const PERIODS = ['30 dias', '6 meses', '12 meses', 'Tudo'] as const
 const PERIOD_DAYS: Record<string, number> = { '30 dias': 30, '6 meses': 183, '12 meses': 365 }
@@ -28,18 +36,17 @@ const SERIES_STYLE = [
   { dash: '2 5', marker: 'diamond', label: 'linha pontilhada, losangos' },
 ] as const
 
-type QuoteRow = {
-  id: string
-  date: string // aaaa-mm-dd
-  market: string
-  value: number
-  source: string
-  author: string
-}
-
-const isoToBr = (iso: string) => iso.split('-').reverse().join('/')
+const isoToBr = isoParaBr
 const isoTime = (iso: string) => parseBrDate(isoToBr(iso)).getTime()
-const parseMoney = (raw: string) => Number(raw.replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.'))
+
+/** Campo do formulário de cada erro da API. */
+const CAMPOS: Record<string, string> = {
+  data_cotacao: 'date',
+  praca: 'market',
+  sub_praca: 'subMarket',
+  valor_arroba: 'value',
+  fonte: 'source',
+}
 
 function Marker({ shape, x, y }: { shape: string; x: number; y: number }) {
   if (shape === 'square') return <rect x={x - 4} y={y - 4} width={8} height={8} />
@@ -52,7 +59,8 @@ function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string 
   const width = 760
   const height = 170
   const pad = { left: 52, right: 130, top: 16, bottom: 28 }
-  const end = isoTime(TODAY_ISO)
+  const today = hojeIso()
+  const end = isoTime(today)
   const start =
     PERIOD_DAYS[period] !== undefined
       ? end - PERIOD_DAYS[period] * 86_400_000
@@ -88,7 +96,7 @@ function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string 
         {isoToBr(new Date(start).toISOString().slice(0, 10))}
       </text>
       <text className="quote-history__axis" x={width - pad.right} y={height - 6} textAnchor="end">
-        {TODAY}
+        {isoToBr(today)}
       </text>
       {markets.map((market, index) => {
         const style = SERIES_STYLE[index % SERIES_STYLE.length]
@@ -183,52 +191,82 @@ const states = [
 export default function MarketPage() {
   const mapRef = useRef<SVGSVGElement>(null)
   const navigate = useNavigate()
-  const { base } = useActiveProperty()
+  const { base, id: propertyId } = useActiveProperty()
   const [params, setParams] = useSearchParams()
   const selected = states.find((state) => state.id === params.get('uf')) || states[0]
   const period = params.get('periodo') || '30 dias'
   const historyPeriod = params.get('historico') || '6 meses'
-  const listState = params.get('estado') as 'vazio' | 'carregando' | 'erro' | null
   const manualOpen = params.get('acao') === 'registrar'
   const [favorite, setFavorite] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const backend = useBackendData()
-  const [quotes, setQuotes] = useState<QuoteRow[]>(() =>
-    backend.quotes.map((quote) => ({
-      id: String(quote.id),
-      date: String(quote.date).slice(0, 10),
-      market: String(quote.market),
-      value: Number(quote.value),
-      source: String(quote.source),
-      // TODO(integração): autor real da cotação (createdBy) quando houver usuários do app.
-      author: referenceQuote.author,
-    })),
-  )
+  const today = hojeIso()
+  const { referencia, recarregar: recarregarReferencia } = useCotacaoDeReferencia(propertyId)
+  const quote = referencia?.cotacao ?? null
+  const [quotes, setQuotes] = useState<QuoteRow[]>([])
+  const [listState, setListState] = useState<'carregando' | 'erro' | 'pronto'>('carregando')
   // Formulário
   const [editingId, setEditingId] = useState<string | null>(null)
-  const [quoteDate, setQuoteDate] = useState(TODAY_ISO)
-  const [market, setMarket] = useState(referenceQuote.market)
+  const [quoteDate, setQuoteDate] = useState(today)
+  const [market, setMarket] = useState('')
   const [newMarket, setNewMarket] = useState(false)
   const [newMarketName, setNewMarketName] = useState('')
+  const [subMarket, setSubMarket] = useState('')
   const [valueRaw, setValueRaw] = useState('')
-  const [source, setSource] = useState(referenceQuote.source)
+  const [source, setSource] = useState('')
   const [formErrors, setFormErrors] = useState<Record<string, string>>({})
-  const [duplicate, setDuplicate] = useState<QuoteRow | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [duplicate, setDuplicate] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<QuoteRow | null>(null)
 
+  const carregar = useCallback(() => {
+    if (!propertyId) return () => {}
+    let vivo = true
+    setListState('carregando')
+    listarCotacoes(propertyId)
+      .then((lista) => {
+        if (!vivo) return
+        setQuotes(lista.map(paraQuoteRow))
+        setListState('pronto')
+      })
+      .catch(() => vivo && setListState('erro'))
+    return () => {
+      vivo = false
+    }
+  }, [propertyId])
+
+  useEffect(() => carregar(), [carregar])
+
+  // Praças conhecidas: a configurada na propriedade (RN27) e as já usadas.
   const marketOptions = useMemo(
-    () => Array.from(new Set([referenceQuote.market, 'Triângulo Mineiro', 'Zona da Mata — MG', ...quotes.map((quote) => quote.market)])),
-    [quotes],
+    () =>
+      Array.from(
+        new Set([...(referencia ? [referencia.praca] : []), ...quotes.map((item) => item.market)]),
+      ),
+    [quotes, referencia],
   )
+  // Sub-praças já usadas na praça escolhida, como sugestão.
+  const formMarket = newMarket ? newMarketName.trim() : market
+  const subMarketOptions = Array.from(
+    new Set(
+      quotes
+        .filter((item) => item.subMarket && item.market.toLowerCase() === formMarket.toLowerCase())
+        .map((item) => item.subMarket),
+    ),
+  ).sort()
 
   const visibleQuotes = useMemo(() => {
-    if (listState === 'vazio') return []
     const days = PERIOD_DAYS[historyPeriod]
-    const end = isoTime(TODAY_ISO)
+    const end = isoTime(today)
     return quotes
-      .filter((quote) => days === undefined || end - isoTime(quote.date) <= days * 86_400_000)
-      .sort((a, b) => a.date.localeCompare(b.date))
-  }, [quotes, historyPeriod, listState])
+      .filter((item) => days === undefined || end - isoTime(item.date) <= days * 86_400_000)
+      .sort((a, b) => a.date.localeCompare(b.date) || Number(a.id) - Number(b.id))
+  }, [quotes, historyPeriod, today])
+  // No gráfico (A11), cada praça ou sub-praça é uma série.
+  const chartRows = visibleQuotes.map((item) => ({
+    ...item,
+    market: nomeDaPraca(item.market, item.subMarket),
+  }))
 
   useLayoutEffect(() => {
     if (!mapRef.current) return
@@ -264,16 +302,18 @@ export default function MarketPage() {
     updateRoute('uf', id)
   }
 
-  function openForm(quote?: QuoteRow) {
-    setEditingId(quote?.id ?? null)
-    setQuoteDate(quote?.date ?? TODAY_ISO)
-    const knownMarket = !quote || marketOptions.includes(quote.market)
-    setMarket(quote?.market ?? referenceQuote.market)
-    setNewMarket(!knownMarket)
+  function openForm(row?: QuoteRow) {
+    setEditingId(row?.id ?? null)
+    setQuoteDate(row?.date ?? today)
+    const praca = row?.market ?? referencia?.praca ?? marketOptions[0] ?? ''
+    setMarket(praca)
+    setNewMarket(!praca)
     setNewMarketName('')
-    setValueRaw(quote ? decimal(quote.value) : '')
-    setSource(quote?.source ?? referenceQuote.source)
+    setSubMarket(row?.subMarket ?? '')
+    setValueRaw(row ? decimal(row.value) : '')
+    setSource(row?.source ?? quote?.source ?? '')
     setFormErrors({})
+    setSaveError(null)
     updateRoute('acao', 'registrar')
   }
 
@@ -282,67 +322,81 @@ export default function MarketPage() {
     updateRoute('acao', null)
   }
 
-  function saveQuote(row: QuoteRow, replaceId?: string) {
-    setQuotes((current) => [
-      ...current.filter((quote) => quote.id !== row.id && quote.id !== replaceId),
-      row,
-    ])
+  async function save(substituir: boolean) {
+    const marketName = newMarket ? newMarketName.trim() : market
+    setSaving(true)
+    setSaveError(null)
+    try {
+      const dados = {
+        data_cotacao: quoteDate,
+        praca: marketName,
+        sub_praca: subMarket.trim() || null,
+        valor_arroba: decimalParaApi(valueRaw),
+        fonte: source.trim(),
+        substituir,
+      }
+      const salva = editingId
+        ? await editarCotacao(propertyId, editingId, dados)
+        : await registrarCotacao(propertyId, dados)
+      setDuplicate(null)
+      closeForm()
+      setToast(
+        editingId
+          ? salva.substituida
+            ? 'Cotação atualizada. A que tinha a mesma data, praça e fonte saiu do histórico.'
+            : 'Cotação atualizada.'
+          : salva.substituida
+            ? 'Cotação substituída pelo novo valor.'
+            : 'Cotação registrada no histórico.',
+      )
+      carregar()
+      recarregarReferencia()
+    } catch (erro) {
+      if (erro instanceof ApiError && erro.status === 409 && erro.campo === 'duplicada') {
+        // RN26: mesma data, praça, sub-praça e fonte. Só troca com a confirmação do usuário.
+        setDuplicate(erro.message)
+      } else if (erro instanceof ApiError && erro.campo && CAMPOS[erro.campo]) {
+        setDuplicate(null)
+        setFormErrors({ [CAMPOS[erro.campo]]: erro.message })
+      } else {
+        setDuplicate(null)
+        setSaveError(erro instanceof ApiError ? erro.message : 'Não foi possível salvar a cotação.')
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove() {
+    if (!deleting) return
+    setSaving(true)
+    try {
+      await excluirCotacao(propertyId, deleting.id)
+      setToast('Cotação excluída do histórico.')
+      carregar()
+      recarregarReferencia()
+    } catch (erro) {
+      setToast(erro instanceof ApiError ? erro.message : 'Não foi possível excluir a cotação.')
+    } finally {
+      setDeleting(null)
+      setSaving(false)
+    }
   }
 
   function submitQuote(event: React.FormEvent) {
     event.preventDefault()
     const marketName = newMarket ? newMarketName.trim() : market
-    const value = parseMoney(valueRaw)
     const errors: Record<string, string> = {}
     if (!quoteDate) errors.date = 'Informe a data da cotação.'
-    else if (quoteDate > TODAY_ISO) errors.date = `A data não pode ser depois de hoje (${TODAY}).`
-    if (!marketName) errors.market = 'Informe o nome da nova praça.'
+    else if (quoteDate > today) errors.date = `A data não pode ser depois de hoje (${isoToBr(today)}).`
+    if (!marketName) errors.market = newMarket ? 'Informe o nome da nova praça.' : 'Escolha a praça.'
     if (!valueRaw.trim()) errors.value = 'Informe o valor da arroba.'
-    else if (!Number.isFinite(value) || value <= 0)
+    else if (!padraoDecimal.test(valueRaw.trim()) || Number(decimalParaApi(valueRaw)) <= 0)
       errors.value = 'Informe um valor válido, por exemplo 318,00.'
     if (!source.trim()) errors.source = 'Informe a fonte da cotação.'
     setFormErrors(errors)
     if (Object.keys(errors).length) return
-    // TODO(integração): persistir criação/substituição via Server Action autenticada.
-    const row: QuoteRow = {
-      id: editingId ?? `local-${Date.now()}`,
-      date: quoteDate,
-      market: marketName,
-      value,
-      source: source.trim(),
-      author: user.name,
-    }
-    const existing = quotes.find(
-      (quote) =>
-        quote.id !== editingId &&
-        quote.date === row.date &&
-        quote.market.toLowerCase() === row.market.toLowerCase() &&
-        quote.source.toLowerCase() === row.source.toLowerCase(),
-    )
-    if (existing) {
-      setDuplicate(existing)
-      return
-    }
-    saveQuote(row)
-    closeForm()
-    setToast(editingId ? 'Cotação atualizada.' : 'Cotação registrada no histórico.')
-  }
-
-  function confirmReplace() {
-    if (!duplicate) return
-    saveQuote(
-      {
-        id: editingId ?? `local-${Date.now()}`,
-        date: quoteDate,
-        market: newMarket ? newMarketName.trim() : market,
-        value: parseMoney(valueRaw),
-        source: source.trim(),
-        author: user.name,
-      },
-      duplicate.id,
-    )
-    closeForm()
-    setToast('Cotação substituída pelo novo valor.')
+    void save(false)
   }
 
   return (
@@ -367,7 +421,9 @@ export default function MarketPage() {
             </small>
           </span>
         </div>
-        <ReferenceQuote onRegister={() => openForm()} />
+        {referencia && (
+          <ReferenceQuote quote={quote} market={referencia.praca} onRegister={() => openForm()} />
+        )}
 
         <div className="market-layout">
           <section className="map-panel">
@@ -548,17 +604,17 @@ export default function MarketPage() {
                 ))}
               </ul>
             </section>
-            <p className="quote-panel__note">
-              O simulador usa a sua cotação de referência: {referenceQuote.market},{' '}
-              {money(referenceQuote.value)} / @ em {referenceQuote.date} ({referenceQuote.source}).
-            </p>
-            <Button
-              onClick={() =>
-                navigate(`${base}/vendas?aba=simulador&preco=${referenceQuote.value}`)
-              }
-            >
-              Usar a cotação de referência no simulador
-            </Button>
+            {recursoLigado('simuladorDeVenda') && quote && (
+              <>
+                <p className="quote-panel__note">
+                  O simulador usa a sua cotação de referência: {quote.market}, {money(quote.value)} / @
+                  em {quote.date} ({quote.source}).
+                </p>
+                <Button onClick={() => navigate(`${base}/vendas?aba=simulador&preco=${quote.value}`)}>
+                  Usar a cotação de referência no simulador
+                </Button>
+              </>
+            )}
           </aside>
         </div>
 
@@ -592,7 +648,7 @@ export default function MarketPage() {
             <StateView
               type="error"
               title="Não conseguimos carregar as cotações"
-              onAction={() => updateRoute('estado', null)}
+              onAction={() => carregar()}
             />
           ) : visibleQuotes.length === 0 ? (
             <StateView
@@ -604,49 +660,52 @@ export default function MarketPage() {
             />
           ) : (
             <>
-              <div className="registered-quote-chart">
-                <QuoteHistoryChart rows={visibleQuotes} period={historyPeriod} />
-                <ul className="quote-history__legend">
-                  {Array.from(new Set(visibleQuotes.map((quote) => quote.market))).map(
-                    (name, index) => (
-                      <li key={name} className={`quote-history__series--${index % 3}`}>
-                        <svg width="34" height="12" aria-hidden="true">
-                          <line
-                            x1="0"
-                            x2="34"
-                            y1="6"
-                            y2="6"
-                            strokeDasharray={SERIES_STYLE[index % 3].dash || undefined}
-                          />
-                          <Marker shape={SERIES_STYLE[index % 3].marker} x={17} y={6} />
-                        </svg>
-                        {name}
-                        <span className="sr-only"> ({SERIES_STYLE[index % 3].label})</span>
-                      </li>
-                    ),
-                  )}
-                </ul>
-              </div>
-              {[...visibleQuotes].reverse().map((quote) => (
-                <div key={quote.id} className="quote-history__row">
-                  <time dateTime={quote.date}>{isoToBr(quote.date)}</time>
+              {recursoLigado('graficoDeCotacoes') && (
+                <div className="registered-quote-chart">
+                  <QuoteHistoryChart rows={chartRows} period={historyPeriod} />
+                  <ul className="quote-history__legend">
+                    {Array.from(new Set(chartRows.map((item) => item.market))).map(
+                      (name, index) => (
+                        <li key={name} className={`quote-history__series--${index % 3}`}>
+                          <svg width="34" height="12" aria-hidden="true">
+                            <line
+                              x1="0"
+                              x2="34"
+                              y1="6"
+                              y2="6"
+                              strokeDasharray={SERIES_STYLE[index % 3].dash || undefined}
+                            />
+                            <Marker shape={SERIES_STYLE[index % 3].marker} x={17} y={6} />
+                          </svg>
+                          {name}
+                          <span className="sr-only"> ({SERIES_STYLE[index % 3].label})</span>
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </div>
+              )}
+              {[...visibleQuotes].reverse().map((item) => (
+                <div key={item.id} className="quote-history__row quote-history__row--sem-autor">
+                  <time dateTime={item.date}>{isoToBr(item.date)}</time>
                   <span>
                     <MapPin aria-hidden="true" />
-                    {quote.market} · {quote.source}
+                    {nomeDaPraca(item.market, item.subMarket)} · {item.source}
                   </span>
-                  <small>Lançado por {quote.author}</small>
-                  <strong>{money(quote.value)} / @</strong>
+                  <strong>{money(item.value)} / @</strong>
                   <button
+                    type="button"
                     className="icon-button"
-                    aria-label={`Editar cotação de ${quote.market} em ${isoToBr(quote.date)}`}
-                    onClick={() => openForm(quote)}
+                    aria-label={`Editar cotação de ${nomeDaPraca(item.market, item.subMarket)} em ${isoToBr(item.date)}`}
+                    onClick={() => openForm(item)}
                   >
                     <Edit3 aria-hidden="true" />
                   </button>
                   <button
+                    type="button"
                     className="icon-button danger-icon"
-                    aria-label={`Excluir cotação de ${quote.market} em ${isoToBr(quote.date)}`}
-                    onClick={() => setDeleting(quote)}
+                    aria-label={`Excluir cotação de ${nomeDaPraca(item.market, item.subMarket)} em ${isoToBr(item.date)}`}
+                    onClick={() => setDeleting(item)}
                   >
                     <Trash2 aria-hidden="true" />
                   </button>
@@ -667,7 +726,7 @@ export default function MarketPage() {
             <Field
               label="Data"
               type="date"
-              max={TODAY_ISO}
+              max={today}
               value={quoteDate}
               onChange={(event) => setQuoteDate(event.target.value)}
               error={formErrors.date}
@@ -704,21 +763,42 @@ export default function MarketPage() {
               <option value="nova">+ Nova praça</option>
             </select>
           </label>
+          {!newMarket && formErrors.market && (
+            <small className="field__error" role="alert">
+              {formErrors.market}
+            </small>
+          )}
           {newMarket && (
             <Field
               label="Nome da nova praça"
               value={newMarketName}
               onChange={(event) => setNewMarketName(event.target.value)}
               error={formErrors.market}
+              maxLength={60}
               required
             />
           )}
+          <Field
+            label="Sub-praça (opcional)"
+            list="quote-sub-markets"
+            placeholder="Ex.: Triângulo Mineiro"
+            value={subMarket}
+            onChange={(event) => setSubMarket(event.target.value)}
+            error={formErrors.subMarket}
+            maxLength={60}
+          />
+          <datalist id="quote-sub-markets">
+            {subMarketOptions.map((item) => (
+              <option key={item} value={item} />
+            ))}
+          </datalist>
           <Field
             label="Fonte"
             list="quote-sources"
             value={source}
             onChange={(event) => setSource(event.target.value)}
             error={formErrors.source}
+            maxLength={80}
             required
           />
           <datalist id="quote-sources">
@@ -726,47 +806,45 @@ export default function MarketPage() {
               <option key={item} value={item} />
             ))}
           </datalist>
+          {saveError && (
+            <p className="field__error" role="alert">
+              {saveError}
+            </p>
+          )}
           <div className="modal__actions">
             <Button type="button" variant="ghost" onClick={closeForm}>
               Cancelar
             </Button>
-            <Button type="submit">Salvar cotação</Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Salvando…' : 'Salvar cotação'}
+            </Button>
           </div>
         </form>
       </Modal>
       <Modal open={Boolean(duplicate)} onClose={() => setDuplicate(null)} title="Cotação já registrada">
-        {duplicate && (
-          <p className="modal-copy">
-            Já existe uma cotação de {duplicate.market} em {isoToBr(duplicate.date)} pelo{' '}
-            {duplicate.source} ({money(duplicate.value)}). Substituir pelo novo valor?
-          </p>
-        )}
+        {duplicate && <p className="modal-copy">{duplicate}</p>}
         <div className="modal__actions">
           <Button variant="ghost" onClick={() => setDuplicate(null)}>
             Cancelar
           </Button>
-          <Button onClick={confirmReplace}>Substituir</Button>
+          <Button disabled={saving} onClick={() => void save(true)}>
+            Substituir
+          </Button>
         </div>
       </Modal>
       <Modal open={Boolean(deleting)} onClose={() => setDeleting(null)} title="Excluir cotação?">
         {deleting && (
           <p className="modal-copy">
-            A cotação de {deleting.market} em {isoToBr(deleting.date)} ({money(deleting.value)})
-            sai do histórico. Vendas e simulações já registradas não mudam.
+            A cotação de {nomeDaPraca(deleting.market, deleting.subMarket)} em{' '}
+            {isoToBr(deleting.date)} ({money(deleting.value)} / @) sai do histórico. Vendas já
+            registradas não mudam.
           </p>
         )}
         <div className="modal__actions">
           <Button variant="ghost" onClick={() => setDeleting(null)}>
             Manter cotação
           </Button>
-          <Button
-            variant="danger"
-            onClick={() => {
-              setQuotes((current) => current.filter((quote) => quote.id !== deleting?.id))
-              setDeleting(null)
-              setToast('Cotação excluída do histórico.')
-            }}
-          >
+          <Button variant="danger" disabled={saving} onClick={() => void remove()}>
             Excluir
           </Button>
         </div>

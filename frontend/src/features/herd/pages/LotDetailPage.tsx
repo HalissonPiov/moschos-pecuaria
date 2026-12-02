@@ -72,6 +72,8 @@ import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } 
 import { useRegistro } from '@/features/herd/hooks'
 import { listarCustos } from '@/features/costs/api'
 import { listarVendas } from '@/features/sales/api'
+import { useCotacaoDeReferencia, type Referencia } from '@/features/market/model'
+import type { QuoteInfo } from '@/shared/ui/BusinessRules'
 import { ordensDosAnimais, paraSaleRecord } from '@/features/sales/model'
 import {
   idade,
@@ -165,6 +167,8 @@ function LotDetail({
   const navigate = useNavigate()
   const { base, id: propertyId } = useActiveProperty()
   const record = paraLivestockRecord(registro, propertyId)
+  const { referencia } = useCotacaoDeReferencia(propertyId)
+  const quote = referencia?.cotacao ?? null
   const [params, setParams] = useSearchParams()
   const [helpOpen, setHelpOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -208,7 +212,6 @@ function LotDetail({
   const tab = tabs.some(([key]) => key === requested) ? requested : 'geral'
   const linked = registro.tem_vinculos
   const sales = salesForRecord(record.slug)
-  const quoteOn = recursoLigado('cotacaoNoLote')
   const canSell = record.balance > 0 && !record.inactive && !record.locked
   const canBuy = record.balance > 0 && !record.inactive && !record.locked
 
@@ -447,9 +450,13 @@ function LotDetail({
             <StatusAction status={record.status} kind={record.kind} onChange={changeStatus} />
           )}
         </div>
-        {quoteOn &&
+        {quote &&
           (record.balance > 0 ? (
-            <QuoteComparison record={record} breakEvenLabel="Ponto de equilíbrio do saldo" />
+            <QuoteComparison
+              record={record}
+              quoteValue={quote.value}
+              breakEvenLabel="Ponto de equilíbrio do saldo"
+            />
           ) : (
             <p className="rb-muted-line">
               Sem animais no saldo: não há comparativo com a cotação de referência.
@@ -489,7 +496,9 @@ function LotDetail({
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22 }}
         >
-          {tab === 'geral' && <Overview onTab={changeTab} record={record} registro={registro} />}
+          {tab === 'geral' && (
+            <Overview onTab={changeTab} record={record} registro={registro} referencia={referencia} />
+          )}
           {tab === 'custos' && (
             <Costs
               record={record}
@@ -503,12 +512,14 @@ function LotDetail({
             <LotPanel
               record={record}
               yieldPct={Number(registro.rendimento_pct)}
+              quote={quote}
               onHelp={() => setHelpOpen(true)}
             />
           )}
           {tab === 'vendas' && (
             <Sales
               record={record}
+              quote={quote}
               onHelp={() => setHelpOpen(true)}
               onSale={(price) =>
                 navigate(
@@ -624,10 +635,13 @@ function Overview({
   onTab,
   record,
   registro,
+  referencia,
 }: {
   onTab: (tab: string) => void
   record: LivestockRecord
   registro: RegistroDetalhe
+  /** RN27; undefined enquanto carrega. */
+  referencia: Referencia | undefined
 }) {
   const individual = record.kind === 'Individual'
   const animal: AnimalApi | undefined = individual ? registro.animais[0] : undefined
@@ -785,9 +799,9 @@ function Overview({
           </div>
         )}
       </section>
-      {recursoLigado('cotacaoNoLote') && (
+      {referencia && (
         <section className="detail-panel detail-panel--wide">
-          <ReferenceQuote />
+          <ReferenceQuote quote={referencia.cotacao} market={referencia.praca} />
         </section>
       )}
       {recursoLigado('movimentacoes') && (
@@ -971,14 +985,16 @@ function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }
 function LotPanel({
   record,
   yieldPct,
+  quote,
   onHelp,
 }: {
   record: LivestockRecord
   yieldPct: number
+  /** RN27: cotação de referência, ou null sem nenhuma registrada. */
+  quote: QuoteInfo | null
   onHelp: () => void
 }) {
   const margin = record.netMargin
-  const quoteOn = recursoLigado('cotacaoNoLote')
   return (
     <div className="lot-panel-grid">
       <section className="detail-panel panel-highlight">
@@ -1053,9 +1069,10 @@ function LotPanel({
             <div className="scale-visual">
               <Scale aria-hidden="true" />
               <b>
-                {quoteOn &&
-                  `Cotação de referência: ${money(referenceQuote.value)} / @ (${
-                    record.quoteDifference !== null && record.quoteDifference >= 0
+                {quote &&
+                  record.quoteDifference !== null &&
+                  `Cotação de referência: ${money(quote.value)} / @ (${
+                    record.quoteDifference >= 0
                       ? `${money(record.quoteDifference)} / @ acima`
                       : `${money(Math.abs(record.quoteDifference ?? 0))} / @ abaixo`
                   }). `}
@@ -1085,12 +1102,15 @@ function LotPanel({
 
 function Sales({
   record,
+  quote,
   onHelp,
   onSale,
   onSimulate,
   onOffers,
 }: {
   record: LivestockRecord
+  /** RN27: cotação de referência, ou null sem nenhuma registrada. */
+  quote: QuoteInfo | null
   onHelp: () => void
   onSale: (price?: number) => void
   onSimulate: () => void
@@ -1099,7 +1119,6 @@ function Sales({
   const { id: propertyId } = useActiveProperty()
   const [vendas, setVendas] = useState<VendaApi[] | null>(null)
   const [failed, setFailed] = useState(false)
-  const quoteOn = recursoLigado('cotacaoNoLote')
   const offersOn = recursoLigado('ofertasDeCompradores')
 
   useEffect(() => {
@@ -1214,10 +1233,9 @@ function Sales({
               Simular venda
             </Button>
           )}
-          {quoteOn && (
+          {quote && (
             <small>
-              Cotação registrada: {money(referenceQuote.value)} / @ · {referenceQuote.market} ·{' '}
-              {referenceQuote.date}
+              Cotação registrada: {money(quote.value)} / @ · {quote.market} · {quote.date}
             </small>
           )}
         </aside>

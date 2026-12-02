@@ -1,6 +1,7 @@
 """Rebanho da propriedade ativa: registros de estoque e animais (RF03 a RF05, ADR 0002)."""
 
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Response, status
@@ -28,6 +29,7 @@ from app.application.herd.casos_de_uso import (
     listar_registros,
     obter_registro,
 )
+from app.application.market.casos_de_uso import cotacao_de_referencia
 from app.domain.herd.enums import ModoRegistro
 from app.domain.herd.regras import StatusRegistro
 
@@ -38,6 +40,12 @@ RegistroId = Annotated[int, Path(gt=0)]
 
 def _hoje() -> date:
     return datetime.now(UTC).date()
+
+
+def _cotacao(db: DbSession, membro: CurrentMembership) -> Decimal | None:
+    """RF27: o valor da cotação de referência, para comparar com o equilíbrio de cada registro."""
+    cotacao = cotacao_de_referencia(db, membro.propriedade)
+    return None if cotacao is None else cotacao.valor_arroba
 
 
 def _vazio_vira_nulo(valor: str | None) -> str | None:
@@ -67,8 +75,9 @@ def list_records(
     modo: ModoRegistro | None = None,
     incluir_inativos: bool = False,
 ) -> list[RegistroOut]:
+    cotacao = _cotacao(db, membro)
     return [
-        RegistroOut.de(resumo)
+        RegistroOut.de(resumo, cotacao)
         for resumo in listar_registros(
             db,
             membro.propriedade.id,
@@ -98,7 +107,7 @@ def create_record(
         animal=_animal(dados.animal),
     )
     criado = executar(lambda: cadastrar_registro(db, membro.propriedade.id, novo, _hoje()))
-    return RegistroDetalheOut.com_animais(criado)
+    return RegistroDetalheOut.com_animais(criado, _cotacao(db, membro))
 
 
 @router.get("/{record_id}", summary="Consulta o registro com os animais (RF04)")
@@ -106,7 +115,8 @@ def get_record(
     record_id: RegistroId, membro: CurrentMembership, db: DbSession
 ) -> RegistroDetalheOut:
     return RegistroDetalheOut.com_animais(
-        executar(lambda: obter_registro(db, membro.propriedade.id, record_id))
+        executar(lambda: obter_registro(db, membro.propriedade.id, record_id)),
+        _cotacao(db, membro),
     )
 
 
@@ -121,7 +131,8 @@ def update_record(
         custo_aquisicao=dados.custo_aquisicao,
     )
     return RegistroDetalheOut.com_animais(
-        executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, _hoje()))
+        executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, _hoje())),
+        _cotacao(db, membro),
     )
 
 
@@ -132,7 +143,8 @@ def set_situation(
     return RegistroDetalheOut.com_animais(
         executar(
             lambda: alterar_situacao(db, membro.propriedade.id, record_id, dados.situacao_producao)
-        )
+        ),
+        _cotacao(db, membro),
     )
 
 
@@ -141,7 +153,8 @@ def set_active(
     record_id: RegistroId, dados: AtivoIn, membro: CurrentMembership, db: DbSession
 ) -> RegistroDetalheOut:
     return RegistroDetalheOut.com_animais(
-        executar(lambda: alterar_ativo(db, membro.propriedade.id, record_id, dados.ativo))
+        executar(lambda: alterar_ativo(db, membro.propriedade.id, record_id, dados.ativo)),
+        _cotacao(db, membro),
     )
 
 

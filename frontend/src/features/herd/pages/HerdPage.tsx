@@ -377,7 +377,8 @@ function HerdCard({
   onSell: () => void
   onReactivate: () => void
 }) {
-  const difference = recursoLigado('cotacaoNoLote') ? item.quoteDifference : null
+  // RF27 e RN28: cotação de referência menos o equilíbrio do saldo, calculada na API.
+  const difference = item.quoteDifference
   const tone = difference === null ? null : difference < 0 ? 'loss' : difference > 0 ? 'gain' : 'even'
   const pastureList = recordPastures(item)
   return (

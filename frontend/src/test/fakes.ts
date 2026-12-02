@@ -14,6 +14,10 @@ import type {
   NovaPropriedadeApi,
   NovaVendaApi,
   VendaApi,
+  CotacaoApi,
+  CotacaoRegistradaApi,
+  NovaCotacaoApi,
+  ReferenciaApi,
   NovoRegistroApi,
   SituacaoProducao,
   StatusRegistro,
@@ -171,6 +175,9 @@ function indicadoresDemo(record: LivestockRecord) {
     arrobas_saldo: record.balance > 0 ? record.balanceArrobas.toFixed(2) : null,
     custo_por_arroba_saldo: record.costPerArroba === null ? null : record.costPerArroba.toFixed(2),
     ponto_de_equilibrio_saldo: record.breakEven === null ? null : record.breakEven.toFixed(2),
+    // RF27: comparado à cotação de referência dos fakes (R$ 318,00).
+    diferenca_cotacao: record.breakEven === null ? null : (318 - record.breakEven).toFixed(2),
+    abaixo_do_equilibrio: record.breakEven !== null && record.breakEven > 318,
   };
 }
 
@@ -250,6 +257,8 @@ export function fakeHerdApi() {
         arrobas_saldo: null,
         custo_por_arroba_saldo: null,
         ponto_de_equilibrio_saldo: null,
+        diferenca_cotacao: null,
+        abaixo_do_equilibrio: false,
         animais: [],
         aquisicao: dados.custo_aquisicao,
         custos_por_categoria: [],
@@ -508,5 +517,59 @@ export function fakeSalesApi() {
         receita: (Number(arrobas) * Number(dados.preco_arroba)).toFixed(2),
       };
     }),
+  };
+}
+
+/** Cotações da Baixada: a de referência é Minas Gerais, R$ 318,00 em 06/11/2026 (há 14 dias). */
+export const cotacoesDemo: CotacaoApi[] = [
+  { id: 3, data_cotacao: "2026-11-06", praca: "Minas Gerais", sub_praca: null, valor_arroba: "318.00", fonte: "Escritório local", criado_em: "2026-11-06T12:00:00Z" },
+  { id: 2, data_cotacao: "2026-10-28", praca: "Minas Gerais", sub_praca: null, valor_arroba: "312.00", fonte: "Frigorífico", criado_em: "2026-10-28T12:00:00Z" },
+  { id: 1, data_cotacao: "2026-10-14", praca: "Minas Gerais", sub_praca: "Triângulo Mineiro", valor_arroba: "315.50", fonte: "Sindicato rural", criado_em: "2026-10-14T12:00:00Z" },
+];
+
+export function fakeMarketApi() {
+  return {
+    listarCotacoes: vi.fn(async (): Promise<CotacaoApi[]> => cotacoesDemo),
+    cotacaoDeReferencia: vi.fn(
+      async (): Promise<ReferenciaApi> => ({
+        praca: "Minas Gerais",
+        cotacao: cotacoesDemo[0],
+        dias: 14,
+        desatualizada: true,
+      }),
+    ),
+    registrarCotacao: vi.fn(async (_p: string, dados: NovaCotacaoApi) => salvarCotacaoFalsa(null, dados)),
+    editarCotacao: vi.fn(async (_p: string, id: string, dados: NovaCotacaoApi) => salvarCotacaoFalsa(Number(id), dados)),
+    excluirCotacao: vi.fn(async () => undefined),
+  };
+}
+
+/** RN26 nos fakes: mesma data, praça, sub-praça e fonte pede confirmação. */
+function salvarCotacaoFalsa(id: number | null, dados: NovaCotacaoApi): CotacaoRegistradaApi {
+  const igual = (a: string | null, b: string | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
+  const repetida = cotacoesDemo.find(
+    (c) =>
+      c.id !== id &&
+      c.data_cotacao === dados.data_cotacao &&
+      igual(c.praca, dados.praca) &&
+      igual(c.sub_praca, dados.sub_praca) &&
+      igual(c.fonte, dados.fonte),
+  );
+  if (repetida && !dados.substituir) {
+    throw new ApiError(
+      `Já existe uma cotação de ${repetida.praca} em 06/11/2026 pela fonte ${repetida.fonte} (R$ 318,00 / @). Substituir pelo novo valor?`,
+      409,
+      "duplicada",
+    );
+  }
+  return {
+    id: id ?? repetida?.id ?? 99,
+    data_cotacao: dados.data_cotacao,
+    praca: dados.praca,
+    sub_praca: dados.sub_praca,
+    valor_arroba: dados.valor_arroba,
+    fonte: dados.fonte,
+    criado_em: "2026-11-20T12:00:00Z",
+    substituida: Boolean(repetida),
   };
 }

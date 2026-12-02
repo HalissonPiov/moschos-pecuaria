@@ -6,6 +6,8 @@ Disciplina: CSI606 - Sistemas WEB I - SI-06 | Professor: Fernando Bernardes de O
 Integrantes: Hálisson Piovezana (23.2.8068) e Emerson Ataíde (23.2.8123)
 
 > Versão revisada 2 (novembro de 2026), convertida para Markdown a partir de documento-de-requisitos-revisado-v2.pdf. Esta versão substitui a anterior: a numeração dos requisitos mudou (por exemplo, margens passaram de RF21 para RF22 e o painel de RF29 para RF30) e foram incluídos o cadastro de animais por cabeça, os papéis na propriedade e os convites (RF32 a RF36, RN31 a RN39).
+>
+> Alteração de 02/12/2026 (controle de mudanças, escopo.md seção 8): cotações com sub-praça opcional, edição e exclusão (RF25, RN26 e RN27).
 
 ## 1. Introdução
 
@@ -132,7 +134,7 @@ Prioridade: Alta (essencial ao MVP), Média (importante) e Baixa (desejável). A
 
 | ID | Requisito | Prioridade |
 | --- | --- | --- |
-| RF25 | O sistema deve permitir registrar manualmente cotações do boi gordo (data, valor da arroba, praça e fonte). | Alta |
+| RF25 | O sistema deve permitir registrar manualmente cotações do boi gordo (data, valor da arroba, praça, sub-praça opcional e fonte), além de editá-las e excluí-las. A sub-praça é uma região dentro da praça (por exemplo, Triângulo Mineiro, em Minas Gerais). | Alta |
 | RF26 | O sistema deve exibir o histórico de cotações em gráfico, com filtro por período. | Média |
 | RF27 | O sistema deve comparar a cotação mais recente com o custo por arroba e o ponto de equilíbrio de cada registro e indicar a diferença. | Alta |
 | RF28 | O sistema deve permitir simular cenários de venda (variando preço da arroba, peso e data) e exibir a margem estimada, sem alterar os dados reais. | Média |
@@ -225,8 +227,8 @@ Os requisitos de usabilidade e responsividade (RNF01 a RNF03) devem permear toda
 
 | ID | Regra |
 | --- | --- |
-| RN26 | Cada cotação é única por data, praça e fonte. Em caso de duplicidade, o sistema deve avisar e pedir confirmação para substituir. |
-| RN27 | A cotação de referência exibida é a mais recente registrada para a praça configurada (padrão: Minas Gerais), com indicação da data, para que o produtor saiba se ela está desatualizada. |
+| RN26 | Cada cotação é única por data, praça, sub-praça e fonte. Em caso de duplicidade, ao registrar ou ao editar, o sistema deve avisar e pedir confirmação para substituir. |
+| RN27 | A cotação de referência exibida é a mais recente registrada para a praça configurada (padrão: Minas Gerais) sem sub-praça; se não houver nenhuma, é a mais recente de uma sub-praça dessa praça, identificada pela região. Ela é exibida com a data, para que o produtor saiba se está desatualizada. |
 | RN28 | O sistema deve sinalizar quando a cotação de referência estiver abaixo do ponto de equilíbrio do registro. |
 | RN29 | Simulações de venda são apenas estimativas, não alteram nenhum dado real e devem ser identificadas como tais na tela. |
 | RN30 | Ofertas de frigoríficos são apenas registros de referência e não geram venda automaticamente. |

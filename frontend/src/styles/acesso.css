@@ -352,6 +352,22 @@ ul.member-list {
 .quote-period button {
   min-height: 48px;
 }
+/* No histórico o fundo é claro: o filtro de período herdava o texto branco do painel escuro. */
+.manual-history .finance-panel__heading {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.manual-history .quote-period {
+  border-bottom-color: var(--line);
+  flex-shrink: 0;
+}
+.manual-history .quote-period button {
+  color: var(--muted);
+  font-size: 12px;
+}
+.manual-history .quote-period button.active {
+  color: var(--navy);
+}
 .registered-quote-chart svg {
   height: auto;
   max-height: 220px;
@@ -457,6 +473,15 @@ ul.member-list {
   }
   .manual-history > div.quote-history__row > button:last-of-type {
     grid-column: 3;
+  }
+}
+/* Pacote 8: a tabela não guarda o autor da cotação, então a linha não tem a coluna dele. */
+@media (min-width: 768px) {
+  .manual-history > div.quote-history__row.quote-history__row--sem-autor {
+    grid-template-columns: 100px 1fr 130px 48px 48px;
+  }
+  .manual-history > div.quote-history__row--sem-autor > strong {
+    text-align: right;
   }
 }
 
