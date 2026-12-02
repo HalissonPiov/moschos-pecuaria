@@ -472,12 +472,13 @@ Table cotacao {
   propriedade_id integer [not null, ref: > propriedade.id]
   data_cotacao date [not null]
   praca varchar(60) [not null, note: 'ex.: Minas Gerais']
+  sub_praca varchar(60) [not null, default: '', note: 'região dentro da praça, ex.: Triângulo Mineiro; vazio é a cotação geral (mudança de 02/12/2026)']
   valor_arroba numeric(10,2) [not null]
   fonte varchar(80) [not null]
   criado_em timestamptz [not null, default: `now()`]
 
   indexes {
-    (propriedade_id, data_cotacao, praca, fonte) [unique, name: 'uq_cotacao_data_praca_fonte']
+    (propriedade_id, data_cotacao, praca, sub_praca, fonte) [unique, name: 'uq_cotacao_data_praca_sub_praca_fonte']
     (propriedade_id, praca, data_cotacao)
   }
 

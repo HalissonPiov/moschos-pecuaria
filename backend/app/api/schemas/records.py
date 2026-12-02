@@ -8,6 +8,7 @@ from app.application.herd.casos_de_uso import RegistroComAnimais
 from app.domain.costs.regras import custo_do_saldo, custo_por_cabeca
 from app.domain.herd.enums import ModoRegistro, OrigemRegistro, Sexo, SituacaoProducao
 from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
+from app.domain.market.regras import comparar_com_cotacao
 from app.domain.sales.regras import indicadores_do_saldo
 from app.infrastructure.repositories.registros import AnimalDoRegistro, RegistroResumo
 
@@ -95,9 +96,15 @@ class RegistroOut(BaseModel):
     arrobas_saldo: Decimal | None = Field(description="RN18: arrobas estimadas do saldo.")
     custo_por_arroba_saldo: Decimal | None = Field(description="RN24.")
     ponto_de_equilibrio_saldo: Decimal | None = Field(description="RN25, sem as despesas.")
+    diferenca_cotacao: Decimal | None = Field(
+        description="RF27: cotação de referência menos o equilíbrio do saldo, em R$ / @."
+    )
+    abaixo_do_equilibrio: bool = Field(
+        description="RN28: a cotação de referência está abaixo do equilíbrio do saldo."
+    )
 
     @classmethod
-    def de(cls, resumo: RegistroResumo) -> "RegistroOut":
+    def de(cls, resumo: RegistroResumo, cotacao: Decimal | None) -> "RegistroOut":
         r = resumo.registro
         bruta = resumo.receita - resumo.custo_alocado if resumo.tem_venda else None
         saldo = (
@@ -109,6 +116,7 @@ class RegistroOut(BaseModel):
             if resumo.saldo > 0
             else None
         )
+        comparacao = comparar_com_cotacao(cotacao, saldo.ponto_de_equilibrio if saldo else None)
         return cls(
             id=r.id,
             identificacao=r.identificacao,
@@ -139,6 +147,8 @@ class RegistroOut(BaseModel):
             arrobas_saldo=saldo.arrobas if saldo else None,
             custo_por_arroba_saldo=saldo.custo_por_arroba if saldo else None,
             ponto_de_equilibrio_saldo=saldo.ponto_de_equilibrio if saldo else None,
+            diferenca_cotacao=comparacao.diferenca if comparacao else None,
+            abaixo_do_equilibrio=comparacao.abaixo_do_equilibrio if comparacao else False,
         )
 
 
@@ -186,10 +196,12 @@ class RegistroDetalheOut(RegistroOut):
     custos_por_categoria: list[CustoPorCategoriaOut] = Field(description="RF18, sem a aquisição.")
 
     @classmethod
-    def com_animais(cls, dados: RegistroComAnimais) -> "RegistroDetalheOut":
+    def com_animais(
+        cls, dados: RegistroComAnimais, cotacao: Decimal | None
+    ) -> "RegistroDetalheOut":
         resumo = dados.resumo
         return cls(
-            **RegistroOut.de(resumo).model_dump(),
+            **RegistroOut.de(resumo, cotacao).model_dump(),
             animais=[AnimalOut.de(item) for item in dados.animais],
             aquisicao=resumo.registro.custo_aquisicao + resumo.aquisicao_entradas,
             custos_por_categoria=[
