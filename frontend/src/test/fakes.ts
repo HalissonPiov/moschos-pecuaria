@@ -12,6 +12,8 @@ import type {
   NotaCriadaApi,
   NovaNotaApi,
   NovaPropriedadeApi,
+  NovaVendaApi,
+  VendaApi,
   NovoRegistroApi,
   SituacaoProducao,
   StatusRegistro,
@@ -23,6 +25,8 @@ import {
   listableProperties,
   properties,
   recordsForProperty,
+  sales,
+  salesForRecord,
   type LivestockRecord,
   type PropertyInfo,
   type RecordStatus,
@@ -154,6 +158,22 @@ function animaisDemo(record: LivestockRecord): AnimalApi[] {
   }));
 }
 
+/** Margens e equilíbrio do registro de demonstração, a partir das vendas dele. */
+function indicadoresDemo(record: LivestockRecord) {
+  const vendas = salesForRecord(record.slug).filter((venda) => !venda.reversed);
+  const soma = (campo: "revenue" | "grossMargin") => vendas.reduce((total, venda) => total + venda[campo], 0);
+  return {
+    receita: soma("revenue").toFixed(2),
+    margem_bruta: vendas.length ? soma("grossMargin").toFixed(2) : null,
+    margem_liquida: record.netMargin === null ? null : record.netMargin.toFixed(2),
+    margem_parcial: record.marginPartial,
+    rendimento_pct: "50.00",
+    arrobas_saldo: record.balance > 0 ? record.balanceArrobas.toFixed(2) : null,
+    custo_por_arroba_saldo: record.costPerArroba === null ? null : record.costPerArroba.toFixed(2),
+    ponto_de_equilibrio_saldo: record.breakEven === null ? null : record.breakEven.toFixed(2),
+  };
+}
+
 /** Registro de demonstração no formato da API, com o slug como id. */
 export function demoParaRegistro(record: LivestockRecord): RegistroDetalhe {
   return {
@@ -176,6 +196,7 @@ export function demoParaRegistro(record: LivestockRecord): RegistroDetalhe {
     custo_acumulado: record.accumulatedCost.toFixed(2),
     custo_alocado: record.allocatedCost.toFixed(2),
     custo_por_cabeca: record.balance > 0 ? record.costPerHead.toFixed(2) : null,
+    ...indicadoresDemo(record),
     animais: animaisDemo(record),
     aquisicao: record.acquisitionCost.toFixed(2),
     custos_por_categoria: record.costsByCategory
@@ -221,6 +242,14 @@ export function fakeHerdApi() {
         custo_acumulado: dados.custo_aquisicao,
         custo_alocado: "0.00",
         custo_por_cabeca: (Number(dados.custo_aquisicao) / dados.quantidade).toFixed(2),
+        receita: "0.00",
+        margem_bruta: null,
+        margem_liquida: null,
+        margem_parcial: false,
+        rendimento_pct: "50.00",
+        arrobas_saldo: null,
+        custo_por_arroba_saldo: null,
+        ponto_de_equilibrio_saldo: null,
         animais: [],
         aquisicao: dados.custo_aquisicao,
         custos_por_categoria: [],
@@ -415,5 +444,69 @@ export function fakeCostsApi() {
     })),
     trocarFotoDaNota: vi.fn(async (_p: string, id: number) => notasDemo.find((nota) => nota.id === id)!),
     excluirNota: vi.fn(async () => undefined),
+  };
+}
+
+// Vendas ------------------------------------------------------------------------------
+
+/** Venda de demonstração no formato da API (o registro é o slug, como nos outros fakes). */
+export function demoParaVenda(venda: (typeof sales)[number]): VendaApi {
+  return {
+    id: Number(venda.id.replace(/\D/g, "")) || 1,
+    registro_id: venda.recordSlug as unknown as number,
+    registro: venda.lot,
+    data_venda: venda.date.split("/").reverse().join("-"),
+    quantidade: venda.heads,
+    comprador: venda.buyer,
+    peso_vivo_kg: venda.liveWeight ? venda.liveWeight.toFixed(2) : null,
+    arrobas_carcaca_informadas: null,
+    rendimento_pct: venda.yieldRate ? venda.yieldRate.toFixed(2) : null,
+    arrobas: venda.arrobas.toFixed(2),
+    preco_arroba: venda.price.toFixed(2),
+    receita: venda.revenue.toFixed(2),
+    custo_alocado: venda.allocatedCost.toFixed(2),
+    custo_por_cabeca: venda.costPerHead.toFixed(2),
+    margem_bruta: venda.grossMargin.toFixed(2),
+    despesas: venda.expenses.toFixed(2),
+    despesas_descricao: venda.expenseLines.map((linha) => linha.name).join(", ") || null,
+    margem_liquida: venda.netMargin.toFixed(2),
+    custo_por_arroba: venda.costPerArroba.toFixed(2),
+    ponto_de_equilibrio: venda.breakEven.toFixed(2),
+    animais: Array.from({ length: venda.heads }, (_, i) => venda.headsBefore - venda.heads + i + 1),
+    autor: venda.author,
+    observacao: null,
+    estornada_em: venda.reversed ? "2026-11-01T12:00:00Z" : null,
+    criado_em: "2026-11-01T12:00:00Z",
+  };
+}
+
+export function fakeSalesApi() {
+  return {
+    listarVendas: vi.fn(async (propriedadeId: string, registroId?: string) => {
+      const slugs = new Set(recordsForProperty(propriedadeId, { includeInactive: true }).map((r) => r.slug));
+      return sales
+        .filter((venda) => slugs.has(venda.recordSlug) && (!registroId || venda.recordSlug === registroId))
+        .map(demoParaVenda);
+    }),
+    listarCompradores: vi.fn(async () => [
+      { id: 1, nome: "Frigorífico União" },
+      { id: 2, nome: "José Carlos" },
+    ]),
+    registrarVenda: vi.fn(async (_p: string, registroId: string, dados: NovaVendaApi): Promise<VendaApi> => {
+      const record = getRecord(registroId);
+      const arrobas = dados.arrobas_carcaca ?? (Number(dados.peso_vivo_kg) * 0.5 / 15).toFixed(2);
+      return {
+        ...demoParaVenda(sales[0]),
+        id: 900,
+        registro_id: registroId as unknown as number,
+        registro: record?.name ?? "Lote",
+        data_venda: dados.data_venda,
+        quantidade: dados.quantidade,
+        comprador: dados.comprador,
+        arrobas,
+        preco_arroba: dados.preco_arroba,
+        receita: (Number(arrobas) * Number(dados.preco_arroba)).toFixed(2),
+      };
+    }),
   };
 }

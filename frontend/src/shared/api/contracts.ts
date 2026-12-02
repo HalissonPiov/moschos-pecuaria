@@ -96,6 +96,22 @@ export type RegistroApi = {
   custo_alocado: string;
   /** Custo do saldo ÷ cabeças no saldo; null sem saldo. */
   custo_por_cabeca: string | null;
+  /** Soma das receitas das vendas não estornadas (RN19). */
+  receita: string;
+  /** RN20 e RN23; null sem venda. */
+  margem_bruta: string | null;
+  /** RN21 e RN23; null sem venda. */
+  margem_liquida: string | null;
+  /** RN23: há venda e ainda há saldo. */
+  margem_parcial: boolean;
+  /** Rendimento de carcaça da propriedade (ADR 0007). */
+  rendimento_pct: string;
+  /** RN18: arrobas estimadas do saldo; null sem peso informado. */
+  arrobas_saldo: string | null;
+  /** RN24. */
+  custo_por_arroba_saldo: string | null;
+  /** RN25, sem as despesas de venda. */
+  ponto_de_equilibrio_saldo: string | null;
 };
 
 export type AnimalApi = {
@@ -224,3 +240,50 @@ export type NovaNotaApi = {
 };
 
 export type EdicaoDeNotaApi = { fornecedor: string; numero_documento: string | null };
+
+// Vendas e margens (RF20 a RF23, RN17 a RN25, RN32) ----------------------------------
+
+export type VendaApi = {
+  id: number;
+  registro_id: number;
+  registro: string;
+  data_venda: string;
+  quantidade: number;
+  comprador: string | null;
+  peso_vivo_kg: string | null;
+  arrobas_carcaca_informadas: string | null;
+  rendimento_pct: string | null;
+  arrobas: string;
+  preco_arroba: string;
+  receita: string;
+  custo_alocado: string;
+  custo_por_cabeca: string;
+  margem_bruta: string;
+  despesas: string;
+  despesas_descricao: string | null;
+  margem_liquida: string;
+  custo_por_arroba: string;
+  ponto_de_equilibrio: string;
+  /** Ordem dos animais vendidos no registro (RN32). */
+  animais: number[];
+  autor: string | null;
+  observacao: string | null;
+  estornada_em: string | null;
+  criado_em: string;
+};
+
+/** RF20 e RF21: peso vivo (convertido pelo rendimento) ou arrobas de carcaça, um dos dois. */
+export type NovaVendaApi = {
+  data_venda: string;
+  quantidade: number;
+  preco_arroba: string;
+  peso_vivo_kg: string | null;
+  arrobas_carcaca: string | null;
+  rendimento_pct: string | null;
+  comprador: string | null;
+  despesas: string;
+  despesas_descricao: string | null;
+  observacao: string | null;
+};
+
+export type CompradorApi = { id: number; nome: string };

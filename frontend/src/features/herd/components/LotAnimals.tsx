@@ -14,7 +14,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Beef, Check, ChevronDown, Edit3, Plus, Scale, Search, TrendingUp, X } from 'lucide-react'
-import { TODAY, decimal, salesForRecord, type LivestockRecord } from '@/shared/demo/data'
+import { decimal, salesForRecord, type LivestockRecord } from '@/shared/demo/data'
+import { hojeIso } from '@/features/herd/model'
 import { pastures, safraAnimals, type LotAnimal } from '@/shared/demo/livestock'
 import { recursoLigado } from '@/shared/config/recursos'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
@@ -84,7 +85,8 @@ const otherTags = [
 
 const normalizeTag = (tag: string) => tag.trim().replace(/^0+/, '')
 
-const TODAY_ISO = TODAY.split('/').reverse().join('-')
+/** Hoje, no fuso local: idade e datas de nascimento e pesagem. */
+const TODAY_ISO = hojeIso()
 
 function isoToBr(iso: string) {
   return iso ? iso.split('-').reverse().join('/') : ''

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { alterarAtivo, alterarSituacao, obterRegistro } from "@/features/herd/api";
 import { listarCustos } from "@/features/costs/api";
+import { listarVendas } from "@/features/sales/api";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
@@ -122,31 +123,73 @@ describe("Detalhe do lote: custos (pacote 5, RF18)", () => {
   });
 });
 
-describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
-  it("lote tem Visão geral, Animais e Custos; aba oculta na URL abre a Visão geral", async () => {
+describe("Detalhe do lote: vendas e margens (pacote 7)", () => {
+  it("o topo mostra a margem líquida parcial e o custo por arroba do saldo", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(numero("Margem líquida")).toBe("+R$21.501,33");
+    expect(numero("Custo por @ do saldo")).toBe("R$132,48/@");
+    expect(screen.getByText("parcial")).toBeInTheDocument();
+  });
+
+  it("a aba Vendas lista as vendas da API com receita, custo alocado e margem", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=vendas");
 
-    expect(abas()).toEqual(["Visão geral", "Animais", "Custos"]);
+    expect(listarVendas).toHaveBeenCalledWith("baixada", "lote-safra-24");
+    const venda = (await screen.findByText("VENDA EM 28/10/2026")).closest("section") as HTMLElement;
+    expect(within(venda).getByText(/custo alocado/i)).toBeInTheDocument();
+    expect(within(venda).getByText("Margem líquida")).toBeInTheDocument();
+    expect(within(venda).getByText(/animais #32/)).toBeInTheDocument();
+    // Simulador (A10), ofertas (C2) e cotação (8) ficam de fora.
+    expect(screen.queryByRole("button", { name: /simular venda/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/oferta de comprador/i)).not.toBeInTheDocument();
+  });
+
+  it("Registrar venda leva à venda com o lote já escolhido", async () => {
+    const { user, pathname, router } = await abrir("lote-bezerros-sul", "Lote Bezerros Sul", "?aba=vendas");
+
+    const vazio = (await screen.findByRole("heading", { name: "Nenhuma venda registrada" })).closest(
+      ".state-view",
+    ) as HTMLElement;
+    await user.click(within(vazio).getByRole("button", { name: "Registrar venda" }));
+
+    expect(pathname()).toBe("/fazenda/baixada/vendas");
+    const busca = new URLSearchParams(router.state.location.search);
+    expect(busca.get("acao")).toBe("registrar");
+    expect(busca.get("lote")).toBe("lote-bezerros-sul");
+  });
+
+  it("o Painel mostra o ponto de equilíbrio do saldo, sem a cotação (8)", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=painel");
+
+    expect(screen.getByText("Você precisa receber pelo menos")).toBeInTheDocument();
+    expect(screen.getByText(/despesas de venda \(frete, taxas\) ainda somam/i)).toBeInTheDocument();
+    expect(screen.queryByText(/cotação de referência:/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
+  it("lote tem Visão geral, Animais, Custos, Painel e Vendas; aba oculta abre a Visão geral", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=historico");
+
+    expect(abas()).toEqual(["Visão geral", "Animais", "Custos", "Painel", "Vendas"]);
     expect(screen.getByRole("tab", { name: "Visão geral" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("animal individual tem Visão geral e Custos", async () => {
+  it("animal individual não tem a aba Animais", async () => {
     await abrir("boi-047", "Boi 047", "?aba=animais");
 
-    expect(abas()).toEqual(["Visão geral", "Custos"]);
+    expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas"]);
   });
 
-  it("sem margem, custo por arroba, cotação, venda nem atividade recente", async () => {
+  it("sem cotação nem atividade recente", async () => {
     await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
 
-    expect(screen.queryByText("Margem líquida")).not.toBeInTheDocument();
-    expect(screen.queryByText("Custo por @ do saldo")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("region", { name: /comparativo com a cotação de referência/i }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/últimos acontecimentos/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/anotações|características livres|documentos anexos/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /vender/i })).not.toBeInTheDocument();
   });
 });
 
@@ -307,7 +350,7 @@ describe("Detalhe do lote: edição dos animais e pesagens (A3 e C1, quando liga
 });
 
 describe("Detalhe do lote: abas de outros pacotes (quando ligadas)", () => {
-  comRecursos("vendasDoLote", "movimentacoes");
+  comRecursos("movimentacoes");
 
   it("lote volta a ter as sete abas", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=custos");

@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { recursos } from "@/shared/config/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
 const base = "/fazenda/baixada";
@@ -66,13 +67,15 @@ describe("Painel financeiro do lote", () => {
     expect(comparativo).toHaveTextContent("R$ 185,52 / @ acima");
   });
 
-  it("\"Simular venda\" abre o simulador do mesmo lote", async () => {
+  it("\"Simular venda\" abre o simulador do mesmo lote (A10, quando ligado)", async () => {
+    recursos.simuladorDeVenda = true;
     const { user, router } = await abrirPainel();
 
     await user.click(screen.getByRole("button", { name: "Simular venda" }));
 
     expect(router.state.location.search).toBe("?aba=simulador&lote=lote-safra-24");
     expect(await screen.findByText("Simulação: não altera nenhum dado.")).toBeInTheDocument();
+    recursos.simuladorDeVenda = false;
   });
 
   it("lote vendido fica travado e sem custo por @ nem ações de venda", async () => {

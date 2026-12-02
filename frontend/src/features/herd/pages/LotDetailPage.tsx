@@ -54,7 +54,7 @@ import {
 } from '@/shared/demo/data'
 import { useCorrections } from '@/shared/demo/corrections'
 import { ApiError } from '@/shared/api/client'
-import type { AnimalApi, CustoApi } from '@/shared/api/contracts'
+import type { AnimalApi, CustoApi, VendaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import {
@@ -71,6 +71,8 @@ import LotMovements from '@/features/herd/components/LotMovements'
 import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } from '@/features/herd/api'
 import { useRegistro } from '@/features/herd/hooks'
 import { listarCustos } from '@/features/costs/api'
+import { listarVendas } from '@/features/sales/api'
+import { ordensDosAnimais, paraSaleRecord } from '@/features/sales/model'
 import {
   idade,
   idadeMedia,
@@ -92,7 +94,6 @@ const allTabs = [
 
 /** Abas visíveis na v1.0: cada uma aparece quando o pacote dela é integrado. */
 function tabOn(key: (typeof allTabs)[number][0]) {
-  if (key === 'painel' || key === 'vendas') return recursoLigado('vendasDoLote')
   if (key === 'movimentacoes' || key === 'historico') return recursoLigado('movimentacoes')
   return true
 }
@@ -207,9 +208,8 @@ function LotDetail({
   const tab = tabs.some(([key]) => key === requested) ? requested : 'geral'
   const linked = registro.tem_vinculos
   const sales = salesForRecord(record.slug)
-  const salesOn = recursoLigado('vendasDoLote')
   const quoteOn = recursoLigado('cotacaoNoLote')
-  const canSell = salesOn && record.balance > 0 && !record.inactive && !record.locked
+  const canSell = record.balance > 0 && !record.inactive && !record.locked
   const canBuy = record.balance > 0 && !record.inactive && !record.locked
 
   function changeTab(next: string) {
@@ -409,39 +409,35 @@ function LotDetail({
                 </small>
               }
             />
-            {salesOn && (
-              <LotNumber
-                label="Custo por @ do saldo"
-                amount={record.costPerArroba}
-                suffix=" / @"
-                note={
-                  <small>
-                    {record.costPerArroba !== null
-                      ? `custo do saldo ÷ ${decimal(record.balanceArrobas)} @ estimadas`
-                      : 'saldo zerado'}
-                  </small>
-                }
-              />
-            )}
-            {salesOn && (
-              <LotNumber
-                label="Margem líquida"
-                amount={marginValue}
-                signed
-                positive={marginValue !== null && marginValue > 0}
-                negative={marginValue !== null && marginValue < 0}
-                note={
-                  <>
-                    {marginValue === null && <small>sem venda ainda</small>}
-                    <MarginLabel
-                      balance={record.balance}
-                      hasSale={record.hasSale}
-                      onHelp={() => setHelpOpen(true)}
-                    />
-                  </>
-                }
-              />
-            )}
+            <LotNumber
+              label="Custo por @ do saldo"
+              amount={record.costPerArroba}
+              suffix=" / @"
+              note={
+                <small>
+                  {record.costPerArroba !== null
+                    ? `custo do saldo ÷ ${decimal(record.balanceArrobas)} @ estimadas`
+                    : 'saldo zerado'}
+                </small>
+              }
+            />
+            <LotNumber
+              label="Margem líquida"
+              amount={marginValue}
+              signed
+              positive={marginValue !== null && marginValue > 0}
+              negative={marginValue !== null && marginValue < 0}
+              note={
+                <>
+                  {marginValue === null && <small>sem venda ainda</small>}
+                  <MarginLabel
+                    balance={record.balance}
+                    hasSale={record.hasSale}
+                    onHelp={() => setHelpOpen(true)}
+                  />
+                </>
+              }
+            />
           </div>
         </header>
         <div className="lot-status-row">
@@ -503,7 +499,13 @@ function LotDetail({
           {tab === 'animais' && !individual && (
             <LotAnimals record={record} animals={registro.animais.map(paraLotAnimal)} />
           )}
-          {tab === 'painel' && <LotPanel record={record} onHelp={() => setHelpOpen(true)} />}
+          {tab === 'painel' && (
+            <LotPanel
+              record={record}
+              yieldPct={Number(registro.rendimento_pct)}
+              onHelp={() => setHelpOpen(true)}
+            />
+          )}
           {tab === 'vendas' && (
             <Sales
               record={record}
@@ -533,8 +535,11 @@ function LotDetail({
               </Button>
             )}
             {canSell && (
-              <Button icon={<TrendingUp />} onClick={() => changeTab('vendas')}>
-                Vender / Simular
+              <Button
+                icon={<TrendingUp />}
+                onClick={() => navigate(`${base}/vendas?acao=registrar&lote=${record.slug}`)}
+              >
+                Registrar venda
               </Button>
             )}
           </div>
@@ -963,8 +968,17 @@ function Costs({ record, onAll }: { record: LivestockRecord; onAll: () => void }
 // Painel
 // ---------------------------------------------------------------------------
 
-function LotPanel({ record, onHelp }: { record: LivestockRecord; onHelp: () => void }) {
+function LotPanel({
+  record,
+  yieldPct,
+  onHelp,
+}: {
+  record: LivestockRecord
+  yieldPct: number
+  onHelp: () => void
+}) {
   const margin = record.netMargin
+  const quoteOn = recursoLigado('cotacaoNoLote')
   return (
     <div className="lot-panel-grid">
       <section className="detail-panel panel-highlight">
@@ -1005,8 +1019,10 @@ function LotPanel({ record, onHelp }: { record: LivestockRecord; onHelp: () => v
         </strong>
         <p>
           {record.costPerArroba !== null && record.avgWeightKg
-            ? `${record.balance} × ${record.avgWeightKg} kg × ${DEFAULT_YIELD}% ÷ 15 = ${decimal(record.balanceArrobas)} @ · ${money(record.balanceCost)} ÷ ${decimal(record.balanceArrobas)} @`
-            : 'Sem animais no saldo'}
+            ? `${record.balance} × ${decimal(record.avgWeightKg, 0)} kg × ${decimal(yieldPct, 0)}% ÷ 15 = ${decimal(record.balanceArrobas)} @ · ${money(record.balanceCost)} ÷ ${decimal(record.balanceArrobas)} @`
+            : record.balance > 0
+              ? 'Informe o peso dos animais para estimar as arrobas do saldo.'
+              : 'Sem animais no saldo'}
         </p>
       </section>
       <section className={`detail-panel panel-highlight ${margin !== null && margin < 0 ? 'rb-negative' : ''}`}>
@@ -1037,11 +1053,13 @@ function LotPanel({ record, onHelp }: { record: LivestockRecord; onHelp: () => v
             <div className="scale-visual">
               <Scale aria-hidden="true" />
               <b>
-                Cotação de referência: {money(referenceQuote.value)} / @ (
-                {record.quoteDifference !== null && record.quoteDifference >= 0
-                  ? `${money(record.quoteDifference)} / @ acima`
-                  : `${money(Math.abs(record.quoteDifference ?? 0))} / @ abaixo`}
-                ). Despesas de venda (frete, taxas) ainda somam a este valor.
+                {quoteOn &&
+                  `Cotação de referência: ${money(referenceQuote.value)} / @ (${
+                    record.quoteDifference !== null && record.quoteDifference >= 0
+                      ? `${money(record.quoteDifference)} / @ acima`
+                      : `${money(Math.abs(record.quoteDifference ?? 0))} / @ abaixo`
+                  }). `}
+                Despesas de venda (frete, taxas) ainda somam a este valor.
               </b>
             </div>
           </>
@@ -1078,10 +1096,32 @@ function Sales({
   onSimulate: () => void
   onOffers: () => void
 }) {
-  const sales = salesForRecord(record.slug)
+  const { id: propertyId } = useActiveProperty()
+  const [vendas, setVendas] = useState<VendaApi[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const quoteOn = recursoLigado('cotacaoNoLote')
+  const offersOn = recursoLigado('ofertasDeCompradores')
+
+  useEffect(() => {
+    let active = true
+    listarVendas(propertyId, record.slug)
+      .then((lista) => active && setVendas(lista.filter((venda) => !venda.estornada_em)))
+      .catch(() => active && setFailed(true))
+    return () => {
+      active = false
+    }
+  }, [propertyId, record.slug, record.balance])
+
+  const sales = (vendas ?? []).map((venda) => paraSaleRecord(venda, record.balance))
   const canSell = record.balance > 0 && !record.locked && !record.inactive
   const vsQuote = lotOffer.price - referenceQuote.value
   const vsBreakEven = record.breakEven !== null ? lotOffer.price - record.breakEven : null
+  if (failed) {
+    return <StateView type="error" title="Não foi possível carregar as vendas" onAction={() => window.location.reload()} />
+  }
+  if (vendas === null) {
+    return <StateView type="loading" title="Buscando as vendas..." />
+  }
   return (
     <div className="sales-layout">
       {sales.length === 0 ? (
@@ -1091,7 +1131,7 @@ function Sales({
             title="Nenhuma venda registrada"
             text={
               canSell
-                ? 'Simule com a cotação de referência e registre a venda quando fechar negócio.'
+                ? 'Registre a venda quando fechar negócio: o custo alocado e as margens são calculados na hora.'
                 : 'Este registro não tem animais no saldo para vender.'
             }
             actionLabel={canSell ? 'Registrar venda' : ''}
@@ -1099,7 +1139,7 @@ function Sales({
           />
         </section>
       ) : (
-        sales.map((sale) => (
+        sales.map((sale, index) => (
           <section className="detail-panel" key={sale.id}>
             <div className="detail-panel__heading">
               <div>
@@ -1114,8 +1154,11 @@ function Sales({
               </span>
             </div>
             <p className="rb-muted-line">
-              {decimal(sale.arrobas)} @ × {money(sale.price)} / @ · peso vivo{' '}
-              {decimal(sale.liveWeight, 0)} kg · rendimento {sale.yieldRate}%
+              {decimal(sale.arrobas)} @ × {money(sale.price)} / @
+              {sale.liveWeight
+                ? ` · peso vivo ${decimal(sale.liveWeight, 0)} kg · rendimento ${decimal(sale.yieldRate, 0)}%`
+                : ' · arrobas de carcaça informadas'}
+              {vendas[index].animais.length > 0 && ` · animais ${ordensDosAnimais(vendas[index])}`}
             </p>
             <dl className="sale-numbers">
               <div>
@@ -1132,8 +1175,9 @@ function Sales({
               </div>
               <div>
                 <dt>
-                  Despesas da venda (
-                  {sale.expenseLines.map((line) => `${line.name.toLowerCase()} ${money(line.value)}`).join(', ')})
+                  Despesas da venda
+                  {sale.expenseLines.length > 0 &&
+                    ` (${sale.expenseLines.map((line) => line.name.toLowerCase()).join(', ')})`}
                 </dt>
                 <dd>− {money(sale.expenses)}</dd>
               </div>
@@ -1158,19 +1202,27 @@ function Sales({
       {canSell && (
         <aside className="sale-cta">
           <TrendingUp aria-hidden="true" />
-          <h2>Quer vender mais animais?</h2>
-          <p>Simule com a cotação de referência antes de decidir.</p>
+          <h2>{sales.length ? 'Quer vender mais animais?' : 'Pronto para vender?'}</h2>
+          <p>
+            {record.breakEven !== null
+              ? `Para não ter prejuízo, a arroba precisa valer pelo menos ${money(record.breakEven)}, mais as despesas da venda.`
+              : 'Informe o peso dos animais para ver o preço mínimo da arroba.'}
+          </p>
           <Button onClick={() => onSale()}>Registrar venda</Button>
-          <Button variant="secondary" onClick={onSimulate}>
-            Simular venda
-          </Button>
-          <small>
-            Cotação registrada: {money(referenceQuote.value)} / @ · {referenceQuote.market} ·{' '}
-            {referenceQuote.date}
-          </small>
+          {recursoLigado('simuladorDeVenda') && (
+            <Button variant="secondary" onClick={onSimulate}>
+              Simular venda
+            </Button>
+          )}
+          {quoteOn && (
+            <small>
+              Cotação registrada: {money(referenceQuote.value)} / @ · {referenceQuote.market} ·{' '}
+              {referenceQuote.date}
+            </small>
+          )}
         </aside>
       )}
-      {canSell && vsBreakEven !== null && (
+      {offersOn && canSell && vsBreakEven !== null && (
         <section className="lot-offer-block">
           <div>
             <span className="eyebrow">OFERTA DE COMPRADOR · {lotOffer.date}</span>

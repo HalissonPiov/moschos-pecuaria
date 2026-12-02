@@ -36,6 +36,8 @@ export default defineConfig(({ mode }) => {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
       include: ["src/**/*.test.{ts,tsx}"],
+      // As telas renderizam o app inteiro; em paralelo, um teste longo passa dos 5 s padrão.
+      testTimeout: 15000,
       restoreMocks: true,
     },
   };
