@@ -5,9 +5,10 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.application.herd.casos_de_uso import RegistroComAnimais
-from app.domain.costs.regras import custo_por_cabeca
+from app.domain.costs.regras import custo_do_saldo, custo_por_cabeca
 from app.domain.herd.enums import ModoRegistro, OrigemRegistro, Sexo, SituacaoProducao
 from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
+from app.domain.sales.regras import indicadores_do_saldo
 from app.infrastructure.repositories.registros import AnimalDoRegistro, RegistroResumo
 
 
@@ -86,10 +87,28 @@ class RegistroOut(BaseModel):
         description="Custo que saiu com as vendas não estornadas (RN17)."
     )
     custo_por_cabeca: Decimal | None = Field(description="Custo do saldo ÷ cabeças no saldo.")
+    receita: Decimal = Field(description="Soma das receitas das vendas não estornadas (RN19).")
+    margem_bruta: Decimal | None = Field(description="RN20 e RN23; nula sem venda.")
+    margem_liquida: Decimal | None = Field(description="RN21 e RN23; nula sem venda.")
+    margem_parcial: bool = Field(description="RN23: há venda e ainda há saldo.")
+    rendimento_pct: Decimal = Field(description="Rendimento de carcaça da propriedade (ADR 0007).")
+    arrobas_saldo: Decimal | None = Field(description="RN18: arrobas estimadas do saldo.")
+    custo_por_arroba_saldo: Decimal | None = Field(description="RN24.")
+    ponto_de_equilibrio_saldo: Decimal | None = Field(description="RN25, sem as despesas.")
 
     @classmethod
     def de(cls, resumo: RegistroResumo) -> "RegistroOut":
         r = resumo.registro
+        bruta = resumo.receita - resumo.custo_alocado if resumo.tem_venda else None
+        saldo = (
+            indicadores_do_saldo(
+                custo_do_saldo(resumo.custo_acumulado, resumo.custo_alocado),
+                resumo.peso_saldo_kg,
+                resumo.rendimento_pct,
+            )
+            if resumo.saldo > 0
+            else None
+        )
         return cls(
             id=r.id,
             identificacao=r.identificacao,
@@ -112,6 +131,14 @@ class RegistroOut(BaseModel):
             custo_por_cabeca=custo_por_cabeca(
                 resumo.custo_acumulado, resumo.custo_alocado, resumo.saldo
             ),
+            receita=resumo.receita,
+            margem_bruta=bruta,
+            margem_liquida=None if bruta is None else bruta - resumo.despesas_venda,
+            margem_parcial=resumo.tem_venda and resumo.saldo > 0,
+            rendimento_pct=resumo.rendimento_pct,
+            arrobas_saldo=saldo.arrobas if saldo else None,
+            custo_por_arroba_saldo=saldo.custo_por_arroba if saldo else None,
+            ponto_de_equilibrio_saldo=saldo.ponto_de_equilibrio if saldo else None,
         )
 
 

@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
+from app.application.sales.casos_de_uso import recalcular_custo_alocado
 from app.domain.costs.enums import NaturezaCusto
 from app.domain.costs.regras import compra_realizada
 from app.domain.herd.regras import StatusRegistro
@@ -194,6 +195,8 @@ def preparar_custos(
         )
     session.add_all(custos)
     session.flush()
+    for registro_id in {custo.registro_estoque_id for custo in custos}:
+        recalcular_custo_alocado(session, registro_id)  # ADR 0004
     return custos
 
 
@@ -245,6 +248,7 @@ def editar_custo(
     custo.descricao = dados.descricao
     custo.valor = dados.valor
     custo.categoria_custo_id = dados.categoria_id
+    recalcular_custo_alocado(session, custo.registro_estoque_id)  # ADR 0004
     session.commit()
     return CustoRepository(session).obter(propriedade_id, custo_id)  # type: ignore[return-value]
 
@@ -253,5 +257,6 @@ def estornar_custo(session: Session, propriedade_id: int, custo_id: int) -> Cust
     """RF16: o estorno tira o valor do custo do registro e mantém o lançamento no histórico."""
     detalhado = _custo_editavel(session, propriedade_id, custo_id)
     detalhado.custo.estornado_em = datetime.now(UTC)
+    recalcular_custo_alocado(session, detalhado.registro_id)  # ADR 0004
     session.commit()
     return CustoRepository(session).obter(propriedade_id, custo_id)  # type: ignore[return-value]

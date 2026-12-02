@@ -223,10 +223,12 @@ def test_compra_recusa_registro_inativo(fazenda: Fazenda) -> None:
 # Custo acumulado (RF18, RN10, RN16, RN17) -------------------------------------
 
 
-def _vender(session: Session, registro_id: int, cabecas: int, custo_alocado: str) -> None:
+def _vender(
+    session: Session, registro_id: int, cabecas: int, custo_alocado: str, dia: date | None = None
+) -> None:
     venda = Venda(
         registro_estoque_id=registro_id,
-        data_venda=date.today(),
+        data_venda=dia or date.today(),
         quantidade_cabecas=cabecas,
         arrobas_carcaca_informadas=Decimal(50),
         arrobas_vendidas=Decimal(50),
@@ -267,8 +269,12 @@ def test_custo_acumulado_soma_aquisicao_e_custos_por_categoria(fazenda: Fazenda)
 def test_exemplo_da_rn17_no_lote(fazenda: Fazenda, session: Session) -> None:
     """Critério de aceitação (seção 6, passos 5 e 6): vende 3, lança mais R$ 700, R$ 600/cabeça."""
     lote = fazenda.registro()
-    fazenda.comprar((lote["id"], "Alimentação", "5000"))
-    _vender(session, lote["id"], 3, "1500")
+    hoje = date.today()
+    fazenda.comprar(
+        (lote["id"], "Alimentação", "5000"), data=(hoje - timedelta(days=2)).isoformat()
+    )
+    _vender(session, lote["id"], 3, "1500", hoje - timedelta(days=1))
+    # A compra recalcula o custo alocado (ADR 0004); a venda de ontem continua com R$ 1.500.
     fazenda.comprar((lote["id"], "Sanidade", "700"))
 
     detalhe = fazenda.get(f"/records/{lote['id']}").json()

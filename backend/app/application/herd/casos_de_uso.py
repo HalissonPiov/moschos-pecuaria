@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
+from app.application.sales.casos_de_uso import recalcular_custo_alocado
 from app.domain.herd.enums import ModoRegistro, OrigemRegistro, Sexo, SituacaoProducao
 from app.domain.herd.regras import (
     StatusRegistro,
@@ -21,6 +22,7 @@ from app.infrastructure.repositories.registros import (
     RegistroRepository,
     RegistroResumo,
 )
+from app.infrastructure.repositories.vendas import VendaRepository
 
 
 class RegistroNaoEncontrado(NaoEncontrado):
@@ -212,10 +214,20 @@ def editar_registro(
     _validar_dados(dados, hoje)
     _identificacao_livre(repositorio, propriedade_id, dados.identificacao, registro_id)
     registro = resumo.registro
+    primeira_venda = min(
+        (venda.data_venda for venda in VendaRepository(session).vendas_ativas(registro_id)),
+        default=None,
+    )
+    if primeira_venda and dados.data_formacao > primeira_venda:
+        raise DadosInvalidos(
+            "data_formacao", "A formação não pode ficar depois da primeira venda do registro."
+        )
     registro.identificacao = dados.identificacao
     registro.data_formacao = dados.data_formacao
     registro.origem = dados.origem
     registro.custo_aquisicao = dados.custo_aquisicao
+    # ADR 0004: a aquisição muda o custo alocado das vendas já feitas.
+    recalcular_custo_alocado(session, registro_id)
     _salvar(session)
     return obter_registro(session, propriedade_id, registro_id)
 
