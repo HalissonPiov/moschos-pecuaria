@@ -35,9 +35,8 @@ describe("estrutura do app", () => {
     await user.click(seletor.getByRole("button", { name: /sítio serra bonita/i }));
 
     expect(pathname()).toBe("/fazenda/serra-bonita/resumo");
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Agora você está na Sítio Serra Bonita.",
-    );
+    // O estado vazio do Resumo também é um "status"; o aviso é procurado pelo texto.
+    expect(await screen.findByText("Agora você está na Sítio Serra Bonita.")).toBeInTheDocument();
     expect(
       screen.getAllByRole("button", { name: /^propriedade · gestor\s*sítio serra bonita/i })[0],
     ).toBeInTheDocument();
@@ -50,9 +49,8 @@ describe("estrutura do app", () => {
     await user.click(seletor.getByRole("button", { name: /fazenda cedro alto/i }));
 
     expect(pathname()).toBe("/fazenda/cedro-alto/resumo");
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Agora você está na Fazenda Cedro Alto.",
-    );
+    // O estado vazio do Resumo também é um "status"; o aviso é procurado pelo texto.
+    expect(await screen.findByText("Agora você está na Fazenda Cedro Alto.")).toBeInTheDocument();
   });
 
   it("Sair volta para a tela de acesso", async () => {

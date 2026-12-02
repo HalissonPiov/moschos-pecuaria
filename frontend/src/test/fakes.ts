@@ -18,6 +18,7 @@ import type {
   CotacaoRegistradaApi,
   NovaCotacaoApi,
   ReferenciaApi,
+  ResumoApi,
   NovoRegistroApi,
   SituacaoProducao,
   StatusRegistro,
@@ -25,6 +26,7 @@ import type {
 } from "@/shared/api/contracts";
 import {
   getRecord,
+  propertyTotalsFor,
   isPropertyId,
   listableProperties,
   properties,
@@ -571,5 +573,42 @@ function salvarCotacaoFalsa(id: number | null, dados: NovaCotacaoApi): CotacaoRe
     fonte: dados.fonte,
     criado_em: "2026-11-20T12:00:00Z",
     substituida: Boolean(repetida),
+  };
+}
+
+/** Resumo da Baixada a partir dos dados de demonstração (54 cabeças, R$ 122.372,48). */
+export function fakeDashboardApi() {
+  return {
+    obterResumo: vi.fn(async (propriedadeId: string): Promise<ResumoApi> => {
+      const totais = propertyTotalsFor(propriedadeId);
+      const ativos = recordsForProperty(propriedadeId);
+      const comSaldo = ativos.filter((r) => r.balance > 0);
+      const categorias = new Map<string, number>();
+      comSaldo.forEach((r) =>
+        r.costsByCategory
+          .filter((linha) => linha.kind === "custo")
+          .forEach((linha) => categorias.set(linha.category, (categorias.get(linha.category) ?? 0) + linha.value)),
+      );
+      const contar = (status: StatusRegistro) =>
+        ativos.filter((r) => statusDaApi[r.status] === status).length;
+      return {
+        cabecas_em_estoque: totais.stockHeads,
+        registros_com_saldo: comSaldo.length,
+        registros_por_status: {
+          em_producao: contar("em_producao"),
+          pronto_para_venda: contar("pronto_para_venda"),
+          parcialmente_vendido: contar("parcialmente_vendido"),
+          vendido: contar("vendido"),
+          encerrado: contar("encerrado"),
+        },
+        custos_do_mes: { inicio: "2026-11-01", total: "2184.70", quantidade: 1 },
+        custo_acumulado: totais.accumulatedCost.toFixed(2),
+        margem_liquida: totais.salesCount ? totais.salesNetMargin.toFixed(2) : null,
+        margem_parcial: ativos.some((r) => r.hasSale && r.balance > 0),
+        custos_por_categoria: Array.from(categorias.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([categoria, valor]) => ({ categoria, valor: valor.toFixed(2) })),
+      };
+    }),
   };
 }
