@@ -125,13 +125,23 @@ describe("Rebanho: custos no cartão (pacote 5)", () => {
 });
 
 describe("Rebanho: partes de outros pacotes ficam ocultas", () => {
-  it("cartão não mostra cotação, pasto nem ações de venda e painel", async () => {
-    await abrir();
+  it("cartão tem Painel e Vender (7), sem cotação (8) nem pasto (A3)", async () => {
+    const { user, pathname, router } = await abrir();
 
     const boi = cartao("Boi 047");
     expect(boi.queryByText(/equilíbrio/i)).not.toBeInTheDocument();
     expect(boi.queryByText("Piquete 3")).not.toBeInTheDocument();
-    expect(boi.queryByRole("button", { name: /painel|vender|vendas/i })).not.toBeInTheDocument();
+    expect(boi.getByRole("button", { name: /painel/i })).toBeInTheDocument();
+    await user.click(boi.getByRole("button", { name: /vender/i }));
+
+    expect(pathname()).toBe("/fazenda/baixada/vendas");
+    expect(new URLSearchParams(router.state.location.search).get("lote")).toBe("boi-047");
+  });
+
+  it("registro vendido leva às vendas dele", async () => {
+    await abrir("?status=Vendido");
+
+    expect(cartao("Lote Recria 23").getByRole("button", { name: /vendas/i })).toBeInTheDocument();
   });
 
   it("não há pastos (A3)", async () => {
@@ -205,16 +215,12 @@ describe("Rebanho: inativos (RN04)", () => {
   });
 });
 
-describe("Rebanho: com os pacotes 7 e A3 ligados", () => {
-  comRecursos("vendasDoLote", "pastos");
+describe("Rebanho: com pastos (A3) ligados", () => {
+  comRecursos("pastos");
 
-  it("o cartão volta a ter as ações de painel e venda", async () => {
+  it("volta o botão Pastos", async () => {
     await abrir();
 
-    const bezerros = cartao("Lote Bezerros Sul");
-    expect(bezerros.getByRole("button", { name: /custos/i })).toBeInTheDocument();
-    expect(bezerros.getByRole("button", { name: /painel/i })).toBeInTheDocument();
-    expect(bezerros.getByRole("button", { name: /vender/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pastos" })).toBeInTheDocument();
   });
 });

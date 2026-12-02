@@ -16,7 +16,6 @@ export const recursos = {
   anotacoesDoLote: false, // M5
   corDaCategoria: false, // M6
   telefoneDoUsuario: false, // M7
-  vendasDoLote: false, // 7: vender, vendas, painel e margem do lote
   cotacaoNoLote: false, // 8: comparativo com a cotação de referência
   parametrosDaPropriedade: false, // A2
   situacaoDePagamento: false, // A2: pago ou a pagar, vencimentos e aba A pagar
@@ -30,6 +29,9 @@ export const recursos = {
   sugestaoPorFornecedor: false, // A12
   rascunhoDaCompra: false, // A14: rascunho e aviso de conexão
   correcaoJustificada: false, // A13
+  edicaoDeVendas: false, // A1: editar e estornar vendas
+  simuladorDeVenda: false, // A10
+  ofertasDeCompradores: false, // C2
   gestaoDeMembros: false, // A5: membros, convites, inativar propriedade e alterar titular
   pesagens: false, // C1
   relatorios: false, // C3

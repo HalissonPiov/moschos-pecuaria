@@ -16,6 +16,8 @@ from app.infrastructure.database.models import (
     Custo,
     MovimentacaoEstoque,
     OfertaFrigorifico,
+    Pesagem,
+    Propriedade,
     Recorrencia,
     RegistroEstoque,
     Venda,
@@ -94,6 +96,49 @@ _custo_alocado = (
     .scalar_subquery()
 )
 
+_vendas_ativas = and_(Venda.registro_estoque_id == RegistroEstoque.id, Venda.estornada_em.is_(None))
+# RN19: receita de cada venda arredondada em centavos, como no resultado da venda.
+_receita = (
+    select(func.coalesce(func.sum(func.round(Venda.arrobas_vendidas * Venda.preco_arroba, 2)), 0))
+    .where(_vendas_ativas)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+_despesas = (
+    select(func.coalesce(func.sum(Venda.despesas_venda), 0))
+    .where(_vendas_ativas)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+# Peso atual de cada animal em estoque: a última pesagem (C1) ou o peso inicial (RN24).
+_peso_atual = func.coalesce(
+    select(Pesagem.peso_kg)
+    .where(Pesagem.animal_id == Animal.id)
+    .order_by(Pesagem.data_pesagem.desc(), Pesagem.id.desc())
+    .limit(1)
+    .correlate(Animal)
+    .scalar_subquery(),
+    Animal.peso_inicial_kg,
+)
+_peso_saldo = (
+    select(func.sum(_peso_atual))
+    .where(Animal.registro_estoque_id == RegistroEstoque.id, _em_estoque)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+_pesados_saldo = (
+    select(func.count(_peso_atual))
+    .where(Animal.registro_estoque_id == RegistroEstoque.id, _em_estoque)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+_rendimento = (
+    select(Propriedade.rendimento_carcaca_pct)
+    .where(Propriedade.id == RegistroEstoque.propriedade_id)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+
 # Mesma tabela da função status_do_registro (domain/herd/regras.py).
 STATUS_SQL = case(
     (and_(_tem_venda, _saldo == 0), literal(StatusRegistro.VENDIDO.value)),
@@ -116,6 +161,11 @@ class RegistroResumo:
     custo_acumulado: Decimal
     custo_alocado: Decimal
     aquisicao_entradas: Decimal
+    receita: Decimal
+    despesas_venda: Decimal
+    peso_saldo_kg: Decimal | None
+    """Peso vivo estimado do saldo: média dos animais com peso × cabeças no saldo."""
+    rendimento_pct: Decimal
 
 
 @dataclass(frozen=True)
@@ -148,6 +198,11 @@ class RegistroRepository:
             CUSTO_ACUMULADO_SQL.label("custo_acumulado"),
             _custo_alocado.label("custo_alocado"),
             _aquisicao_entradas.label("aquisicao_entradas"),
+            _receita.label("receita"),
+            _despesas.label("despesas"),
+            _peso_saldo.label("peso_saldo"),
+            _pesados_saldo.label("pesados_saldo"),
+            _rendimento.label("rendimento"),
         )
 
     @staticmethod
@@ -164,6 +219,14 @@ class RegistroRepository:
             custo_acumulado=Decimal(linha.custo_acumulado),
             custo_alocado=Decimal(linha.custo_alocado),
             aquisicao_entradas=Decimal(linha.aquisicao_entradas),
+            receita=Decimal(linha.receita),
+            despesas_venda=Decimal(linha.despesas),
+            peso_saldo_kg=(
+                Decimal(linha.peso_saldo) / linha.pesados_saldo * linha.saldo
+                if linha.pesados_saldo
+                else None
+            ),
+            rendimento_pct=linha.rendimento,
         )
 
     def listar(

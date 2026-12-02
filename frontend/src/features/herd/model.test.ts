@@ -32,6 +32,14 @@ const registro: Registro = {
   custo_acumulado: "48000.00",
   custo_alocado: "12000.00",
   custo_por_cabeca: "5142.86",
+  receita: "60000.00",
+  margem_bruta: "48000.00",
+  margem_liquida: "47500.00",
+  margem_parcial: true,
+  rendimento_pct: "50.00",
+  arrobas_saldo: "105.00",
+  custo_por_arroba_saldo: "342.86",
+  ponto_de_equilibrio_saldo: "342.86",
 };
 
 describe("modelo do rebanho", () => {
@@ -56,8 +64,12 @@ describe("modelo do rebanho", () => {
       balanceCost: 36000,
       costPerHead: 5142.86,
       costsByCategory: [],
-      // Vendas e cotação chegam com os pacotes 7 e 8.
-      netMargin: null,
+      netMargin: 47500,
+      marginPartial: true,
+      balanceArrobas: 105,
+      costPerArroba: 342.86,
+      breakEven: 342.86,
+      // A comparação com a cotação chega com o pacote 8.
       quoteDifference: null,
     });
     expect(paraLivestockRecord({ ...registro, status: "vendido" }, "12").locked).toBe(true);

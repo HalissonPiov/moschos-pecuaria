@@ -377,7 +377,6 @@ function HerdCard({
   onSell: () => void
   onReactivate: () => void
 }) {
-  const salesOn = recursoLigado('vendasDoLote')
   const difference = recursoLigado('cotacaoNoLote') ? item.quoteDifference : null
   const tone = difference === null ? null : difference < 0 ? 'loss' : difference > 0 ? 'gain' : 'even'
   const pastureList = recordPastures(item)
@@ -447,18 +446,16 @@ function HerdCard({
           <CircleDollarSign aria-hidden="true" />
           Custos
         </button>
-        {salesOn && (
-          <button type="button" onClick={onPanel}>
-            <BarChart3 aria-hidden="true" />
-            Painel
-          </button>
-        )}
+        <button type="button" onClick={onPanel}>
+          <BarChart3 aria-hidden="true" />
+          Painel
+        </button>
         {item.inactive ? (
           <button type="button" onClick={onReactivate}>
             <Power aria-hidden="true" />
             Reativar
           </button>
-        ) : !salesOn ? null : item.balance > 0 ? (
+        ) : item.balance > 0 ? (
           <button type="button" onClick={onSell}>
             <Beef aria-hidden="true" />
             Vender

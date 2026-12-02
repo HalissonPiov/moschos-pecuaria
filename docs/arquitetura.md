@@ -98,7 +98,7 @@ Os recursos devem respeitar a propriedade como fronteira:
 | Propriedades | GET/POST properties, GET/PATCH properties/{id}, membros e convites (aceite em invites/{token}; incluir invites na lista de caminhos da API quando o A5 entrar) |
 | Rebanho | GET/POST properties/{id}/records, GET/PATCH/DELETE records/{id}, PUT records/{id}/situacao e records/{id}/ativo (pacote 4); pastos, movimentações e pesagens depois |
 | Custos | GET/POST categories, PATCH/DELETE categories/{id}, PUT categories/{id}/ativa, GET suppliers, POST purchases (uma compra, um custo por item), GET costs, PATCH costs/{id} e POST costs/{id}/estorno (pacote 5); POST invoices (multipart: foto e dados, cria a nota e os custos), GET invoices, GET/PUT invoices/{id}/photo, PATCH e DELETE invoices/{id} (pacote 6); recorrências e projeção depois |
-| Vendas | compradores, vendas, ofertas e simulações por registro |
+| Vendas | POST records/{id}/sales (venda total ou parcial, animais escolhidos na ordem de cadastro), GET sales e GET buyers (pacote 7); editar e estornar (A1), ofertas e simulações depois |
 | Mercado | cotações manuais e cotação de referência |
 | Painel | resumo da propriedade |
 
@@ -110,7 +110,7 @@ Os erros de regra seguem o formato do FastAPI (`detail` com a mensagem) e, quand
 
 - O saldo de cabeças é derivado dos animais sem venda e sem baixa e nunca fica negativo (RN03).
 - Venda e baixa vinculam os animais que saíram, com seleção automática quando nenhum animal tem dados individuais (RN32); o estorno os devolve ao saldo (RN34).
-- Venda parcial segue a RN17. O custo alocado é gravado na venda e recalculado por um serviço de domínio sempre que um custo, venda ou baixa o afete.
+- Venda parcial segue a RN17. O custo alocado é gravado na venda e recalculado pela função pura `alocar_custos` (domain/sales/regras.py), que percorre os eventos do registro por data: custos e entradas antes das saídas no mesmo dia, e a venda que zera o saldo leva o custo restante. Lançar, editar ou estornar um custo, registrar uma venda e mudar a aquisição ou a formação do registro chamam o recálculo na mesma transação (ADR 0004).
 - Só a decisão do produtor ("Em produção" ou "Pronto para venda") é gravada, na coluna `situacao_producao`. "Parcialmente vendido", "Vendido" e "Encerrado" (saldo zero sem venda, isto é, todos os animais baixados) são calculados a partir do saldo e das vendas não estornadas, por consulta ou view, de modo que o estorno de uma venda não perde a decisão original (RN02).
 - Custo previsto não entra no custo acumulado; custo realizado entra mesmo a pagar.
 - Venda total bloqueia edição sem justificativa registrada.

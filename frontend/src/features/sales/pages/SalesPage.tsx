@@ -39,7 +39,13 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import AppShell from '@/shared/layout/AppShell'
-import { AnimalExitSelector } from '@/features/herd/components/LotMovements'
+import { ApiError } from '@/shared/api/client'
+import type { VendaApi } from '@/shared/api/contracts'
+import { recursoLigado } from '@/shared/config/recursos'
+import { listarRegistros, type Registro } from '@/features/herd/api'
+import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
+import { listarCompradores, listarVendas, registrarVenda } from '@/features/sales/api'
+import { ordensDosAnimais, paraSaleRecord } from '@/features/sales/model'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import {
   DEFAULT_YIELD,
@@ -177,25 +183,53 @@ const periodOptions = [
 // Página
 // ---------------------------------------------------------------------------
 
+/** Sub-abas visíveis: Simulador (A10) e Ofertas (C2) aparecem quando os pacotes chegarem. */
+function salesTabs(): [string, string][] {
+  return [
+    ['registradas', 'Registradas'],
+    ...(recursoLigado('simuladorDeVenda') ? [['simulador', 'Simulador'] as [string, string]] : []),
+    ...(recursoLigado('ofertasDeCompradores') ? [['ofertas', 'Ofertas'] as [string, string]] : []),
+  ]
+}
+
 export default function SalesPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const tab = params.get('aba') || 'registradas'
+  const tabs = salesTabs()
+  const requested = params.get('aba') || 'registradas'
+  const tab = tabs.some(([key]) => key === requested) ? requested : 'registradas'
   const action = params.get('acao')
-  const estado = params.get('estado') as 'loading' | 'error' | 'empty' | null
-  const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null)
+  const [toast, setToast] = useState<{ message: string; undo?: () => void; tone?: 'error' } | null>(null)
   const [helpOpen, setHelpOpen] = useState(false)
   const [offers, setOffers] = useState<Offer[]>(initialOffers)
   const { base, id, found } = useActiveProperty()
+  const [load, setLoad] = useState<'loading' | 'error' | 'ready'>('loading')
+  const [attempt, setAttempt] = useState(0)
+  const [vendas, setVendas] = useState<VendaApi[]>([])
+  const [registros, setRegistros] = useState<Registro[]>([])
+  const [compradores, setCompradores] = useState<string[]>([])
 
-  // Venda de lote vendido (travado) não abre para edição: fica no detalhe com "Corrigir com justificativa".
-  const editingSale =
-    action === 'editar'
-      ? sales.find(
-          (sale) => sale.id === params.get('venda') && !getRecord(sale.recordSlug)?.locked,
-        )
-      : undefined
-  const registerOpen = action === 'registrar' || Boolean(editingSale)
+  useEffect(() => {
+    if (!found) return
+    let active = true
+    setLoad('loading')
+    Promise.all([listarVendas(id), listarRegistros(id), listarCompradores(id)])
+      .then(([lista, regs, comps]) => {
+        if (!active) return
+        setVendas(lista)
+        setRegistros(regs)
+        setCompradores(comps.map((comprador) => comprador.nome))
+        setLoad('ready')
+      })
+      .catch(() => active && setLoad('error'))
+    return () => {
+      active = false
+    }
+  }, [id, found, attempt])
+
+  // Editar venda é o A1; até lá, só registrar.
+  const editingSale = undefined
+  const registerOpen = action === 'registrar'
   const prefill: SalePrefill = {
     slug: params.get('lote') || undefined,
     price: Number(params.get('preco')) || undefined,
@@ -247,11 +281,7 @@ export default function SalesPage() {
     )
   }
 
-  const retry = () => {
-    const next = new URLSearchParams(params)
-    next.delete('estado')
-    setParams(next)
-  }
+  const retry = () => setAttempt((value) => value + 1)
 
   return (
     <AppShell>
@@ -260,18 +290,14 @@ export default function SalesPage() {
           <div>
             <span className="eyebrow">NEGOCIAÇÃO EM ARROBAS</span>
             <h1>Vendas</h1>
-            <p>Registre vendas, teste cenários e compare ofertas.</p>
+            <p>Registre vendas e acompanhe a margem de cada lote.</p>
           </div>
           <Button icon={<TrendingUp aria-hidden="true" />} onClick={() => openRegister()}>
             Registrar venda
           </Button>
         </header>
         <nav className="cost-tabs sales-tabs" role="tablist" aria-label="Áreas de vendas">
-          {[
-            ['registradas', 'Registradas'],
-            ['simulador', 'Simulador'],
-            ['ofertas', 'Ofertas'],
-          ].map(([key, label]) => (
+          {tabs.map(([key, label]) => (
             <button
               key={key}
               role="tab"
@@ -283,18 +309,18 @@ export default function SalesPage() {
             </button>
           ))}
         </nav>
-        {estado === 'loading' || estado === 'error' ? (
+        {load === 'loading' || load === 'error' ? (
           <StateView
-            type={estado}
-            title={estado === 'loading' ? 'Buscando as vendas…' : undefined}
+            type={load}
+            title={load === 'loading' ? 'Buscando as vendas…' : undefined}
             onAction={retry}
           />
         ) : (
           <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
             {tab === 'registradas' && (
               <RegisteredSales
-                propertyId={id}
-                forceEmpty={estado === 'empty'}
+                vendas={vendas}
+                registros={registros}
                 hideDetail={registerOpen}
                 onRegister={() => openRegister()}
                 onHelp={() => setHelpOpen(true)}
@@ -304,7 +330,7 @@ export default function SalesPage() {
             {tab === 'simulador' && (
               <Simulator
                 propertyId={id}
-                forceEmpty={estado === 'empty'}
+                forceEmpty={false}
                 onRegister={openRegister}
                 onHelp={() => setHelpOpen(true)}
               />
@@ -312,7 +338,7 @@ export default function SalesPage() {
             {tab === 'ofertas' && (
               <Offers
                 propertyId={id}
-                offers={estado === 'empty' ? [] : offers}
+                offers={offers}
                 setOffers={setOffers}
                 onRegister={openRegister}
                 onToast={(message) => setToast({ message })}
@@ -321,25 +347,28 @@ export default function SalesPage() {
           </motion.div>
         )}
       </div>
-      {registerOpen && (
+      {registerOpen && load === 'ready' && (
         <RegisterSale
           key={registerKey}
           propertyId={id}
           base={base}
           prefill={prefill}
           editing={editingSale}
+          registros={registros}
+          compradores={compradores}
           step={params.get('passo') === '2' ? 2 : 1}
           onStep={setStep}
-          failFirstSave={params.get('envio') === 'erro'}
           onClose={closeRegister}
           onSaved={(message) => {
             closeRegister()
             setToast({ message })
+            retry()
           }}
         />
       )}
       <Toast
         message={toast?.message ?? null}
+        tone={toast?.tone}
         action={toast?.undo ? { label: 'Desfazer', onClick: toast.undo } : undefined}
         onClose={() => setToast(null)}
       />
@@ -353,26 +382,35 @@ export default function SalesPage() {
 // ---------------------------------------------------------------------------
 
 function RegisteredSales({
-  propertyId,
-  forceEmpty,
+  vendas,
+  registros,
   hideDetail,
   onRegister,
   onHelp,
   onToast,
 }: {
-  propertyId: string
-  forceEmpty: boolean
+  vendas: VendaApi[]
+  registros: Registro[]
   hideDetail: boolean
   onRegister: () => void
   onHelp: () => void
   onToast: (toast: { message: string; undo?: () => void }) => void
 }) {
   const [params, setParams] = useSearchParams()
+  const { id: propertyId } = useActiveProperty()
   const [reversedIds, setReversedIds] = useState<string[]>([])
   const [reverseTarget, setReverseTarget] = useState<SaleRecord | null>(null)
-  const propertyRecords = recordsForProperty(propertyId, { includeInactive: true })
-  const slugs = new Set(propertyRecords.map((record) => record.slug))
-  const propertySales = forceEmpty ? [] : sales.filter((sale) => slugs.has(sale.recordSlug))
+  const editOn = recursoLigado('edicaoDeVendas')
+  const records = registros.map((registro) => paraLivestockRecord(registro, propertyId))
+  const recordOf = (slug: string) => records.find((record) => record.slug === slug)
+  const propertySales = vendas.map((venda) =>
+    paraSaleRecord(venda, recordOf(String(venda.registro_id))?.balance),
+  )
+  const animalsOf = (sale: SaleRecord) =>
+    vendas.find((venda) => String(venda.id) === sale.id) ?? { animais: [] }
+  const buyers = Array.from(
+    new Set(propertySales.map((sale) => sale.buyer).filter((buyer) => buyer !== 'Sem comprador')),
+  ).sort()
   const isReversed = (sale: SaleRecord) => sale.reversed || reversedIds.includes(sale.id)
 
   const query = params.get('busca') || ''
@@ -399,7 +437,7 @@ function RegisteredSales({
     if (lotFilter && sale.recordSlug !== lotFilter) return false
     if (buyerFilter && sale.buyer !== buyerFilter) return false
     if (period === '2026' && !sale.date.endsWith('/2026')) return false
-    if ((period === '30' || period === '180') && daysBetween(sale.date) > Number(period))
+    if ((period === '30' || period === '180') && daysBetween(sale.date, isoParaBr(hojeIso())) > Number(period))
       return false
     return `${sale.lot} ${sale.buyer}`.toLowerCase().includes(query.toLowerCase())
   })
@@ -410,16 +448,16 @@ function RegisteredSales({
     heads: active.reduce((t, s) => t + s.heads, 0),
   }
   const lotsWithBalance = Array.from(new Set(active.map((sale) => sale.recordSlug)))
-    .map((slug) => getRecord(slug))
+    .map((slug) => recordOf(slug))
     .filter((record): record is LivestockRecord => Boolean(record && record.balance > 0))
   const saleLots = Array.from(new Set(propertySales.map((sale) => sale.recordSlug)))
-    .map((slug) => getRecord(slug))
+    .map((slug) => recordOf(slug))
     .filter((record): record is LivestockRecord => Boolean(record))
 
   const detail = hideDetail
     ? undefined
     : propertySales.find((sale) => sale.id === params.get('venda'))
-  const detailRecord = detail ? getRecord(detail.recordSlug) : undefined
+  const detailRecord = detail ? recordOf(detail.recordSlug) : undefined
 
   function openDetail(sale: SaleRecord) {
     update('venda', sale.id)
@@ -445,7 +483,7 @@ function RegisteredSales({
   if (!propertySales.length) {
     return (
       <>
-        <ReferenceQuote />
+        {recursoLigado('cotacaoNoLote') && <ReferenceQuote />}
         <StateView
           type="empty"
           title="Nenhuma venda registrada"
@@ -459,7 +497,7 @@ function RegisteredSales({
 
   return (
     <>
-      <ReferenceQuote />
+      {recursoLigado('cotacaoNoLote') && <ReferenceQuote />}
       <section className="sales-summary" aria-label="Totais das vendas no filtro">
         <div>
           <span>Receita calculada</span>
@@ -598,18 +636,14 @@ function RegisteredSales({
             <SaleNumbers sale={detail} />
             <section className="sold-animals">
               <h3>Animais vendidos</h3>
-              <p>
-                {Array.from({ length: detail.heads }, (_, index) => {
-                  const order = detail.headsBefore - detail.heads + index + 1
-                  return `#${String(order).padStart(2, '0')}`
-                }).join(', ')}
-              </p>
+              <p>{ordensDosAnimais(animalsOf(detail)) || '—'}</p>
             </section>
             <p className="authorship">
               Registrada por {detail.author} em {detail.date}.
             </p>
             {detailRecord.locked ? (
               <SoldLockBanner
+                canCorrect={recursoLigado('correcaoJustificada')}
                 item="Lote"
                 recordSlug={detailRecord.slug}
                 target={`Venda de ${detail.date}`}
@@ -620,7 +654,7 @@ function RegisteredSales({
                 Esta venda foi estornada: os animais voltaram ao saldo e as margens foram
                 recalculadas.
               </p>
-            ) : (
+            ) : !editOn ? null : (
               <div className="modal__actions">
                 <Button
                   variant="ghost"
@@ -763,9 +797,10 @@ function RegisterSale({
   base,
   prefill,
   editing,
+  registros,
+  compradores,
   step,
   onStep,
-  failFirstSave,
   onClose,
   onSaved,
 }: {
@@ -773,22 +808,31 @@ function RegisterSale({
   base: string
   prefill: SalePrefill
   editing?: SaleRecord
+  registros: Registro[]
+  compradores: string[]
   step: number
   onStep: (step: number) => void
-  failFirstSave: boolean
   onClose: () => void
   onSaved: (message: string) => void
 }) {
   const navigate = useNavigate()
-  const options = editing
-    ? [getRecord(editing.recordSlug)].filter((r): r is LivestockRecord => Boolean(r))
-    : recordsForProperty(propertyId).filter((record) => record.balance > 0 && !record.locked)
+  const quoteOn = recursoLigado('cotacaoNoLote')
+  // Só registros ativos, com saldo e não vendidos podem vender (RN03, RN05).
+  const vendaveis = registros.filter(
+    (registro) => registro.ativo && registro.saldo > 0 && registro.status !== 'vendido',
+  )
+  const options = vendaveis.map((registro) => paraLivestockRecord(registro, propertyId))
+  const getRecord = (slug: string | undefined) => options.find((option) => option.slug === slug)
+  const yieldOf = (slug: string | undefined) =>
+    Number(vendaveis.find((registro) => registro.id === slug)?.rendimento_pct ?? DEFAULT_YIELD)
   const initialRecord = options.find((r) => r.slug === prefill.slug) ?? options[0]
-  const initialHeads = editing?.heads ?? Math.min(prefill.heads ?? 7, initialRecord?.balance ?? 1)
+  const initialHeads = editing?.heads ?? Math.min(prefill.heads ?? initialRecord?.balance ?? 1, initialRecord?.balance ?? 1)
 
   const [slug, setSlug] = useState(initialRecord?.slug ?? '')
   const [quantity, setQuantity] = useState(initialHeads)
-  const [date, setDate] = useState(editing ? toIso(editing.date) : TODAY_ISO)
+  // Data real de hoje: a venda não pode ser futura (a data fixa do protótipo vale só nas abas ocultas).
+  const today = hojeIso()
+  const [date, setDate] = useState(editing ? toIso(editing.date) : today)
   const [selected, setSelected] = useState(range(initialHeads))
   const [mode, setMode] = useState<'live' | 'carcass'>('live')
   const [liveWeight, setLiveWeight] = useState(
@@ -796,9 +840,11 @@ function RegisterSale({
       prefill.liveWeight ??
       Math.round(initialHeads * (initialRecord?.avgWeightKg ?? 0)),
   )
-  const [yieldRate, setYieldRate] = useState(editing?.yieldRate ?? DEFAULT_YIELD)
+  const [yieldRate, setYieldRate] = useState(editing?.yieldRate ?? yieldOf(initialRecord?.slug))
   const [carcassArrobas, setCarcassArrobas] = useState(editing?.arrobas ?? 0)
-  const [price, setPrice] = useState(editing?.price ?? prefill.price ?? referenceQuote.value)
+  const [price, setPrice] = useState(
+    editing?.price ?? prefill.price ?? (quoteOn ? referenceQuote.value : 0),
+  )
   const [buyer, setBuyer] = useState(editing?.buyer ?? prefill.buyer ?? '')
   const [fees, setFees] = useState<Fee[]>(
     editing?.expenseLines.map((line) => ({ ...line })) ?? [{ name: 'Frete', value: 0 }],
@@ -807,8 +853,7 @@ function RegisterSale({
   const [dirty, setDirty] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saveError, setSaveError] = useState(false)
-  const [attempts, setAttempts] = useState(0)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [closingOpen, setClosingOpen] = useState(false)
   const [discardOpen, setDiscardOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
@@ -900,7 +945,8 @@ function RegisterSale({
     expenses,
   })
   const remaining = Math.max(0, headsBefore - quantity)
-  const useAnimalData = record.slug === 'lote-safra-24' && !editing && quantity <= 12
+  // RN32 automática: a API vincula os animais em estoque na ordem de cadastro.
+  const useAnimalData = false
 
   const quantityError =
     !Number.isInteger(quantity) || quantity < 1
@@ -910,7 +956,7 @@ function RegisterSale({
         : undefined
   const dateError = !date
     ? 'Informe a data da venda'
-    : date > TODAY_ISO
+    : date > today
       ? 'A data da venda não pode ser futura'
       : undefined
   const selectionError = useAnimalData && selected.length !== quantity
@@ -947,6 +993,7 @@ function RegisterSale({
     setQuantity(heads)
     setSelected(range(heads))
     setLiveWeight(Math.round(heads * (next.avgWeightKg ?? 0)))
+    setYieldRate(yieldOf(nextSlug))
     setDirty(true)
   }
   function changeQuantity(value: number) {
@@ -955,23 +1002,37 @@ function RegisterSale({
     setDirty(true)
   }
 
-  function persist() {
+  async function persist() {
     setSaving(true)
-    setSaveError(false)
-    const attempt = attempts + 1
-    setAttempts(attempt)
-    window.setTimeout(() => {
-      setSaving(false)
-      if (failFirstSave && attempt === 1) {
-        setSaveError(true)
-        return
-      }
+    setSaveError(null)
+    const describedFees = fees.filter((fee) => fee.value > 0)
+    try {
+      const venda = await registrarVenda(propertyId, record!.slug, {
+        data_venda: date,
+        quantidade: quantity,
+        preco_arroba: price.toFixed(2),
+        peso_vivo_kg: mode === 'live' ? liveWeight.toFixed(2) : null,
+        arrobas_carcaca: mode === 'carcass' ? carcassArrobas.toFixed(2) : null,
+        rendimento_pct: mode === 'live' ? yieldRate.toFixed(2) : null,
+        comprador: buyer.trim() || null,
+        despesas: expenses.toFixed(2),
+        despesas_descricao: describedFees.map((fee) => fee.name.trim()).filter(Boolean).join(', ') || null,
+        observacao: note.trim() || null,
+      })
       onSaved(
-        editing
-          ? `Venda de ${editing.date} atualizada. Margens recalculadas.`
-          : `Venda registrada: ${quantity} ${quantity === 1 ? 'animal' : 'animais'} do ${record!.name}, ${decimal(result.arrobas)} @ por ${money(result.revenue)}.`,
+        `Venda registrada: ${venda.quantidade} ${venda.quantidade === 1 ? 'animal' : 'animais'} do ${venda.registro}, ${decimal(Number(venda.arrobas))} @ por ${money(Number(venda.receita))}.`,
       )
-    }, 700)
+    } catch (erro) {
+      setSaving(false)
+      if (erro instanceof ApiError && erro.campo && ['quantidade', 'data_venda'].includes(erro.campo)) {
+        onStep(1)
+      }
+      setSaveError(
+        erro instanceof ApiError && [0, 409, 422].includes(erro.status)
+          ? erro.message
+          : 'Nada foi gravado. Confira a internet e tente de novo.',
+      )
+    }
   }
   function save(event?: FormEvent) {
     event?.preventDefault()
@@ -1030,7 +1091,7 @@ function RegisterSale({
             <Field
               label="Data da venda"
               type="date"
-              max={TODAY_ISO}
+              max={today}
               value={date}
               error={dateError}
               onChange={(e) => touch(setDate)(e.target.value)}
@@ -1051,14 +1112,21 @@ function RegisterSale({
               </p>
             </div>
           ) : (
-            <AnimalExitSelector
-              hasData={useAnimalData}
-              quantity={quantity}
-              selected={selected}
-              setSelected={touch(setSelected)}
-              error={selectionError}
-              limit={record.balance}
-            />
+            <div className="automatic-selection">
+              <p>
+                <strong>Animais desta venda</strong>
+                <span>
+                  {quantity === record.balance
+                    ? 'Todo o saldo do lote.'
+                    : `Os ${quantity} primeiros em estoque, na ordem de cadastro.`}
+                </span>
+              </p>
+            </div>
+          )}
+          {saveError && step === 1 && (
+            <p className="field__error" role="alert">
+              <AlertCircle size={16} aria-hidden="true" /> {saveError}
+            </p>
           )}
           <div className="form-footer">
             <Button variant="ghost" onClick={requestClose}>
@@ -1130,7 +1198,7 @@ function RegisterSale({
                   <p className="live-equation" aria-live="polite">
                     {decimal(liveWeight, 0)} kg × {decimal(yieldRate, 0)}% ÷ 15 ={' '}
                     <strong>{decimal(result.arrobas)} @</strong>
-                    <small>Rendimento padrão da propriedade: {DEFAULT_YIELD}%</small>
+                    <small>Rendimento padrão da propriedade: {decimal(yieldOf(slug), 0)}%</small>
                   </p>
                 </>
               ) : (
@@ -1157,7 +1225,7 @@ function RegisterSale({
                 onChange={(e) => touch(setPrice)(Number(e.target.value))}
                 suffix={<span className="field-suffix">R$ / @</span>}
               />
-              {price !== referenceQuote.value && (
+              {quoteOn && price !== referenceQuote.value && (
                 <button
                   type="button"
                   className="inline-shortcut"
@@ -1178,19 +1246,22 @@ function RegisterSale({
                 onChange={(event) => touch(setBuyer)(event.target.value)}
               />
               <datalist id="property-buyers">
-                {buyers.map((name) => (
+                {compradores.map((name) => (
                   <option key={name} value={name} />
                 ))}
               </datalist>
-              {buyer.trim() && !buyers.includes(buyer.trim()) ? (
+              {buyer.trim() &&
+              !compradores.some((name) => name.toLowerCase() === buyer.trim().toLowerCase()) ? (
                 <p className="field-hint">
-                  <Plus aria-hidden="true" /> Novo comprador: “{buyer.trim()}” será adicionado aos
-                  cadastros ao salvar.
+                  <Plus aria-hidden="true" /> Novo comprador: “{buyer.trim()}” será adicionado ao
+                  salvar.
+                </p>
+              ) : compradores.length ? (
+                <p className="field-hint">
+                  Compradores da propriedade: {compradores.join(', ')}. Para um novo, digite o nome.
                 </p>
               ) : (
-                <p className="field-hint">
-                  Compradores da propriedade: {buyers.join(' e ')}. Para um novo, digite o nome.
-                </p>
+                <p className="field-hint">Digite o nome do comprador; ele fica salvo para as próximas vendas.</p>
               )}
               <FeeLines fees={fees} setFees={touch(setFees)} errors={submitted ? feeErrors : []} currencyOnly />
               <Field
@@ -1258,7 +1329,7 @@ function RegisterSale({
                 <AlertCircle aria-hidden="true" />
                 <span>
                   <strong>Não conseguimos salvar a venda.</strong>
-                  <small>Nada foi gravado. Confira a internet e tente de novo.</small>
+                  <small>{saveError}</small>
                 </span>
               </div>
             )}

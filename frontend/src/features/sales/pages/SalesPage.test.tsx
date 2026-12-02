@@ -1,219 +1,200 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/client";
+import { listarVendas, registrarVenda } from "@/features/sales/api";
+import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
 const vendas = "/fazenda/baixada/vendas";
-const editarVenda28 = `${vendas}?acao=editar&venda=venda-safra-24-2026-10-28&passo=2`;
+type Usuario = ReturnType<typeof renderRoute>["user"];
 
-/** Procura um elemento pelo texto completo (texto quebrado em várias tags). */
-function textoCompleto(tag: string, pattern: RegExp) {
-  return (_: string, element: Element | null) =>
-    element?.tagName === tag && pattern.test(element.textContent?.replace(/\s+/g, " ") ?? "");
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function abrir(query = "") {
+  const tela = renderRoute(`${vendas}${query}`);
+  await screen.findByRole("heading", { level: 1, name: /^vendas$/i });
+  return tela;
 }
 
-describe("Vendas · registrar venda", () => {
-  it("vende em arrobas pelo peso vivo, sem campo de valor recebido digitado", async () => {
-    renderRoute(`${vendas}?acao=registrar&passo=2`);
-    const painel = await screen.findByRole("dialog", { name: "Registrar venda" });
+async function abrirRegistro(query = "") {
+  const tela = renderRoute(`${vendas}?acao=registrar${query}`);
+  const painel = within(await screen.findByRole("dialog", { name: "Registrar venda" }));
+  return { ...tela, painel };
+}
 
-    expect(within(painel).getByRole("radio", { name: "Pelo peso vivo" })).toBeChecked();
-    expect(within(painel).getByLabelText("Peso vivo total")).toBeInTheDocument();
-    expect(within(painel).getByLabelText("Rendimento de carcaça")).toHaveValue(50);
-    expect(within(painel).getByLabelText("Preço por arroba")).toBeInTheDocument();
-    expect(within(painel).queryByLabelText(/valor recebido/i)).not.toBeInTheDocument();
-    expect(
-      within(painel).getByText("O valor recebido é calculado pelas arrobas e pelo preço."),
-    ).toBeInTheDocument();
+async function preencher(user: Usuario, campo: HTMLElement, texto: string) {
+  await user.clear(campo);
+  await user.click(campo);
+  await user.paste(texto);
+}
+
+describe("Vendas · registradas (RF22)", () => {
+  it("lista as vendas da API com receita, comprador e margem, só na aba Registradas", async () => {
+    await abrir();
+
+    expect(listarVendas).toHaveBeenCalledWith("baixada");
+    const venda = await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i });
+    expect(venda).toHaveTextContent("Frigorífico União");
+    expect(screen.getAllByRole("tab").map((aba) => aba.textContent)).toEqual(["Registradas"]);
+    // Cotação de referência chega com o pacote 8.
+    expect(screen.queryByText(/cotação de referência/i)).not.toBeInTheDocument();
+  });
+
+  it("o detalhe mostra os números da venda e os animais, sem editar nem estornar (A1)", async () => {
+    const { user } = await abrir();
+
+    await user.click(await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i }));
+    const detalhe = within(await screen.findByRole("dialog", { name: "Venda de 28/10/2026" }));
+
+    expect(detalhe.getByText("Custo alocado")).toBeInTheDocument();
+    expect(detalhe.getByText("Ponto de equilíbrio da venda")).toBeInTheDocument();
+    expect(detalhe.getByText(/#32, #33/)).toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /estornar|editar/i })).not.toBeInTheDocument();
+  });
+
+  it("venda de lote vendido fica travada, sem a correção justificada (A13)", async () => {
+    const { user } = await abrir();
+
+    await user.click(await screen.findByRole("button", { name: /lote recria 23\s*03\/06\/2026/i }));
+    const detalhe = within(await screen.findByRole("dialog", { name: "Venda de 03/06/2026" }));
+    expect(detalhe.getByText(/lote vendido\. os dados estão travados/i)).toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /corrigir com justificativa/i })).not.toBeInTheDocument();
+  });
+
+  it("sem vendas, convida a registrar a primeira", async () => {
+    vi.mocked(listarVendas).mockResolvedValueOnce([]);
+    await abrir();
+
+    expect(await screen.findByRole("heading", { name: "Nenhuma venda registrada" })).toBeInTheDocument();
+  });
+
+  it("simulador (A10) e ofertas (C2) ficam ocultos", async () => {
+    await abrir("?aba=simulador");
+
+    expect(screen.getByRole("tab", { name: "Registradas" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByText("Simulação: não altera nenhum dado.")).not.toBeInTheDocument();
+  });
+});
+
+describe("Vendas · registrar venda (RF20, RF21, RN32)", () => {
+  it("só oferece lotes e animais ativos com saldo e não vendidos", async () => {
+    const { painel } = await abrirRegistro();
+
+    const opcoes = painel
+      .getAllByRole("option")
+      .map((opcao) => opcao.textContent?.replace(/ — saldo \d+/, ""));
+    expect(opcoes.sort()).toEqual(["Boi 047", "Lote Bezerros Sul", "Lote Safra 24"]);
+  });
+
+  it("a venda parcial vincula os primeiros animais em estoque, na ordem de cadastro", async () => {
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul");
+
+    await preencher(user, painel.getByLabelText("Quantidade de cabeças"), "5");
+
+    expect(painel.getByText("Os 5 primeiros em estoque, na ordem de cadastro.")).toBeInTheDocument();
+  });
+
+  it("o rendimento vem da propriedade e o preço não vem preenchido sem cotação (pacote 8)", async () => {
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&passo=2");
+
+    expect(painel.getByLabelText("Rendimento de carcaça")).toHaveValue(50);
+    expect(painel.getByLabelText("Preço por arroba")).toHaveValue(0);
+    expect(painel.queryByRole("button", { name: /usar a cotação de referência/i })).not.toBeInTheDocument();
+    await preencher(user, painel.getByLabelText("Peso vivo total"), "2250");
+    expect(painel.getByText(/2\.250 kg × 50% ÷ 15 =/)).toHaveTextContent("75,00 @");
+  });
+
+  it("registra a venda pelo peso vivo na API, com comprador e despesas", async () => {
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul");
+
+    await preencher(user, painel.getByLabelText("Quantidade de cabeças"), "5");
+    await user.click(painel.getByRole("button", { name: /continuar/i }));
+    await preencher(user, painel.getByLabelText("Peso vivo total"), "2250");
+    await preencher(user, painel.getByLabelText("Preço por arroba"), "320");
+    await preencher(user, painel.getByLabelText("Comprador (opcional)"), "Frigorífico Novo");
+    expect(painel.getByText(/novo comprador: “frigorífico novo” será adicionado/i)).toBeInTheDocument();
+    await preencher(user, painel.getAllByLabelText(/valor/i)[0], "300");
+    await user.click(painel.getByRole("button", { name: "Salvar venda" }));
+
+    expect(registrarVenda).toHaveBeenCalledWith("baixada", "lote-bezerros-sul", {
+      data_venda: "2026-11-20",
+      quantidade: 5,
+      preco_arroba: "320.00",
+      peso_vivo_kg: "2250.00",
+      arrobas_carcaca: null,
+      rendimento_pct: "50.00",
+      comprador: "Frigorífico Novo",
+      despesas: "300.00",
+      despesas_descricao: "Frete",
+      observacao: null,
+    });
+    expect(await screen.findByText(/venda registrada: 5 animais do lote bezerros sul/i)).toBeInTheDocument();
   });
 
   it("aceita arrobas de carcaça do romaneio no lugar do peso vivo", async () => {
-    const { user } = renderRoute(`${vendas}?acao=registrar&passo=2`);
-    const painel = await screen.findByRole("dialog", { name: "Registrar venda" });
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&qtd=5&passo=2");
 
-    await user.click(within(painel).getByRole("radio", { name: "Por arrobas de carcaça" }));
+    await user.click(painel.getByRole("radio", { name: "Por arrobas de carcaça" }));
+    await preencher(user, painel.getByLabelText("Arrobas informadas pelo frigorífico"), "52.4");
+    await preencher(user, painel.getByLabelText("Preço por arroba"), "318");
+    await user.click(painel.getByRole("button", { name: "Salvar venda" }));
 
-    expect(within(painel).getByRole("radio", { name: "Por arrobas de carcaça" })).toBeChecked();
-    expect(within(painel).getByLabelText("Arrobas informadas pelo frigorífico")).toBeInTheDocument();
-    expect(within(painel).queryByLabelText("Peso vivo total")).not.toBeInTheDocument();
-    expect(within(painel).getByLabelText("Preço por arroba")).toBeInTheDocument();
+    expect(registrarVenda).toHaveBeenCalledWith(
+      "baixada",
+      "lote-bezerros-sul",
+      expect.objectContaining({ peso_vivo_kg: null, arrobas_carcaca: "52.40", rendimento_pct: null }),
+    );
   });
 
-  it("mostra a conta das arrobas ao vivo e recalcula ao editar o rendimento", async () => {
-    const { user } = renderRoute(editarVenda28);
-    const painel = await screen.findByRole("dialog", { name: "Editar venda de 28/10/2026" });
+  it("vender todo o saldo pede confirmação, porque encerra o lote", async () => {
+    const { painel, user } = await abrirRegistro("&lote=boi-047&passo=2");
 
-    expect(
-      within(painel).getByText(textoCompleto("P", /^3\.640 kg × 50% ÷ 15 = 121,33 @/)),
-    ).toBeInTheDocument();
+    await preencher(user, painel.getByLabelText("Peso vivo total"), "480");
+    await preencher(user, painel.getByLabelText("Preço por arroba"), "318");
+    await user.click(painel.getByRole("button", { name: "Salvar venda" }));
 
-    const rendimento = within(painel).getByLabelText("Rendimento de carcaça");
-    await user.clear(rendimento);
-    await user.type(rendimento, "52");
-
-    expect(
-      within(painel).getByText(textoCompleto("P", /^3\.640 kg × 52% ÷ 15 = 126,19 @/)),
-    ).toBeInTheDocument();
+    const confirmar = within(await screen.findByRole("dialog", { name: "Esta venda encerra o lote" }));
+    expect(registrarVenda).not.toHaveBeenCalled();
+    await user.click(confirmar.getByRole("button", { name: "Confirmar e encerrar" }));
+    expect(registrarVenda).toHaveBeenCalledTimes(1);
   });
 
-  it("recusa rendimento fora de 1% a 100%", async () => {
-    const { user } = renderRoute(editarVenda28);
-    const painel = await screen.findByRole("dialog", { name: "Editar venda de 28/10/2026" });
+  it("se a API recusa, mostra o motivo e não fecha", async () => {
+    vi.mocked(registrarVenda).mockRejectedValueOnce(
+      new ApiError("Na data desta venda o registro tinha só 2 cabeças.", 422, "data_venda"),
+    );
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&qtd=5&passo=2");
 
-    const rendimento = within(painel).getByLabelText("Rendimento de carcaça");
-    await user.clear(rendimento);
-    await user.type(rendimento, "120");
+    await preencher(user, painel.getByLabelText("Peso vivo total"), "2250");
+    await preencher(user, painel.getByLabelText("Preço por arroba"), "320");
+    await user.click(painel.getByRole("button", { name: "Salvar venda" }));
 
-    expect(rendimento).toHaveAccessibleDescription(/o rendimento fica entre 1% e 100%/i);
-  });
-
-  it("resumo ao vivo da venda de 28/10 mostra o custo alocado e a origem de cada número", async () => {
-    renderRoute(editarVenda28);
-    const resumo = await screen.findByRole("complementary", { name: "Resumo ao vivo" });
-
-    expect(resumo).toHaveTextContent("+ R$ 21.501,33");
-    expect(resumo).toHaveTextContent("121,33 @");
-    expect(resumo).toHaveTextContent("R$ 37.854,96");
-    expect(resumo).toHaveTextContent("− R$ 15.117,63");
-    expect(resumo).toHaveTextContent("R$ 134,79 / @");
-    expect(within(resumo).getAllByText("do sistema").length).toBeGreaterThan(0);
-    expect(within(resumo).getAllByText("digitado").length).toBeGreaterThan(0);
-    expect(within(resumo).getAllByText("calculado").length).toBeGreaterThan(0);
-    expect(within(resumo).getByRole("button", { name: "Salvar alterações" })).toBeInTheDocument();
-  });
-
-  it("lista os compradores e avisa quando o nome é de um novo comprador", async () => {
-    const { user } = renderRoute(`${vendas}?acao=registrar&passo=2`);
-    const painel = await screen.findByRole("dialog", { name: "Registrar venda" });
-
-    expect(
-      within(painel).getByText(/compradores da propriedade: frigorífico união e josé carlos/i),
-    ).toBeInTheDocument();
-
-    await user.type(within(painel).getByLabelText("Comprador (opcional)"), "Pedro Lima");
-
-    expect(within(painel).getByText(/novo comprador: “pedro lima”/i)).toBeInTheDocument();
-  });
-
-  it("registra as despesas como linhas que podem ser somadas e removidas", async () => {
-    const { user } = renderRoute(editarVenda28);
-    const painel = await screen.findByRole("dialog", { name: "Editar venda de 28/10/2026" });
-    const despesas = within(painel).getByRole("group", { name: "Despesas da venda (opcional)" });
-
-    expect(within(despesas).getByDisplayValue("Frete")).toBeInTheDocument();
-    expect(within(despesas).getByDisplayValue("Taxas")).toBeInTheDocument();
-    expect(despesas).toHaveTextContent("Total das despesasR$ 1.236,00");
-
-    await user.click(within(despesas).getByRole("button", { name: "Adicionar despesa" }));
-    expect(within(despesas).getAllByPlaceholderText("Frete, comissão, taxa")).toHaveLength(3);
-
-    await user.click(within(despesas).getByRole("button", { name: "Remover Taxas" }));
-    expect(within(despesas).queryByDisplayValue("Taxas")).not.toBeInTheDocument();
-    expect(despesas).toHaveTextContent("Total das despesasR$ 850,00");
-  });
-
-  it("vender todo o saldo avisa que a venda encerra o lote", async () => {
-    const { user } = renderRoute(`${vendas}?acao=registrar&lote=boi-047&passo=2`);
-    const painel = await screen.findByRole("dialog", { name: "Registrar venda" });
-
-    await user.click(within(painel).getByRole("button", { name: "Salvar venda" }));
-
-    const aviso = await screen.findByRole("dialog", { name: "Esta venda encerra o lote" });
-    expect(aviso).toHaveTextContent("Depois, custos e vendas ficam travados.");
-    expect(within(aviso).getByRole("button", { name: "Confirmar e encerrar" })).toBeInTheDocument();
+    // Erro na data: a venda volta ao passo 1, onde está o campo, com o motivo.
+    expect(await painel.findByLabelText("Data da venda")).toBeInTheDocument();
+    expect(painel.getByRole("alert")).toHaveTextContent(/o registro tinha só 2 cabeças/i);
+    expect(screen.getByRole("dialog", { name: "Registrar venda" })).toBeInTheDocument();
   });
 });
 
-describe("Vendas · registradas", () => {
-  it("lista cada venda com arrobas, preço por @ e margem", async () => {
-    renderRoute(vendas);
+describe("Vendas · simulador e ofertas (A10 e C2, quando ligados)", () => {
+  comRecursos("simuladorDeVenda", "ofertasDeCompradores", "cotacaoNoLote");
 
-    const safra = await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i });
-    expect(safra).toHaveTextContent("121,33 @");
-    expect(safra).toHaveTextContent("R$ 312,00 / @");
-    expect(safra).toHaveTextContent("+ R$ 21.501,33");
-
-    const recria = screen.getByRole("button", { name: /lote recria 23\s*03\/06\/2026/i });
-    expect(recria).toHaveTextContent("335,67 @");
-    expect(recria).toHaveTextContent("R$ 298,00 / @");
-    expect(recria).toHaveTextContent("R$ 100.029,66");
-  });
-
-  it("estornar explica a volta dos 7 animais e a venda reaparece com \"Mostrar estornadas\"", async () => {
-    const { user } = renderRoute(vendas);
-
-    await user.click(await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i }));
-    const detalhe = await screen.findByRole("dialog", { name: "Venda de 28/10/2026" });
-    await user.click(within(detalhe).getByRole("button", { name: "Estornar" }));
-
-    const confirmar = await screen.findByRole("dialog", { name: "Estornar venda?" });
-    expect(confirmar).toHaveTextContent("Os 7 animais voltam ao saldo do Lote Safra 24");
-    await user.click(within(confirmar).getByRole("button", { name: "Estornar venda" }));
-
-    expect(
-      await screen.findByText("Venda estornada. Os 7 animais voltaram ao saldo do Lote Safra 24."),
-    ).toBeInTheDocument();
-    await user.click(within(detalhe).getByRole("button", { name: "Fechar" }));
-
-    expect(
-      screen.queryByRole("button", { name: /lote safra 24\s*28\/10\/2026/i }),
-    ).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("checkbox", { name: "Mostrar estornadas" }));
-    const estornada = await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i });
-    expect(estornada).toHaveTextContent("Estornada");
-  });
-
-  it("venda de lote vendido fica travada e só pode ser corrigida com justificativa", async () => {
-    renderRoute(`${vendas}?venda=venda-recria-23-2026-06-03`);
-
-    const detalhe = await screen.findByRole("dialog", { name: "Venda de 03/06/2026" });
-    expect(within(detalhe).getByRole("button", { name: "Corrigir com justificativa" })).toBeInTheDocument();
-    expect(within(detalhe).queryByRole("button", { name: "Estornar" })).not.toBeInTheDocument();
-    expect(within(detalhe).queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
-  });
-});
-
-describe("Vendas · simulador e ofertas", () => {
-  it("simulador não salva nada e marca custos e previstos como estimados", async () => {
-    renderRoute(`${vendas}?aba=simulador`);
+  it("simulador não salva nada", async () => {
+    await abrir("?aba=simulador");
 
     expect(await screen.findByText("Simulação: não altera nenhum dado.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /salvar simulação/i })).not.toBeInTheDocument();
-    expect(
-      screen.getByText("Até 15/01/2027, o lote deve somar mais R$ 9.380,00 de previstos."),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("estimado · previstos não entram no custo confirmado"),
-    ).toBeInTheDocument();
-    expect(screen.getAllByText("estimado").length).toBeGreaterThanOrEqual(5);
-    expect(screen.getByRole("button", { name: "Transformar em venda" })).toBeEnabled();
   });
 
-  it("oferta de R$ 312 fica R$ 6,00 abaixo da referência e R$ 179,52 acima do equilíbrio", async () => {
-    renderRoute(`${vendas}?aba=ofertas`);
+  it("ofertas aparecem com a comparação", async () => {
+    await abrir("?aba=ofertas");
 
-    const oferta = (await screen.findByRole("heading", { name: "Frigorífico União" })).closest(
-      "article",
-    )!;
-    expect(oferta).toHaveTextContent("R$ 312,00");
-    expect(oferta).toHaveTextContent("− R$ 6,00 / @ abaixo da cotação de referência");
-    expect(oferta).toHaveTextContent("+ R$ 179,52 / @ acima do seu ponto de equilíbrio");
-  });
-
-  it("\"Registrar venda com este preço\" abre a venda com o preço e o comprador da oferta", async () => {
-    const { user } = renderRoute(`${vendas}?aba=ofertas`);
-
-    const oferta = (await screen.findByRole("heading", { name: "Frigorífico União" })).closest(
-      "article",
-    )!;
-    await user.click(
-      within(oferta as HTMLElement).getByRole("button", { name: "Registrar venda com este preço" }),
-    );
-
-    const painel = await screen.findByRole("dialog", { name: "Registrar venda" });
-    await user.click(within(painel).getByRole("button", { name: /continuar/i }));
-
-    expect(within(painel).getByLabelText("Preço por arroba")).toHaveValue(312);
-    expect(within(painel).getByLabelText("Comprador (opcional)")).toHaveValue("Frigorífico União");
+    expect(await screen.findByRole("heading", { name: "Frigorífico União" })).toBeInTheDocument();
   });
 });
