@@ -63,7 +63,7 @@ O feriado de 20/11 (sexta) não entra na capacidade. Se o núcleo estiver em dia
 | 8 | Cotações com aviso de duplicidade, cotação de referência e comparação com o ponto de equilíbrio (back e front) | 2,5 | 7 |
 | 9 | Endpoint de resumo e tela Painel integrada | 2,5 | 7 |
 | — | **Congelamento em 03/12** | — | 8, 9 |
-| — | Contingência: atrasos do núcleo; se sobrar, o próximo item da Ampliação que caiba antes de 03/12 | 3,25 | — |
+| — | Contingência: atrasos do núcleo; se sobrar, o próximo item da Ampliação que caiba antes de 03/12. Em 02/12, 2 h foram para a mudança das cotações (escopo.md, seção 8) | 3,25 | — |
 | 10.1 | Script de dados de demonstração | 1 | 9 |
 | 10.2 | Roteiro de aceitação no celular e no desktop, com correções, no Chrome e no Firefox | 1,5 | 10.1 |
 | 10.3 | release/1.0.0, tag v1.0.0, merge na main, slides e ensaio | 1,5 | 10.2 |

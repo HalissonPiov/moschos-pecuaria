@@ -144,7 +144,7 @@ Cada pacote vira uma branch `feature/` e um PR para a develop.
 | 10.2 | Aceitação e polimento | Roteiro da seção 6 no celular e no desktop, com correções | RNF01–RNF03, RNF17 | 1,5 h |
 | 10.3 | Release e apresentação | release/1.0.0, tag, merge na main, slides e ensaio | — | 1,5 h |
 | | **Total do núcleo** | | | **40,25 h** |
-| | Contingência | | | 3,25 h |
+| | Contingência | | | 3,25 h (1,25 h depois da mudança de 02/12) |
 | | **Capacidade planejada** | | | **43,5 h** |
 
 ### 5.2 Ampliação (fila em ordem)
@@ -211,8 +211,8 @@ A regra de integração é:
 | Detalhe do lote | Visão geral, status e lista de animais (4); Custos e números de custo do topo (5); Vendas, Painel e margem (7); comparativo com a cotação (8) | Edição, seleção e edição em massa dos animais: A3. Movimentações, Histórico e atividade recente: A4. Correção justificada: A13. Pesagens: C1. Características, documentos e anotações: M3 a M5. |
 | Custos | Lançamentos, com edição e estorno, e Categorias (5); Notas, com a foto, edição dos dados, troca da foto e exclusão sem lançamentos ativos, e a nota no detalhe do lançamento (6) | A pagar e situação de pagamento: A2. A confirmar e "Lançar previsto": A6. Recorrência: A7. Projeção: A8. Filtros por período, fornecedor, pagamento e destino: A9. Cor da categoria: M6. |
 | Registrar compra | Compra sem nota, com fornecedor, data, total opcional e itens (um custo por item e por lote dividido), com o aviso da RN08 (5); foto da nota pela câmera ou galeria, reduzida no aparelho e visível durante o lançamento (6) | Pagamento: A2. Recorrência: A7. Sugestão pelo fornecedor: A12. Rascunho e aviso de conexão: A14. |
-| Vendas | Registrar venda, com seleção automática dos animais, e lista de vendas com os números de cada uma (7) | Editar e estornar: A1. Simulador: A10. Ofertas: C2. Cotação de referência: 8. Venda parcial de lote com dados individuais (seleção manual): A3. |
-| Mercado | Registrar cotação e cotação de referência (8) | Gráfico de cotações: A11. O mapa continua visível, marcado como ilustrativo. |
+| Vendas | Registrar venda, com seleção automática dos animais, e lista de vendas com os números de cada uma (7); cotação de referência e preço da venda pelas cotações salvas em Mercado, começando pela última registrada (8) | Editar e estornar: A1. Simulador: A10. Ofertas: C2. Venda parcial de lote com dados individuais (seleção manual): A3. |
+| Mercado | Registrar, editar e excluir cotação, com sub-praça opcional e aviso de duplicidade; histórico com filtro por período e cotação de referência (8) | Gráfico de cotações: A11. Atalho para o simulador: A10. O mapa continua visível, marcado como ilustrativo. |
 | Configurações | "Sair" (3); propriedade ativa com titular e termo (3). As categorias (5) são geridas em Custos > Categorias, para não manter duas telas iguais | Parâmetros: A2. Pastos: A3. Membros, convites, inativar propriedade e alterar titular: A5. Relatórios: C3. Telefone: M7. Cadastros (pastos, fornecedores e compradores): A3 e sem requisito. Editar perfil e editar dados da propriedade: sem requisito. |
 
 **Funções do V2 sem requisito.** São elas:
@@ -266,6 +266,7 @@ Um pacote de trabalho só está concluído quando:
 | 15/11/2026 | Modelo de dados versão 2 (docs/db/modelo-de-dados.md): ajustes A1–A6 e B1–B4, 40 CHECKs (acréscimos D1–D7) e status exibido "Encerrado" para registro com saldo zero sem venda (todos os animais baixados), além dos quatro status da RN02 | Absorvida no pacote 2.2 (4 h) | Aceita | Sem mudança de horas. A RN02 ganha um quinto status exibido, apenas derivado; o banco não muda. |
 | 19/11/2026 | Protótipo ajustado aos requisitos v2 (etapas 0 a 6 do prompt de ajustes). Funções sem suporte no modelo v2: confirmação de e-mail, logo e capa da propriedade, características livres, documentos e anotações do lote, cor da categoria e telefone do usuário (docs/divergencias-prototipo-modelo.md, M1 a M7) | Sem horas no núcleo | Aceita com adiamento | O modelo v2 não muda até a v1.0. M1 a M7 ficam ocultos na integração e são reavaliados após 07/12; P1 a P7 são integrados com solução provisória, sem mudar o banco. |
 | 21/11/2026 | Telas do front-end substituídas pelo protótipo V2 (branch feature/frontend-v2), mantendo o projeto Vite, o cliente de API, a configuração e o CI, com 213 testes de tela (docs/gestao/consideracoes-frontend-v2.md) | Sem horas novas no núcleo; edição dos parâmetros da propriedade (RN13, RN18, RN27), que não tinha pacote, entra em A2 (+0,5 h) | Aceita | O front-end de cada pacote passa a ser integração de tela pronta. As partes de pacotes ainda não integrados e as funções sem requisito ficam ocultas (seção 5.5). Nenhuma redução de estimativa antes de medir o primeiro item integrado. |
+| 02/12/2026 | Cotações com sub-praça opcional (região dentro da praça), edição e exclusão, pedidas na validação do pacote 8. A referência passa a ser a geral da praça configurada e, sem ela, a regional mais recente (RF25, RN26, RN27). Na venda, o preço começa com a última cotação registrada, de qualquer praça ou sub-praça, e pode vir de outra cotação salva | 2 h, com a migration 0002 | Aceita, dentro da contingência | Contingência de 3,25 h para 1,25 h. Documento de requisitos, modelo (.dbml, .sql e migration) e Mercado atualizados. A10 e A11 continuam na fila da Ampliação. |
 
 ## 9. Decisões a registrar em ADR (pacote 2.1)
 
