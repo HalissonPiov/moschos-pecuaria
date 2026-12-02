@@ -12,6 +12,7 @@ vi.mock("@/features/herd/api", async () => (await import("./fakes")).fakeHerdApi
 vi.mock("@/features/costs/api", async () => (await import("./fakes")).fakeCostsApi());
 vi.mock("@/features/sales/api", async () => (await import("./fakes")).fakeSalesApi());
 vi.mock("@/features/market/api", async () => (await import("./fakes")).fakeMarketApi());
+vi.mock("@/features/dashboard/api", async () => (await import("./fakes")).fakeDashboardApi());
 
 // O jsdom não implementa estas APIs de navegador usadas pelo Motion e pelas telas.
 if (!window.matchMedia) {

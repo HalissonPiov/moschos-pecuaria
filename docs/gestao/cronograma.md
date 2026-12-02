@@ -5,7 +5,7 @@
 | Período | 11/11/2026 a 06/12/2026; apresentação em 07/12/2026 |
 | Capacidade | 6 h na semana 1 (já em andamento) e 12,5 h nas semanas seguintes, total de 43,5 h |
 | Escopo | escopo.md (os IDs dos pacotes vêm da EAP, seção 5) |
-| Versão deste documento | 2.1 — 21/11/2026 (a 2.0, de 11/11, seguia os requisitos v2; a 1.0, de 08/11, a versão anterior) |
+| Versão deste documento | 2.1 — 21/11/2026 (a 2.0, de 11/11, seguia os requisitos v2; a 1.0, de 08/11, a versão anterior). Em 02/12 o prazo foi estendido: o congelamento e o limite de horas deixam de valer (escopo.md, seção 8) |
 
 ## 1. Marcos
 
@@ -15,7 +15,7 @@
 | M1 Fundação | 15/11 (dom) | ADRs aceitos, modelo ajustado, migration inicial aplicada e Vitest rodando no CI |
 | M2 Acesso e rebanho | 22/11 (dom) | Cadastro e login, propriedade com declaração, propriedade ativa, lote com animais e saldo, usuário de outra propriedade bloqueado. **Velocidade medida e fila da Ampliação recalculada** |
 | M3 Custos e vendas | 29/11 (dom) | Custo com foto da nota e venda parcial com a RN17 correta (R$ 1.500 e depois R$ 600) |
-| M4 Congelamento | 03/12 (qui) | Mercado e painel integrados; daqui em diante só entram correções |
+| M4 Congelamento | 03/12 (qui) | Mercado e painel integrados. **Desconsiderado em 02/12:** o prazo de entrega foi estendido e a Ampliação segue a fila do escopo.md (seção 5.2), a partir do A1 |
 | M5 Release v1.0.0 | 06/12 (dom) | Roteiro de aceitação aprovado; release/1.0.0 integrada à main com a tag v1.0.0 |
 | M6 Apresentação | 07/12 (seg) | Apresentação feita com os dados de demonstração |
 

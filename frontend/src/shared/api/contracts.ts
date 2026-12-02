@@ -325,3 +325,21 @@ export type ReferenciaApi = {
   /** Mais de 7 dias (RN27). */
   desatualizada: boolean;
 };
+
+// Painel de resumo (RF30) ------------------------------------------------------
+
+export type ResumoApi = {
+  cabecas_em_estoque: number;
+  registros_com_saldo: number;
+  registros_por_status: Record<StatusRegistro, number>;
+  /** Do dia 1 do mês corrente até hoje; só o que entra no acumulado (RN16). */
+  custos_do_mes: { inicio: string; total: string; quantidade: number };
+  /** Dos registros com saldo (RN16). */
+  custo_acumulado: string;
+  /** Das vendas não estornadas (RN21); null sem venda. */
+  margem_liquida: string | null;
+  /** RN23: há venda em registro que ainda tem saldo. */
+  margem_parcial: boolean;
+  /** RF18 nos registros com saldo, sem a aquisição. */
+  custos_por_categoria: { categoria: string; valor: string }[];
+};

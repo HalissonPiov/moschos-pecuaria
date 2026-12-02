@@ -7,7 +7,6 @@ import AnimalFormPage from '@/features/herd/pages/AnimalFormPage'
 import LotDetailPage from '@/features/herd/pages/LotDetailPage'
 import CostsPage from '@/features/costs/pages/CostsPage'
 import PurchasePage from '@/features/costs/pages/PurchasePage'
-import FinancialPage from '@/features/finance/pages/FinancialPage'
 import SalesPage from '@/features/sales/pages/SalesPage'
 import MarketPage from '@/features/market/pages/MarketPage'
 import SettingsPage from '@/features/settings/pages/SettingsPage'
@@ -36,7 +35,6 @@ export const routes: RouteObject[] = [
           { path: 'rebanho/novo', Component: AnimalFormPage },
           { path: 'rebanho/:registroId', Component: LotDetailPage },
           { path: 'rebanho/:registroId/editar', Component: AnimalFormPage },
-          { path: 'rebanho/:registroId/painel', Component: FinancialPage },
           { path: 'custos', Component: CostsPage },
           { path: 'custos/nova-compra', Component: PurchasePage },
           { path: 'vendas', Component: SalesPage },

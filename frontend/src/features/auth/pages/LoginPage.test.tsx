@@ -73,7 +73,7 @@ describe("tela de acesso · entrar", () => {
 
     await preencherLogin(user);
 
-    expect(await screen.findByRole("heading", { level: 1, name: /bom dia, joão/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /(bom dia|boa tarde|boa noite), joão/i })).toBeInTheDocument();
     expect(pathname()).toBe("/fazenda/baixada/resumo");
   });
 

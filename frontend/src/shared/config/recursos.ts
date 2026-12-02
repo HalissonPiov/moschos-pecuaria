@@ -40,6 +40,7 @@ export const recursos = {
   edicaoDoPerfil: false, // sem requisito
   edicaoDaPropriedade: false, // sem requisito
   trocaDeSenha: false, // sem requisito
+  evolucaoDoCustoMensal: false, // sem requisito: gráfico do Resumo
 }
 
 export type Recurso = keyof typeof recursos

@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.endpoints.auth import router as auth_router
 from app.api.endpoints.costs import router as costs_router
+from app.api.endpoints.dashboard import router as dashboard_router
 from app.api.endpoints.health import router as health_router
 from app.api.endpoints.invoices import router as invoices_router
 from app.api.endpoints.market import router as market_router
@@ -18,3 +19,4 @@ api_router.include_router(costs_router, tags=["costs"])
 api_router.include_router(invoices_router, tags=["invoices"])
 api_router.include_router(sales_router, tags=["sales"])
 api_router.include_router(market_router, tags=["market"])
+api_router.include_router(dashboard_router, tags=["dashboard"])
