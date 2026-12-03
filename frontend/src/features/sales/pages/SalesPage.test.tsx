@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
-import { listarVendas, registrarVenda } from "@/features/sales/api";
+import { editarVenda, estornarVenda, listarVendas, registrarVenda } from "@/features/sales/api";
 import { listarCotacoes } from "@/features/market/api";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
@@ -39,15 +39,15 @@ describe("Vendas · registradas (RF22)", () => {
   it("lista as vendas da API com receita, comprador e margem, só na aba Registradas", async () => {
     await abrir();
 
-    expect(listarVendas).toHaveBeenCalledWith("baixada");
     const venda = await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i });
+    expect(listarVendas).toHaveBeenCalledWith("baixada");
     expect(venda).toHaveTextContent("Frigorífico União");
     expect(screen.getAllByRole("tab").map((aba) => aba.textContent)).toEqual(["Registradas"]);
     // RN27: a cotação de referência da praça configurada, com a data.
     expect(screen.getByText(/Minas Gerais · R\$ 318,00 \/ @ · registrada em 06\/11\/2026/)).toBeInTheDocument();
   });
 
-  it("o detalhe mostra os números da venda e os animais, sem editar nem estornar (A1)", async () => {
+  it("o detalhe mostra os números da venda, os animais e as ações Editar e Estornar (A1)", async () => {
     const { user } = await abrir();
 
     await user.click(await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i }));
@@ -56,7 +56,8 @@ describe("Vendas · registradas (RF22)", () => {
     expect(detalhe.getByText("Custo alocado")).toBeInTheDocument();
     expect(detalhe.getByText("Ponto de equilíbrio da venda")).toBeInTheDocument();
     expect(detalhe.getByText(/#32, #33/)).toBeInTheDocument();
-    expect(detalhe.queryByRole("button", { name: /estornar|editar/i })).not.toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: "Editar" })).toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: "Estornar" })).toBeInTheDocument();
   });
 
   it("venda de lote vendido fica travada, sem a correção justificada (A13)", async () => {
@@ -80,6 +81,106 @@ describe("Vendas · registradas (RF22)", () => {
 
     expect(screen.getByRole("tab", { name: "Registradas" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByText("Simulação: não altera nenhum dado.")).not.toBeInTheDocument();
+  });
+});
+
+describe("Vendas · editar e estornar (A1: RF24, RN05, RN34)", () => {
+  async function abrirDetalhe(user: Usuario) {
+    await user.click(await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i }));
+    return within(await screen.findByRole("dialog", { name: "Venda de 28/10/2026" }));
+  }
+
+  it("estornar pede confirmação, chama a API e recarrega as vendas", async () => {
+    const { user } = await abrir();
+    const detalhe = await abrirDetalhe(user);
+
+    await user.click(detalhe.getByRole("button", { name: "Estornar" }));
+    const confirmar = within(await screen.findByRole("dialog", { name: "Estornar venda?" }));
+    expect(confirmar.getByText(/voltam ao saldo do lote safra 24/i)).toBeInTheDocument();
+    await user.click(confirmar.getByRole("button", { name: "Estornar venda" }));
+
+    expect(estornarVenda).toHaveBeenCalledWith("baixada", "2420261028");
+    expect(await screen.findByText(/venda estornada\. os \d+ animais voltaram ao saldo do lote safra 24/i)).toBeInTheDocument();
+    expect(listarVendas).toHaveBeenCalledTimes(2);
+  });
+
+  it("se a API recusa o estorno, mostra o motivo", async () => {
+    vi.mocked(estornarVenda).mockRejectedValueOnce(
+      new ApiError("Lote Safra 24 está inativo. Reative para corrigir.", 409),
+    );
+    const { user } = await abrir();
+    const detalhe = await abrirDetalhe(user);
+
+    await user.click(detalhe.getByRole("button", { name: "Estornar" }));
+    await user.click(
+      within(await screen.findByRole("dialog", { name: "Estornar venda?" })).getByRole("button", {
+        name: "Estornar venda",
+      }),
+    );
+
+    expect(await screen.findByText(/reative para corrigir/i)).toBeInTheDocument();
+    expect(listarVendas).toHaveBeenCalledTimes(1);
+  });
+
+  it("editar abre a venda preenchida e salva na API", async () => {
+    const { user } = await abrir();
+    const detalhe = await abrirDetalhe(user);
+
+    await user.click(detalhe.getByRole("button", { name: "Editar" }));
+    const painel = within(await screen.findByRole("dialog", { name: "Editar venda de 28/10/2026" }));
+    expect(painel.getByLabelText("Lote ou animal")).toBeDisabled();
+    expect(painel.getByLabelText("Data da venda")).toHaveValue("2026-10-28");
+    expect(painel.getByText(/#32, #33/)).toBeInTheDocument();
+    await user.click(painel.getByRole("button", { name: /continuar/i }));
+    await preencher(user, painel.getByLabelText("Preço por arroba"), "330");
+    await user.click(painel.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(editarVenda).toHaveBeenCalledWith(
+      "baixada",
+      "2420261028",
+      expect.objectContaining({ data_venda: "2026-10-28", preco_arroba: "330.00" }),
+    );
+    expect(registrarVenda).not.toHaveBeenCalled();
+    expect(await screen.findByText(/venda atualizada:/i)).toBeInTheDocument();
+  });
+
+  it("mudar a quantidade explica quais animais entram ou voltam", async () => {
+    const { user } = await abrir();
+    const detalhe = await abrirDetalhe(user);
+
+    await user.click(detalhe.getByRole("button", { name: "Editar" }));
+    const painel = within(await screen.findByRole("dialog", { name: "Editar venda de 28/10/2026" }));
+    const quantidade = painel.getByLabelText("Quantidade de cabeças");
+    const atual = Number((quantidade as HTMLInputElement).value);
+
+    await preencher(user, quantidade, String(atual - 1));
+    expect(painel.getByText("Voltam ao saldo os 1 últimos desta venda.")).toBeInTheDocument();
+    await preencher(user, quantidade, String(atual + 2));
+    expect(painel.getByText(/e os próximos 2 em estoque\./)).toBeInTheDocument();
+  });
+
+  it("venda estornada mostra o selo e não tem saldo após a venda", async () => {
+    vi.mocked(listarVendas).mockImplementationOnce(async () => {
+      const lista = await vi.mocked(listarVendas).getMockImplementation()!("baixada");
+      return lista.map((venda) => ({ ...venda, estornada_em: "2026-11-01T12:00:00Z", saldo_apos: null, animais: [] }));
+    });
+    const { user } = await abrir("?estornadas=1");
+
+    await user.click(await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i }));
+    const detalhe = within(await screen.findByRole("dialog", { name: "Venda de 28/10/2026" }));
+
+    expect(detalhe.getByText("Venda estornada: os animais voltaram ao saldo")).toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /editar|estornar/i })).not.toBeInTheDocument();
+  });
+
+  it("venda estornada não abre para edição", async () => {
+    vi.mocked(listarVendas).mockImplementationOnce(async () => {
+      const lista = await vi.mocked(listarVendas).getMockImplementation()!("baixada");
+      return lista.map((venda) => ({ ...venda, estornada_em: "2026-11-01T12:00:00Z" }));
+    });
+    await abrir("?acao=editar&venda=2420261028");
+
+    expect(screen.queryByRole("dialog", { name: /editar venda/i })).not.toBeInTheDocument();
   });
 });
 

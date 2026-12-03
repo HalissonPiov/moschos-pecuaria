@@ -15,6 +15,26 @@ export function registrarVenda(
   );
 }
 
+/** RF24: corrige a venda; a API recalcula o custo alocado e as margens do registro. */
+export function editarVenda(
+  propriedadeId: string,
+  vendaId: string,
+  dados: NovaVendaApi,
+): Promise<VendaApi> {
+  return apiClient<VendaApi>(`${base(propriedadeId)}/sales/${encodeURIComponent(vendaId)}`, {
+    method: "PUT",
+    body: dados,
+  });
+}
+
+/** RF24 e RN34: os animais voltam ao saldo; a venda fica no histórico como estornada. */
+export function estornarVenda(propriedadeId: string, vendaId: string): Promise<VendaApi> {
+  return apiClient<VendaApi>(
+    `${base(propriedadeId)}/sales/${encodeURIComponent(vendaId)}/estorno`,
+    { method: "POST" },
+  );
+}
+
 export function listarVendas(propriedadeId: string, registroId?: string): Promise<VendaApi[]> {
   const filtro = registroId ? `?registro_id=${encodeURIComponent(registroId)}` : "";
   return apiClient<VendaApi[]>(`${base(propriedadeId)}/sales${filtro}`);

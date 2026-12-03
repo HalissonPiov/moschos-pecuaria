@@ -29,7 +29,6 @@ export const recursos = {
   sugestaoPorFornecedor: false, // A12
   rascunhoDaCompra: false, // A14: rascunho e aviso de conexão
   correcaoJustificada: false, // A13
-  edicaoDeVendas: false, // A1: editar e estornar vendas
   simuladorDeVenda: false, // A10
   ofertasDeCompradores: false, // C2
   gestaoDeMembros: false, // A5: membros, convites, inativar propriedade e alterar titular
