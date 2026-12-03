@@ -9,6 +9,7 @@ import type {
   NotaApi,
   NotaCriadaApi,
   NovaNotaApi,
+  PagamentoApi,
 } from "@/shared/api/contracts";
 
 const base = (propriedadeId: string) => `/properties/${encodeURIComponent(propriedadeId)}`;
@@ -77,6 +78,18 @@ export function editarCusto(
   return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}`, {
     method: "PATCH",
     body: dados,
+  });
+}
+
+/** RF15: pago ou a pagar com vencimento; não muda o custo acumulado (RN12). */
+export function alterarPagamento(
+  propriedadeId: string,
+  custoId: number,
+  pagamento: PagamentoApi,
+): Promise<CustoApi> {
+  return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}/pagamento`, {
+    method: "PUT",
+    body: pagamento,
   });
 }
 

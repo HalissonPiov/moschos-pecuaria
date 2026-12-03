@@ -16,6 +16,14 @@ def _texto(tamanho: int) -> StringConstraints:
 UF = Literal[UFS]  # type: ignore[valid-type]
 
 
+class ParametrosIn(BaseModel):
+    """A2: parâmetros da propriedade (RN13, RN18, RN27)."""
+
+    rendimento_carcaca_pct: Annotated[Decimal, Field(gt=0, le=100, max_digits=5, decimal_places=2)]
+    praca_padrao: Annotated[str, _texto(60)]
+    dias_alerta_vencimento: Annotated[int, Field(ge=0, le=90)]
+
+
 class NovaPropriedadeIn(BaseModel):
     """RF32 e RN35: dados da propriedade, papel declarado e aceite do termo."""
 

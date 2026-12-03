@@ -561,3 +561,9 @@
   font-weight: 700;
   gap: 6px;
 }
+
+/* A2: custos de antes do pagamento entrar, sem a situação informada. */
+.payment-badge--unknown {
+  background: var(--cream);
+  color: var(--muted);
+}

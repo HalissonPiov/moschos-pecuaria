@@ -25,6 +25,7 @@ import {
   Check,
   ChevronRight,
   CircleDollarSign,
+  CircleHelp,
   Edit3,
   FileText,
   Info,
@@ -62,6 +63,7 @@ import type { CategoriaApi, CustoApi, NotaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import {
   alterarCategoriaAtiva,
+  alterarPagamento,
   criarCategoria,
   editarCusto,
   editarNota,
@@ -76,16 +78,29 @@ import {
 } from '@/features/costs/api'
 import FotoDaNota from '@/features/costs/components/FotoDaNota'
 import { comprimirImagem } from '@/shared/media/comprimirImagem'
-import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
+import { propertyNotFoundCopy, useActiveProperty, usePropriedadeAtiva } from '@/shared/routing/navigation'
+import { hojeIso } from '@/features/herd/model'
 
 // ---------------------------------------------------------------------------
 // Dados de demonstração (coerentes com a Etapa 0.11; hoje = 20/11/2026)
 // ---------------------------------------------------------------------------
 
-/** Prazo de alerta de vencimento da Fazenda da Baixada (dias). */
-const DUE_ALERT_DAYS = 7
+/**
+ * RN13: dias de aviso de vencimento, parâmetro da propriedade (A2; padrão 7).
+ * Configurações > Parâmetros muda o valor, e a propriedade ativa passa a usar o novo.
+ */
+function useDiasDeAviso() {
+  return usePropriedadeAtiva()?.propriedade.dias_alerta_vencimento ?? 7
+}
 
-type Payment = { status: 'paid'; paidOn: string } | { status: 'payable'; due: string }
+/** Hoje, no formato da tela (dd/mm/aaaa), pela data real. */
+const hojeBr = () => isoToBr(hojeIso())
+
+/** RF15. "unknown": custos lançados antes do A2, sem a situação informada. */
+type Payment =
+  | { status: 'paid'; paidOn: string; due?: string }
+  | { status: 'payable'; due: string }
+  | { status: 'unknown' }
 
 export type Entry = {
   id: string
@@ -208,7 +223,20 @@ const categoryColors = [
   ['gray', 'Cinza'],
 ] as const
 
-/** Custo da API no formato da lista. Pagamento e recorrência chegam com o A2 e o A7. */
+/** Situação de pagamento da API (RF15) no formato da lista. */
+function paraPayment(custo: CustoApi): Payment {
+  if (custo.situacao_pagamento === 'a_pagar' && custo.data_vencimento)
+    return { status: 'payable', due: isoToBr(custo.data_vencimento) }
+  if (custo.situacao_pagamento === 'pago')
+    return {
+      status: 'paid',
+      paidOn: isoToBr(custo.data_pagamento ?? custo.data_compra),
+      due: custo.data_vencimento ? isoToBr(custo.data_vencimento) : undefined,
+    }
+  return { status: 'unknown' }
+}
+
+/** Custo da API no formato da lista. A recorrência chega com o A7. */
 function paraEntry(custo: CustoApi): Entry {
   const date = isoToBr(custo.data_compra)
   return {
@@ -222,7 +250,7 @@ function paraEntry(custo: CustoApi): Entry {
     category: custo.categoria,
     value: Number(custo.valor),
     destination: custo.registro,
-    payment: { status: 'paid', paidOn: date },
+    payment: paraPayment(custo),
     author: custo.autor ?? '—',
     noteId: custo.nota_fiscal_id === null ? null : String(custo.nota_fiscal_id),
     recurrence: null,
@@ -247,10 +275,10 @@ function paraCategory(categoria: CategoriaApi): Category {
 // ---------------------------------------------------------------------------
 
 function isOverdue(entry: Entry) {
-  return entry.payment.status === 'payable' && daysBetween(entry.payment.due) > 0
+  return entry.payment.status === 'payable' && daysBetween(entry.payment.due, hojeBr()) > 0
 }
 function daysUntilDue(entry: Entry) {
-  return entry.payment.status === 'payable' ? daysBetween(TODAY, entry.payment.due) : Infinity
+  return entry.payment.status === 'payable' ? daysBetween(hojeBr(), entry.payment.due) : Infinity
 }
 function isActivePayable(entry: Entry) {
   return entry.payment.status === 'payable' && !entry.reversedOn
@@ -263,8 +291,6 @@ function isLocked(entry: Entry) {
 }
 
 function PaymentBadge({ entry }: { entry: Entry }) {
-  // Sem o A2, só o selo de estornado aparece (na coluna da descrição, ver EntriesTab).
-  if (!entry.reversedOn && !recursoLigado('situacaoDePagamento')) return null
   let kind = 'payable'
   let icon: ReactNode = <CalendarClock aria-hidden="true" />
   let text = ''
@@ -276,8 +302,12 @@ function PaymentBadge({ entry }: { entry: Entry }) {
     kind = 'paid'
     icon = <Check aria-hidden="true" />
     text = 'Pago'
+  } else if (entry.payment.status === 'unknown') {
+    kind = 'unknown'
+    icon = <CircleHelp aria-hidden="true" />
+    text = 'Pagamento não informado'
   } else {
-    const late = daysBetween(entry.payment.due)
+    const late = daysBetween(entry.payment.due, hojeBr())
     if (late > 0) {
       kind = 'overdue'
       icon = <TriangleAlert aria-hidden="true" />
@@ -316,7 +346,6 @@ const tabLabels: [string, string][] = [
 /** Sub-abas visíveis na v1.0: cada uma aparece quando o pacote dela é integrado. */
 function tabOn(key: string) {
   if (key === 'confirmar') return recursoLigado('custosPrevistos')
-  if (key === 'pagar') return recursoLigado('situacaoDePagamento')
   if (key === 'projecao') return recursoLigado('projecaoDeSaidas')
   return true
 }
@@ -412,6 +441,37 @@ export default function CostsPage() {
     } catch (erro) {
       setReversingId(null)
       notify(apiMessage(erro, 'Não foi possível estornar agora. Tente de novo.'), undefined, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** RF15: marca como pago na API; "Desfazer" volta para a situação anterior (RN12). */
+  async function pay(target: Entry, paidOn: string) {
+    const previous = target.payment
+    setBusy(true)
+    try {
+      replaceEntry(await alterarPagamento(id, target.costId, { situacao: 'pago', data_pagamento: paidOn }))
+      setPayingId(null)
+      notify(
+        `Pagamento registrado em ${isoToBr(paidOn)}. O custo do lote não muda.`,
+        previous.status === 'payable'
+          ? {
+              label: 'Desfazer',
+              onClick: () => {
+                alterarPagamento(id, target.costId, {
+                  situacao: 'a_pagar',
+                  data_vencimento: previous.due.split('/').reverse().join('-'),
+                })
+                  .then(replaceEntry)
+                  .catch(() => notify('Não foi possível desfazer agora.', undefined, 'error'))
+              },
+            }
+          : undefined,
+      )
+    } catch (erro) {
+      setPayingId(null)
+      notify(apiMessage(erro, 'Não foi possível registrar o pagamento agora.'), undefined, 'error')
     } finally {
       setBusy(false)
     }
@@ -606,15 +666,8 @@ export default function CostsPage() {
         <PayModal
           entry={paying}
           onClose={() => setPayingId(null)}
-          onConfirm={(paidOn) => {
-            const previous = paying.payment
-            updateEntry(paying.id, { payment: { status: 'paid', paidOn } })
-            setPayingId(null)
-            notify(`Pagamento registrado em ${paidOn}. O custo do lote não muda.`, {
-              label: 'Desfazer',
-              onClick: () => updateEntry(paying.id, { payment: previous }),
-            })
-          }}
+          busy={busy}
+          onConfirm={(paidOn) => void pay(paying, paidOn)}
         />
       )}
 
@@ -683,14 +736,14 @@ export default function CostsPage() {
 
 function EntriesTab({ entries }: { entries: Entry[] }) {
   const [params, setParams] = useSearchParams()
-  // Filtros por período, fornecedor e destino: A9. Pagamento e vencimento: A2 e A9.
+  // Filtros por período, fornecedor, pagamento e destino: A9. "Vence em breve": A2.
   const filtersOn = recursoLigado('filtrosDeCustos')
-  const paymentOn = recursoLigado('situacaoDePagamento')
+  const dueDays = useDiasDeAviso()
   const only = (on: boolean, value: string) => (on ? value : '')
   const query = params.get('busca') || ''
   const period = only(filtersOn, params.get('periodo') || '')
-  const payment = only(filtersOn && paymentOn, params.get('pagamento') || '')
-  const due7 = paymentOn && params.get('vence7') === '1'
+  const payment = only(filtersOn, params.get('pagamento') || '')
+  const due7 = params.get('vence7') === '1'
   const supplier = only(filtersOn, params.get('fornecedor') || '')
   const category = params.get('categoria') || ''
   const destination = only(filtersOn, params.get('lote') || '')
@@ -719,7 +772,7 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
       if (payment === 'pago' && entry.payment.status !== 'paid') return false
       if (payment === 'a-pagar' && entry.payment.status !== 'payable') return false
       if (payment === 'vencido' && !isOverdue(entry)) return false
-      if (due7 && !(isActivePayable(entry) && daysUntilDue(entry) <= DUE_ALERT_DAYS)) return false
+      if (due7 && !(isActivePayable(entry) && daysUntilDue(entry) <= dueDays)) return false
       if (supplier && entry.supplier !== supplier) return false
       if (category && entry.category !== category) return false
       if (destination && entry.destination !== destination) return false
@@ -751,13 +804,9 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
           <strong>
             <i>R$</i> {decimal(total)}
           </strong>
-          <small>
-            {paymentOn
-              ? 'Pago ou a pagar, tudo já está no custo'
-              : plural(counted.length, 'lançamento', 'lançamentos')}
-          </small>
+          <small>Pago ou a pagar, tudo já está no custo</small>
         </div>
-        {paymentOn && (
+        {(
           <>
         <div>
           <span>Pago</span>
@@ -815,7 +864,7 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
             ]}
           />
           )}
-          {filtersOn && paymentOn && (
+          {filtersOn && (
           <FilterSelect
             label="Pagamento"
             value={payment}
@@ -827,7 +876,6 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
             ]}
           />
           )}
-          {paymentOn && (
           <button
             type="button"
             aria-pressed={due7}
@@ -835,9 +883,8 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
             onClick={() => setParam('vence7', due7 ? null : '1')}
           >
             <CalendarClock aria-hidden="true" />
-            Vence em até 7 dias
+            Vence em até {plural(dueDays, 'dia', 'dias')}
           </button>
-          )}
           {filtersOn && (
           <FilterSelect
             label="Fornecedor"
@@ -879,7 +926,7 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
         <div className="entry-list">
           {rows.map((entry) => (
             <button
-              className={`entry-row ${paymentOn ? 'entry-row--payment' : 'entry-row--sem-pagamento'} ${entry.reversedOn ? 'is-reversed' : ''}`}
+              className={`entry-row entry-row--payment ${entry.reversedOn ? 'is-reversed' : ''}`}
               key={entry.id}
               onClick={() => setParam('lancamento', entry.id)}
             >
@@ -896,12 +943,11 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
                 <small>
                   {entry.supplier} · por {entry.author}
                   {isLocked(entry) ? ' · somente leitura' : ''}
-                  {!paymentOn && entry.reversedOn ? ` · estornado em ${shortDate(entry.reversedOn)}` : ''}
                 </small>
               </span>
               <span className="category-chip">{entry.category}</span>
               <span className="entry-destination">{entry.destination}</span>
-              {paymentOn && <PaymentBadge entry={entry} />}
+              <PaymentBadge entry={entry} />
               <b>{money(entry.value)}</b>
               <ChevronRight aria-hidden="true" />
             </button>
@@ -962,7 +1008,6 @@ function EntryDetail({
   onEdit: (id: string) => void
 }) {
   const locked = Boolean(entry?.locked)
-  const paymentOn = recursoLigado('situacaoDePagamento')
   const { id: propertyId } = useActiveProperty()
   return (
     <Modal open={Boolean(entry)} onClose={onClose} title="Detalhe do lançamento">
@@ -990,16 +1035,16 @@ function EntryDetail({
             <span>
               Data da compra<strong>{entry.date}</strong>
             </span>
-            {paymentOn && (
-              <span>
-                Pagamento
-                <strong>
-                  {entry.payment.status === 'paid'
-                    ? `Pago em ${entry.payment.paidOn}`
-                    : `A pagar · vence ${entry.payment.due}`}
-                </strong>
-              </span>
-            )}
+            <span>
+              Pagamento
+              <strong>
+                {entry.payment.status === 'paid'
+                  ? `Pago em ${entry.payment.paidOn}`
+                  : entry.payment.status === 'payable'
+                    ? `A pagar · vence ${entry.payment.due}`
+                    : 'Não informado'}
+              </strong>
+            </span>
             {recursoLigado('recorrencia') && (
               <span>
                 Recorrência<strong>{entry.recurrence ?? 'Não recorrente'}</strong>
@@ -1043,7 +1088,7 @@ function EntryDetail({
               >
                 Estornar
               </Button>
-              {paymentOn && entry.payment.status === 'payable' && (
+              {entry.payment.status !== 'paid' && !entry.reversedOn && (
                 <Button
                   variant="secondary"
                   icon={<Check aria-hidden="true" />}
@@ -1067,12 +1112,17 @@ function PayModal({
   entry,
   onClose,
   onConfirm,
+  busy = false,
 }: {
   entry: Entry
   onClose: () => void
+  /** Data do pagamento em ISO (aaaa-mm-dd). */
   onConfirm: (paidOn: string) => void
+  busy?: boolean
 }) {
-  const [date, setDate] = useState(TODAY_ISO)
+  const today = hojeIso()
+  const purchase = entry.date.split('/').reverse().join('-')
+  const [date, setDate] = useState(today)
   const [error, setError] = useState('')
   return (
     <Modal open onClose={onClose} title="Marcar como pago">
@@ -1082,8 +1132,9 @@ function PayModal({
         onSubmit={(event) => {
           event.preventDefault()
           if (!date) return setError('Informe a data do pagamento')
-          if (date > TODAY_ISO) return setError('A data do pagamento não pode ser futura')
-          onConfirm(isoToBr(date))
+          if (date > today) return setError('A data do pagamento não pode ser futura')
+          if (date < purchase) return setError('O pagamento não pode ser antes da data da compra')
+          onConfirm(date)
         }}
       >
         <p className="modal-copy">
@@ -1093,7 +1144,8 @@ function PayModal({
         <Field
           label="Data do pagamento"
           type="date"
-          max={TODAY_ISO}
+          min={purchase}
+          max={today}
           value={date}
           error={error}
           onChange={(event) => {
@@ -1105,8 +1157,8 @@ function PayModal({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" icon={<Check aria-hidden="true" />}>
-            Marcar como pago
+          <Button type="submit" disabled={busy} icon={<Check aria-hidden="true" />}>
+            {busy ? 'Salvando…' : 'Marcar como pago'}
           </Button>
         </div>
       </form>
@@ -1202,8 +1254,7 @@ function ReceiptsTab({
   const [params, setParams] = useSearchParams()
   const { id: propertyId, base } = useActiveProperty()
   const navigate = useNavigate()
-  const paymentOn = recursoLigado('situacaoDePagamento')
-  const situation = paymentOn ? params.get('situacao') || '' : ''
+  const situation = params.get('situacao') || ''
   const openId = params.get('nota')
   const activeEntries = (receiptId: string) =>
     entries.filter((entry) => entry.noteId === receiptId && !entry.reversedOn)
@@ -1244,17 +1295,15 @@ function ReceiptsTab({
           <h2>Suas notas em um só lugar</h2>
           <p>Fornecedor, autoria e lançamentos vinculados. Só os membros desta propriedade veem as fotos.</p>
         </div>
-        {paymentOn && (
-          <FilterSelect
-            label="Pagamento dos lançamentos"
-            value={situation}
-            onChange={(value) => setParam('situacao', value)}
-            options={[
-              ['pago', 'Pago'],
-              ['a-pagar', 'A pagar'],
-            ]}
-          />
-        )}
+        <FilterSelect
+          label="Pagamento dos lançamentos"
+          value={situation}
+          onChange={(value) => setParam('situacao', value)}
+          options={[
+            ['pago', 'Pago'],
+            ['a-pagar', 'A pagar'],
+          ]}
+        />
       </section>
       {visible.length ? (
         <div className="receipt-gallery">
@@ -2093,16 +2142,17 @@ function OccurrenceModal({
 // ---------------------------------------------------------------------------
 
 function PayablesTab({ entries, onPay }: { entries: Entry[]; onPay: (id: string) => void }) {
+  const dueDays = useDiasDeAviso()
   const rows = entries
     .filter(isActivePayable)
     .sort((a, b) => daysUntilDue(a) - daysUntilDue(b))
   const groups: [string, Entry[]][] = [
     ['Vencidos', rows.filter((entry) => daysUntilDue(entry) < 0)],
     [
-      `Vencem em até ${DUE_ALERT_DAYS} dias`,
-      rows.filter((entry) => daysUntilDue(entry) >= 0 && daysUntilDue(entry) <= DUE_ALERT_DAYS),
+      `Vencem em até ${plural(dueDays, 'dia', 'dias')}`,
+      rows.filter((entry) => daysUntilDue(entry) >= 0 && daysUntilDue(entry) <= dueDays),
     ],
-    ['Mais tarde', rows.filter((entry) => daysUntilDue(entry) > DUE_ALERT_DAYS)],
+    ['Mais tarde', rows.filter((entry) => daysUntilDue(entry) > dueDays)],
   ]
   const sum = (list: Entry[]) => list.reduce((acc, entry) => acc + entry.value, 0)
 
@@ -2135,7 +2185,7 @@ function PayablesTab({ entries, onPay }: { entries: Entry[]; onPay: (id: string)
           <small>{plural(groups[0][1].length, 'conta', 'contas')}</small>
         </div>
         <div>
-          <span>Próximos {DUE_ALERT_DAYS} dias</span>
+          <span>Próximos {plural(dueDays, 'dia', 'dias')}</span>
           <strong>
             <i>R$</i> {decimal(sum(groups[1][1]))}
           </strong>

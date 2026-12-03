@@ -1,8 +1,9 @@
 import { screen, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import {
   alterarCategoriaAtiva,
+  alterarPagamento,
   baixarFotoDaNota,
   criarCategoria,
   editarCusto,
@@ -63,7 +64,8 @@ describe("Custos — Lançamentos (RF10, RF16)", () => {
     expect(detalhe.getByRole("button", { name: /estornar/i })).toBeInTheDocument();
     expect(detalhe.getByRole("button", { name: /editar/i })).toBeInTheDocument();
     expect(detalhe.queryByRole("button", { name: /excluir/i })).not.toBeInTheDocument();
-    expect(detalhe.queryByRole("button", { name: /marcar como pago/i })).not.toBeInTheDocument();
+    // A2: a vacina está a pagar.
+    expect(detalhe.getByRole("button", { name: /marcar como pago/i })).toBeInTheDocument();
   });
 
   it("estornar pede confirmação e chama a API", async () => {
@@ -161,23 +163,91 @@ describe("Custos — Lançamentos (RF10, RF16)", () => {
   });
 });
 
-describe("Custos — partes de outros pacotes ficam ocultas", () => {
-  it("há Lançamentos, Notas e Categorias; aba oculta na URL abre Lançamentos", async () => {
+describe("Custos — situação de pagamento (A2: RF15, RN12, RN13)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a lista mostra pago, a pagar e vencido, pela data real", async () => {
+    await abrir();
+
+    expect(await linha(/vacina contra clostridiose/i)).toHaveTextContent("Vencido há 2 dias");
+    expect(await linha(/ração de crescimento/i)).toHaveTextContent("A pagar · vence 25/11");
+    expect(await linha(/sal mineral proteinado/i)).toHaveTextContent("Pago");
+  });
+
+  it("custo de antes do A2 aparece como pagamento não informado e pode ser marcado como pago", async () => {
+    vi.mocked(listarCustos).mockImplementationOnce(async (propriedadeId: string) => {
+      const lista = await vi.mocked(listarCustos).getMockImplementation()!(propriedadeId);
+      return lista.map((custo) => ({ ...custo, situacao_pagamento: null, data_pagamento: null, data_vencimento: null }));
+    });
+    const { user } = await abrir();
+
+    const sal = await linha(/sal mineral proteinado/i);
+    expect(sal).toHaveTextContent("Pagamento não informado");
+    await user.click(sal);
+    const detalhe = within(await screen.findByRole("dialog", { name: /detalhe do lançamento/i }));
+    expect(detalhe.getByText("Não informado")).toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: /marcar como pago/i })).toBeInTheDocument();
+  });
+
+  it("a aba A pagar agrupa vencidos e os que vencem nos dias de aviso", async () => {
     await abrir("?aba=pagar");
 
-    const abas = screen.getAllByRole("tab").map((aba) => aba.textContent);
-    expect(abas).toEqual(["Lançamentos", "Notas", "Categorias"]);
+    const vencidos = await screen.findByRole("region", { name: "Vencidos" });
+    expect(vencidos).toHaveTextContent("Vacina contra clostridiose");
+    expect(screen.getByRole("region", { name: "Vencem em até 7 dias" })).toHaveTextContent(
+      "Ração de crescimento",
+    );
+    expect(screen.getByText("Próximos 7 dias")).toBeInTheDocument();
+  });
+
+  it("marcar como pago grava na API e não muda o custo", async () => {
+    const { user } = await abrir("?aba=pagar");
+
+    const vencidos = within(await screen.findByRole("region", { name: "Vencidos" }));
+    await user.click(vencidos.getByRole("button", { name: /marcar como pago/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Marcar como pago" }));
+    expect(modal.getByLabelText("Data do pagamento")).toHaveValue("2026-11-20");
+    await user.click(modal.getByRole("button", { name: /marcar como pago/i }));
+
+    expect(alterarPagamento).toHaveBeenCalledWith("baixada", 13, {
+      situacao: "pago",
+      data_pagamento: "2026-11-20",
+    });
+    expect(await screen.findByText(/pagamento registrado em 20\/11\/2026\. o custo do lote não muda/i)).toBeInTheDocument();
+  });
+
+  it("o filtro Vence em breve usa os dias de aviso da propriedade", async () => {
+    const { user } = await abrir();
+
+    await user.click(await screen.findByRole("button", { name: "Vence em até 7 dias" }));
+
+    expect(await linha(/ração de crescimento/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /sal mineral proteinado/i })).not.toBeInTheDocument();
+  });
+});
+
+describe("Custos — partes de outros pacotes ficam ocultas", () => {
+  it("há Lançamentos, Notas, A pagar (A2) e Categorias; aba oculta na URL abre Lançamentos", async () => {
+    await abrir("?aba=confirmar");
+
+    // "A pagar" traz a contagem das contas em aberto.
+    const abas = screen.getAllByRole("tab").map((aba) => aba.textContent?.replace(/\d+$/, ""));
+    expect(abas).toEqual(["Lançamentos", "Notas", "A pagar", "Categorias"]);
     expect(screen.getByRole("tab", { name: "Lançamentos" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("sem Lançar previsto (A6), pagamento (A2) nem filtros por período, fornecedor e destino (A9)", async () => {
+  it("sem Lançar previsto (A6) nem filtros por período, pagamento, fornecedor e destino (A9)", async () => {
     await abrir("?novo=previsto");
 
     await linha(/sal mineral proteinado/i);
     expect(screen.queryByRole("button", { name: /lançar previsto/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByText("A pagar")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /vence em até 7 dias/i })).not.toBeInTheDocument();
     for (const filtro of ["Período", "Pagamento", "Fornecedor", "Destino"]) {
       expect(screen.queryByLabelText(filtro)).not.toBeInTheDocument();
     }
@@ -294,7 +364,8 @@ describe("Custos — Notas (RF09, RF16, RN08, RN09)", () => {
     const imagem = await within(nota).findByAltText(/nota de agropecuária ponte nova/i);
     expect(imagem.getAttribute("src")).toMatch(/^blob:/);
     expect(baixarFotoDaNota).toHaveBeenCalledWith("baixada", 31);
-    expect(screen.queryByLabelText(/pagamento dos lançamentos/i)).not.toBeInTheDocument();
+    // A2: as notas podem ser filtradas pela situação dos lançamentos.
+    expect(screen.getByLabelText(/pagamento dos lançamentos/i)).toBeInTheDocument();
   });
 
   it("o detalhe avisa a diferença entre a nota e os lançamentos (RN08) e não deixa excluir", async () => {

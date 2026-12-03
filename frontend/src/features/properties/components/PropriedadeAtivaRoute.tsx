@@ -8,7 +8,10 @@ import { useSessao } from '@/features/auth/session'
 
 type PropriedadeAtiva = { propriedade: Propriedade; lista: Propriedade[] }
 
-const PropriedadeAtivaContext = createContext<PropriedadeAtiva | null>(null)
+/** A2: depois de salvar os parâmetros, as telas passam a usar os valores novos. */
+type ComAtualizacao = PropriedadeAtiva & { atualizar: (propriedade: Propriedade) => void }
+
+const PropriedadeAtivaContext = createContext<ComAtualizacao | null>(null)
 
 export function usePropriedadeAtiva() {
   return useContext(PropriedadeAtivaContext)
@@ -93,7 +96,18 @@ export default function PropriedadeAtivaRoute() {
     )
   }
   return (
-    <PropriedadeAtivaContext.Provider value={{ propriedade: estado.propriedade, lista: estado.lista }}>
+    <PropriedadeAtivaContext.Provider
+      value={{
+        propriedade: estado.propriedade,
+        lista: estado.lista,
+        atualizar: (propriedade) =>
+          setEstado({
+            status: 'pronta',
+            propriedade,
+            lista: estado.lista.map((item) => (item.id === propriedade.id ? propriedade : item)),
+          }),
+      }}
+    >
       <Outlet />
     </PropriedadeAtivaContext.Provider>
   )

@@ -193,10 +193,23 @@ export type CustoApi = {
   registro: string;
   autor: string | null;
   nota_fiscal_id: number | null;
+  /** RF15 (A2); null quando não foi informada (custos de antes do A2). */
+  situacao_pagamento: SituacaoPagamento | null;
+  data_vencimento: string | null;
+  data_pagamento: string | null;
   estornado_em: string | null;
   criado_em: string;
   /** Lote vendido: o custo fica somente leitura (RN05). */
   bloqueado: boolean;
+};
+
+export type SituacaoPagamento = "a_pagar" | "pago";
+
+/** RF15: "a_pagar" com vencimento ou "pago" (sem data, vale a da compra). */
+export type PagamentoApi = {
+  situacao: SituacaoPagamento;
+  data_vencimento?: string | null;
+  data_pagamento?: string | null;
 };
 
 export type ItemDaCompraApi = {
@@ -204,6 +217,7 @@ export type ItemDaCompraApi = {
   categoria_id: number;
   descricao: string;
   valor: string;
+  pagamento?: PagamentoApi | null;
 };
 
 /** RN08: uma compra com um ou mais itens; cada item vira um custo no seu registro. */
@@ -344,4 +358,25 @@ export type ResumoApi = {
   margem_parcial: boolean;
   /** RF18 nos registros com saldo, sem a aquisição. */
   custos_por_categoria: { categoria: string; valor: string }[];
+  /** RN13: dias de aviso da propriedade. */
+  dias_de_aviso: number;
+  /** A pagar que vencem dentro dos dias de aviso, e os vencidos (A2). */
+  vencimentos: VencimentoApi[];
+};
+
+export type VencimentoApi = {
+  custo_id: number;
+  descricao: string;
+  registro: string;
+  valor: string;
+  data_vencimento: string;
+  /** Negativo quando já venceu. */
+  dias_para_vencer: number;
+};
+
+/** A2: parâmetros da propriedade (RN13, RN18, RN27). */
+export type ParametrosApi = {
+  rendimento_carcaca_pct: string;
+  praca_padrao: string;
+  dias_alerta_vencimento: number;
 };

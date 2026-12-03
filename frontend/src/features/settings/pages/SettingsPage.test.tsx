@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderRoute } from "@/test/renderRoute";
 import { comRecursos } from "@/test/recursos";
 import { sair } from "@/features/auth/api";
+import { alterarParametros } from "@/features/properties/api";
 
 const configuracoes = "/fazenda/baixada/configuracoes";
 
@@ -24,10 +25,11 @@ describe("Configurações · v1.0 (pacote 3)", () => {
     expect(within(nav).getAllByRole("link").map((link) => link.textContent)).toEqual([
       "Sua conta",
       "Propriedade ativa",
+      "Parâmetros",
       "Como calculamos",
       "Em breve",
     ]);
-    for (const oculta of ["Parâmetros da propriedade", "Cadastros", "Membros e convites", "Relatórios"]) {
+    for (const oculta of ["Cadastros", "Membros e convites", "Relatórios"]) {
       expect(screen.queryByRole("region", { name: oculta })).not.toBeInTheDocument();
     }
   });
@@ -63,7 +65,6 @@ describe("Configurações · v1.0 (pacote 3)", () => {
 });
 
 describe("Configurações · parâmetros e termo", () => {
-  comRecursos("parametrosDaPropriedade");
 
   it("mostra os parâmetros padrão da propriedade", async () => {
     await abrirConfiguracoes();
@@ -74,7 +75,7 @@ describe("Configurações · parâmetros e termo", () => {
     expect(within(parametros).getByLabelText("Dias de aviso antes do vencimento")).toHaveValue("7");
   });
 
-  it("valida o rendimento entre 1 e 100 e os dias de aviso", async () => {
+  it("valida o rendimento entre 1 e 100 e os dias de aviso entre 0 e 90", async () => {
     const { user } = await abrirConfiguracoes();
     const parametros = secao("Parâmetros da propriedade");
     const rendimento = within(parametros).getByLabelText("Rendimento de carcaça padrão (%)");
@@ -84,10 +85,11 @@ describe("Configurações · parâmetros e termo", () => {
     await user.clear(rendimento);
     await user.type(rendimento, "101");
     await user.clear(dias);
-    await user.type(dias, "0");
+    await user.type(dias, "91");
     await user.click(salvar);
     expect(rendimento).toHaveAccessibleDescription(/informe um rendimento entre 1% e 100%/i);
-    expect(dias).toHaveAccessibleDescription(/número inteiro de dias entre 1 e 60/i);
+    expect(dias).toHaveAccessibleDescription(/número inteiro de dias entre 0 e 90/i);
+    expect(alterarParametros).not.toHaveBeenCalled();
 
     await user.clear(rendimento);
     await user.type(rendimento, "0");
@@ -99,8 +101,33 @@ describe("Configurações · parâmetros e termo", () => {
     await user.clear(dias);
     await user.type(dias, "10");
     await user.click(salvar);
-    expect(await screen.findByText("Parâmetros da propriedade atualizados.")).toBeInTheDocument();
+    expect(alterarParametros).toHaveBeenCalledWith("baixada", {
+      rendimento_carcaca_pct: "100.00",
+      praca_padrao: "Minas Gerais",
+      dias_alerta_vencimento: 10,
+    });
+    expect(
+      await screen.findByText("Parâmetros da propriedade atualizados. Vendas já registradas não mudam."),
+    ).toBeInTheDocument();
     expect(rendimento).not.toHaveAccessibleDescription();
+  });
+
+  it("a praça pode ser outra, digitada, e não pode ficar vazia", async () => {
+    const { user } = await abrirConfiguracoes();
+    const parametros = secao("Parâmetros da propriedade");
+    const praca = within(parametros).getByLabelText("Praça padrão de cotação");
+    const salvar = within(parametros).getByRole("button", { name: "Salvar parâmetros" });
+
+    await user.clear(praca);
+    await user.click(salvar);
+    expect(praca).toHaveAccessibleDescription(/informe a praça/i);
+
+    await user.type(praca, "Triângulo Mineiro");
+    await user.click(salvar);
+    expect(alterarParametros).toHaveBeenCalledWith(
+      "baixada",
+      expect.objectContaining({ praca_padrao: "Triângulo Mineiro" }),
+    );
   });
 
   it("mostra o papel, a data e a versão do termo aceito", async () => {

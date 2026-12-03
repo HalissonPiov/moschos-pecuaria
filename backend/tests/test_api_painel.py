@@ -43,6 +43,8 @@ def test_propriedade_vazia(fazenda: Fazenda) -> None:
         "margem_liquida": None,
         "margem_parcial": False,
         "custos_por_categoria": [],
+        "dias_de_aviso": 7,
+        "vencimentos": [],
     }
 
 

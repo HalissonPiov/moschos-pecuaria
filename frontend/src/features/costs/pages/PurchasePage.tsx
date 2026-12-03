@@ -56,7 +56,7 @@ import {
 import { decimal, money } from '@/shared/demo/data'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import { ApiError } from '@/shared/api/client'
-import type { CategoriaApi, ItemDaCompraApi } from '@/shared/api/contracts'
+import type { CategoriaApi, ItemDaCompraApi, PagamentoApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import {
   criarCategoria,
@@ -151,6 +151,13 @@ function paymentLabel(payment: PaymentState, purchaseDate: string) {
  * Lançamentos gerados por um item (um por lote quando dividido, RN08). O último lote fica
  * com os centavos que sobram do arredondamento, para a soma ser igual ao valor do item.
  */
+/** RF15: "Pago" sem data vale a data da compra; "A pagar" leva o vencimento. */
+function paraPagamentoApi(payment: PaymentState): PagamentoApi {
+  return payment.mode === 'payable'
+    ? { situacao: 'a_pagar', data_vencimento: payment.dueDate }
+    : { situacao: 'pago', data_pagamento: payment.paidDate || null }
+}
+
 function postingsOf(item: Item) {
   const value = parseMoney(item.value) || 0
   if (!item.split) return [{ destination: item.destination, value, share: 100 }]
@@ -238,6 +245,8 @@ export default function PurchasePage() {
           categoria_id: categoryIds.get(item.category) ?? 0,
           descricao: item.description.trim() || item.category,
           valor: posting.value.toFixed(2),
+          // RF15: o pagamento do item, ou o da nota quando o item não define o seu.
+          pagamento: paraPagamentoApi(item.payment ?? note.payment),
         })),
     )
     setSaving(true)
@@ -765,7 +774,7 @@ const FUTURE_PAYMENT_ERROR = 'A data do pagamento não pode ser futura'
 
 /** Pago com data depois de hoje: o campo tem `max`, mas a digitação não respeita. */
 function futurePayment(payment: PaymentState) {
-  return payment.mode === 'paid' && Boolean(payment.paidDate) && payment.paidDate > TODAY_ISO
+  return payment.mode === 'paid' && Boolean(payment.paidDate) && payment.paidDate > hojeIso()
 }
 
 /** Pagamento: escolha + data (pago) ou vencimento (a pagar). */
@@ -796,7 +805,8 @@ function PaymentFields({
         <Field
           label="Data do pagamento"
           type="date"
-          max={TODAY_ISO}
+          min={purchaseDate || undefined}
+          max={hojeIso()}
           value={payment.paidDate || purchaseDate}
           error={paidError}
           onChange={(event) => onChange({ ...payment, paidDate: event.target.value })}
@@ -805,6 +815,7 @@ function PaymentFields({
         <Field
           label="Vencimento"
           type="date"
+          min={purchaseDate || undefined}
           value={payment.dueDate}
           error={dueError}
           onChange={(event) => onChange({ ...payment, dueDate: event.target.value })}
@@ -836,7 +847,6 @@ function NoteDataStep({
   const [dueError, setDueError] = useState('')
   const [paidError, setPaidError] = useState('')
   const today = hojeIso()
-  const paymentOn = recursoLigado('situacaoDePagamento')
   const predictedOn = recursoLigado('custosPrevistos')
   const futureDate = note.date > today
   const [dateError, setDateError] = useState('')
@@ -857,10 +867,6 @@ function NoteDataStep({
     setSupplierError(missingSupplier ? 'Informe o fornecedor da nota' : '')
     setTotalError(badTotal ? 'Informe o valor total da nota. Ex.: 2.400,00' : '')
     if (missingSupplier || badTotal) return
-    if (!paymentOn) {
-      onNext()
-      return
-    }
     if (futurePayment(note.payment)) {
       setPaidError(FUTURE_PAYMENT_ERROR)
       return
@@ -953,7 +959,6 @@ function NoteDataStep({
           </button>
         )}
       </div>
-      {paymentOn ? (
       <section className="form-section purchase-section payment-note">
         <PaymentFields
           label="Como foi pago?"
@@ -976,11 +981,6 @@ function NoteDataStep({
           situação serve para lembrar dos vencimentos.
         </p>
       </section>
-      ) : (
-        <p className="field-help">
-          O valor total é opcional e serve para conferir a soma dos itens.
-        </p>
-      )}
       <div className="form-footer">
         <Button variant="ghost" onClick={onBack}>
           Voltar
@@ -1181,7 +1181,6 @@ function ItemEditor({
   const showSuggestion = suggestionsOn && suggestion && !item.category
   const lots = destinations.filter((record) => record.kind === 'Lote')
   const recurringOn = recursoLigado('recorrencia')
-  const paymentOn = recursoLigado('situacaoDePagamento')
   const label = `ITEM ${String(index + 1).padStart(2, '0')}`
 
   function toggleSplit() {
@@ -1431,7 +1430,6 @@ function ItemEditor({
           </small>
         </div>
       )}
-      {paymentOn && (
       <section className="item-payment">
         {item.payment ? (
           <>
@@ -1462,7 +1460,6 @@ function ItemEditor({
           </p>
         )}
       </section>
-      )}
     </section>
   )
 }
@@ -1485,7 +1482,6 @@ function ReviewStep({
   onSave: () => void
 }) {
   const recurringOn = recursoLigado('recorrencia')
-  const paymentOn = recursoLigado('situacaoDePagamento')
   const rows = items.flatMap((item) =>
     postingsOf(item).map((posting) => ({ item, ...posting })),
   )
@@ -1569,11 +1565,9 @@ function ReviewStep({
                   </strong>
                 </span>
               )}
-              {paymentOn && (
-                <span>
-                  Pagamento<strong>{paymentLabel(payment, note.date)}</strong>
-                </span>
-              )}
+              <span>
+                Pagamento<strong>{paymentLabel(payment, note.date)}</strong>
+              </span>
             </div>
           )
         })}

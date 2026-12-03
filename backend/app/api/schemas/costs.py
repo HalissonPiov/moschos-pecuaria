@@ -4,6 +4,9 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.application.costs.casos_de_uso import ItemDaCompra
+from app.domain.costs.enums import SituacaoPagamento
+from app.domain.costs.regras import Pagamento
 from app.infrastructure.database.models import Fornecedor
 from app.infrastructure.repositories.custos import CategoriaComUso, CustoDetalhado
 from app.infrastructure.repositories.notas import NotaResumo
@@ -48,11 +51,34 @@ class FornecedorOut(BaseModel):
         return cls(id=fornecedor.id, nome=fornecedor.nome)
 
 
+class PagamentoIn(BaseModel):
+    """RF15 (A2): "a_pagar" com vencimento ou "pago" (sem data, vale a da compra)."""
+
+    situacao: SituacaoPagamento
+    data_vencimento: date | None = None
+    data_pagamento: date | None = None
+
+    def para_dominio(self) -> Pagamento:
+        return Pagamento(self.situacao, self.data_vencimento, self.data_pagamento)
+
+
 class ItemDaCompraIn(BaseModel):
     registro_id: Annotated[int, Field(gt=0)]
     categoria_id: Annotated[int, Field(gt=0)]
     descricao: Annotated[str, _texto(200)]
     valor: Valor
+    pagamento: PagamentoIn | None = Field(
+        default=None, description="Sem pagamento, a situação fica não informada."
+    )
+
+    def para_dominio(self) -> ItemDaCompra:
+        return ItemDaCompra(
+            registro_id=self.registro_id,
+            categoria_id=self.categoria_id,
+            descricao=self.descricao,
+            valor=self.valor,
+            pagamento=self.pagamento.para_dominio() if self.pagamento else None,
+        )
 
 
 class CompraIn(BaseModel):
@@ -83,6 +109,11 @@ class CustoOut(BaseModel):
     registro: str
     autor: str | None
     nota_fiscal_id: int | None
+    situacao_pagamento: SituacaoPagamento | None = Field(
+        description="RF15; nula quando não foi informada (custos de antes do A2)."
+    )
+    data_vencimento: date | None
+    data_pagamento: date | None
     estornado_em: datetime | None
     criado_em: datetime
     bloqueado: bool = Field(description="Lote vendido: o custo fica somente leitura (RN05).")
@@ -102,6 +133,9 @@ class CustoOut(BaseModel):
             registro=item.registro,
             autor=item.autor,
             nota_fiscal_id=c.nota_fiscal_id,
+            situacao_pagamento=c.situacao_pagamento,
+            data_vencimento=c.data_vencimento,
+            data_pagamento=c.data_pagamento,
             estornado_em=c.estornado_em,
             criado_em=c.criado_em,
             bloqueado=item.bloqueado,

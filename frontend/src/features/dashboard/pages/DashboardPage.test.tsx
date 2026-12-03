@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { obterResumo } from "@/features/dashboard/api";
 import { listarRegistros } from "@/features/herd/api";
 import { cotacaoDeReferencia } from "@/features/market/api";
-import { comRecursos } from "@/test/recursos";
+import { alterarPagamento } from "@/features/costs/api";
 import { renderRoute } from "@/test/renderRoute";
 
 const base = "/fazenda/baixada";
@@ -146,11 +146,9 @@ describe("Resumo: cotação de referência (pacote 8)", () => {
 });
 
 describe("Resumo: partes de outros pacotes ficam ocultas", () => {
-  it("sem vencimentos (A2), previstos e A confirmar (A6), evolução mensal nem simulador (A10)", async () => {
+  it("sem previstos e A confirmar (A6), evolução mensal nem simulador (A10)", async () => {
     await abrirResumo();
 
-    expect(screen.queryByRole("heading", { name: "Próximos vencimentos" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Marcar como pago" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Gastos previstos" })).not.toBeInTheDocument();
     expect(screen.queryByText("A CONFIRMAR")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Evolução do custo mensal" })).not.toBeInTheDocument();
@@ -168,12 +166,39 @@ describe("Resumo: partes de outros pacotes ficam ocultas", () => {
   });
 });
 
-describe("Resumo: com vencimentos (A2) ligados", () => {
-  comRecursos("situacaoDePagamento");
+describe("Resumo: próximos vencimentos (A2: RF15, RN13)", () => {
+  it("lista os a pagar dentro dos dias de aviso, com o vencido em destaque", async () => {
+    await abrirResumo();
+    const vencimentos = screen.getByRole("heading", { name: "Próximos vencimentos" }).closest("section")!;
 
-  it("volta a lista de vencimentos", async () => {
+    expect(within(vencimentos).getByText("AVISO DE 7 DIAS")).toBeInTheDocument();
+    expect(vencimentos).toHaveTextContent("Vacina contra clostridiose · Lote Safra 24");
+    expect(vencimentos).toHaveTextContent("Vencida em 18/11, há 2 dias · R$ 786,45");
+    expect(vencimentos).toHaveTextContent("Vence em 25/11 · R$ 2.150,00");
+  });
+
+  it("marcar como pago grava na API com a data de hoje e recarrega o Resumo", async () => {
+    const { user } = await abrirResumo();
+    const vencimentos = screen.getByRole("heading", { name: "Próximos vencimentos" }).closest("section")!;
+
+    await user.click(within(vencimentos).getAllByRole("button", { name: "Marcar como pago" })[0]);
+
+    expect(alterarPagamento).toHaveBeenCalledWith("baixada", 13, {
+      situacao: "pago",
+      data_pagamento: "2026-11-20",
+    });
+    expect(await screen.findByText("Conta marcada como paga. O custo acumulado não mudou.")).toBeInTheDocument();
+    expect(obterResumo).toHaveBeenCalledTimes(2);
+  });
+
+  it("sem contas no prazo, avisa com os dias da propriedade", async () => {
+    vi.mocked(obterResumo).mockResolvedValueOnce({
+      ...(await vi.mocked(obterResumo).getMockImplementation()!("baixada")),
+      dias_de_aviso: 10,
+      vencimentos: [],
+    });
     await abrirResumo();
 
-    expect(screen.getByRole("heading", { name: "Próximos vencimentos" })).toBeInTheDocument();
+    expect(screen.getByText("Nenhuma conta vence nos próximos 10 dias.")).toBeInTheDocument();
   });
 });

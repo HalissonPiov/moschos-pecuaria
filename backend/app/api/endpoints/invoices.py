@@ -9,7 +9,6 @@ from pydantic import ValidationError
 from app.api.deps import CurrentMembership, DbSession, Storage
 from app.api.erros import ErroDeCampo, executar
 from app.api.schemas.costs import CustoOut, EdicaoDeNotaIn, NotaCriadaOut, NotaIn, NotaOut
-from app.application.costs.casos_de_uso import ItemDaCompra
 from app.application.costs.notas import (
     NovaNota,
     abrir_foto,
@@ -59,15 +58,7 @@ async def create_invoice(
         numero_documento=entrada.numero_documento or None,
         data_compra=entrada.data_compra,
         valor_total=entrada.valor_total,
-        itens=[
-            ItemDaCompra(
-                registro_id=item.registro_id,
-                categoria_id=item.categoria_id,
-                descricao=item.descricao,
-                valor=item.valor,
-            )
-            for item in entrada.itens
-        ],
+        itens=[item.para_dominio() for item in entrada.itens],
     )
     conteudo = await _ler_foto(foto)
     criada = executar(

@@ -5,7 +5,7 @@ import {
   usePropriedadeAtiva,
 } from '@/features/properties/components/PropriedadeAtivaRoute'
 
-export { propertyNotFoundCopy }
+export { propertyNotFoundCopy, usePropriedadeAtiva }
 
 /** Usado fora de uma rota de propriedade. Não tem dados de nenhuma fazenda. */
 export const notFoundProperty: PropertyInfo = {

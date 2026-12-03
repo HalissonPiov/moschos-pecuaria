@@ -4,7 +4,9 @@ from decimal import Decimal
 from pydantic import BaseModel, Field
 
 from app.application.dashboard.casos_de_uso import Resumo
+from app.domain.costs.regras import dias_para_vencer
 from app.domain.herd.regras import StatusRegistro
+from app.infrastructure.repositories.painel import Vencimento
 
 
 class CustosDoMesOut(BaseModel):
@@ -18,8 +20,30 @@ class CategoriaDoResumoOut(BaseModel):
     valor: Decimal
 
 
+class VencimentoOut(BaseModel):
+    custo_id: int
+    descricao: str
+    registro: str
+    valor: Decimal
+    data_vencimento: date
+    dias_para_vencer: int = Field(description="Negativo quando já venceu.")
+
+    @classmethod
+    def de(cls, item: Vencimento, hoje: date) -> "VencimentoOut":
+        c = item.custo
+        assert c.data_vencimento is not None
+        return cls(
+            custo_id=c.id,
+            descricao=c.descricao,
+            registro=item.registro,
+            valor=c.valor,
+            data_vencimento=c.data_vencimento,
+            dias_para_vencer=dias_para_vencer(c.data_vencimento, hoje),
+        )
+
+
 class ResumoOut(BaseModel):
-    """RF30. Contam os registros ativos; os vencimentos entram com o A2."""
+    """RF30. Contam os registros ativos."""
 
     cabecas_em_estoque: int
     registros_com_saldo: int
@@ -31,9 +55,13 @@ class ResumoOut(BaseModel):
     custos_por_categoria: list[CategoriaDoResumoOut] = Field(
         description="RF18 nos registros com saldo, sem a aquisição."
     )
+    dias_de_aviso: int = Field(description="RN13: parâmetro da propriedade (padrão 7).")
+    vencimentos: list[VencimentoOut] = Field(
+        description="A pagar que vencem dentro dos dias de aviso, e os vencidos (RN13)."
+    )
 
     @classmethod
-    def de(cls, resumo: Resumo) -> "ResumoOut":
+    def de(cls, resumo: Resumo, hoje: date) -> "ResumoOut":
         totais = resumo.totais
         return cls(
             cabecas_em_estoque=totais.cabecas_em_estoque,
@@ -51,4 +79,6 @@ class ResumoOut(BaseModel):
                 CategoriaDoResumoOut(categoria=linha.categoria, valor=linha.valor)
                 for linha in resumo.custos_por_categoria
             ],
+            dias_de_aviso=resumo.dias_de_aviso,
+            vencimentos=[VencimentoOut.de(item, hoje) for item in resumo.vencimentos],
         )

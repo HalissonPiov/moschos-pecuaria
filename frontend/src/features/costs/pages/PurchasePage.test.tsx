@@ -53,13 +53,44 @@ async function irParaItens(user: Usuario) {
   return screen.findByRole("heading", { name: /itens e custos/i });
 }
 
+const PAGO = { situacao: "pago", data_pagamento: null };
+
+describe("Registrar compra — pagamento (A2: RF15)", () => {
+  it("a compra a pagar leva o vencimento a todos os itens", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(registrosComId());
+    const { user } = await abrir();
+
+    await user.click(screen.getByRole("radio", { name: /a pagar/i }));
+    await user.click(screen.getByRole("button", { name: /continuar/i }));
+    expect(await screen.findByText("Informe o vencimento")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Vencimento"), { target: { value: "2026-12-10" } });
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "500");
+    await user.click(screen.getByRole("button", { name: "Alimentação" }));
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
+
+    expect(registrarCompra).toHaveBeenCalledWith(
+      "baixada",
+      expect.objectContaining({
+        itens: [
+          expect.objectContaining({
+            valor: "500.00",
+            pagamento: { situacao: "a_pagar", data_vencimento: "2026-12-10" },
+          }),
+        ],
+      }),
+    );
+  });
+});
+
 describe("Registrar compra — sem nota", () => {
-  it("lançar sem nota vai aos dados da compra, sem pagamento (A2), com a opção de anexar a foto", async () => {
+  it("lançar sem nota vai aos dados da compra, com o pagamento (A2) e a opção de anexar a foto", async () => {
     await abrir();
 
     expect(screen.getByText(/etapa 1 de 3/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /anexar foto agora/i })).toBeInTheDocument();
-    expect(screen.queryByText(/como foi pago/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/como foi pago/i)).toBeInTheDocument();
     expect(screen.getByLabelText("Data da compra")).toHaveValue("2026-11-20");
     expect(screen.getByLabelText("Fornecedor (opcional)")).toBeInTheDocument();
   });
@@ -118,14 +149,14 @@ describe("Registrar compra — itens (RF10, RN07, RN08)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Escolha a categoria");
   });
 
-  it("sem recorrência (A7), sugestão (A12), pagamento por item (A2) nem boleto", async () => {
+  it("sem recorrência (A7), sugestão (A12) nem boleto; o pagamento pode mudar por item (A2)", async () => {
     const { user } = await abrir();
     await preencher(user, screen.getByLabelText(/fornecedor/i), "Agropecuária Ponte Nova");
     await irParaItens(user);
 
     expect(screen.queryByText(/compra recorrente/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/sugerido pela última compra/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/definir por item/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /definir por item/i })).toBeInTheDocument();
     expect(screen.queryByText(/boleto/i)).not.toBeInTheDocument();
   });
 
@@ -189,11 +220,12 @@ describe("Registrar compra — salvar", () => {
     expect(registrarCompra).toHaveBeenCalledWith("baixada", {
       fornecedor: "Agropecuária Ponte Nova",
       data_compra: "2026-11-20",
+      // RF15: sem mudar, a compra é "Pago" na data da compra (a API usa a data da compra).
       itens: [
-        { registro_id: 7, categoria_id: 3, descricao: "Sal mineral proteinado", valor: "2184.70" },
+        { registro_id: 7, categoria_id: 3, descricao: "Sal mineral proteinado", valor: "2184.70", pagamento: PAGO },
         // Sem descrição, vale o nome da categoria; o último lote fica com o centavo que sobra.
-        { registro_id: 7, categoria_id: 2, descricao: "Sanidade", valor: "60.01" },
-        { registro_id: 8, categoria_id: 2, descricao: "Sanidade", valor: "40.00" },
+        { registro_id: 7, categoria_id: 2, descricao: "Sanidade", valor: "60.01", pagamento: PAGO },
+        { registro_id: 8, categoria_id: 2, descricao: "Sanidade", valor: "40.00", pagamento: PAGO },
       ],
     });
     expect(await screen.findByRole("heading", { name: /tudo certo por aqui/i })).toBeInTheDocument();
@@ -354,7 +386,7 @@ describe("Registrar compra — com a foto da nota (RF09, RNF06, RNF07)", () => {
         numero_documento: "18492",
         data_compra: "2026-11-20",
         valor_total: "2184.70",
-        itens: [{ registro_id: 7, categoria_id: 3, descricao: "Suplementos", valor: "2184.70" }],
+        itens: [{ registro_id: 7, categoria_id: 3, descricao: "Suplementos", valor: "2184.70", pagamento: PAGO }],
       },
       reduzida,
     );
