@@ -82,3 +82,26 @@ def obter_propriedade(
     propriedade, vinculo = linha
     papeis = repositorio.papeis_dos_membros([propriedade.id])
     return PropriedadeDoUsuario(propriedade, vinculo, titularidade(papeis[propriedade.id]))
+
+
+@dataclass(frozen=True)
+class Parametros:
+    """A2: rendimento de carcaça (RN18), praça da cotação de referência (RN27) e dias de aviso
+    de vencimento (RN13)."""
+
+    rendimento_carcaca_pct: Decimal
+    praca_padrao: str
+    dias_alerta_vencimento: int
+
+
+def alterar_parametros(
+    session: Session, membro: PropriedadeDoUsuario, parametros: Parametros
+) -> PropriedadeDoUsuario:
+    """Vale daqui em diante: vendas já registradas guardam o rendimento usado (RN18)."""
+    propriedade = membro.propriedade
+    propriedade.rendimento_carcaca_pct = parametros.rendimento_carcaca_pct
+    propriedade.praca_padrao = " ".join(parametros.praca_padrao.split())
+    propriedade.dias_alerta_vencimento = parametros.dias_alerta_vencimento
+    session.commit()
+    session.refresh(propriedade)
+    return membro

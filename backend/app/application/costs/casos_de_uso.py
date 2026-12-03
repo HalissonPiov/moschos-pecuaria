@@ -1,6 +1,6 @@
 """Categorias, compras e custos (RF10, RF11, RF16, RF18, RN05, RN07 a RN10)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -9,8 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 from app.application.sales.casos_de_uso import recalcular_custo_alocado
-from app.domain.costs.enums import NaturezaCusto
-from app.domain.costs.regras import compra_realizada
+from app.domain.costs.enums import NaturezaCusto, SituacaoPagamento
+from app.domain.costs.regras import (
+    Pagamento,
+    PagamentoInvalido,
+    compra_realizada,
+    validar_pagamento,
+)
 from app.domain.herd.regras import StatusRegistro
 from app.infrastructure.database.models import CategoriaCusto, Custo, Fornecedor
 from app.infrastructure.repositories.custos import (
@@ -109,6 +114,8 @@ class ItemDaCompra:
     categoria_id: int
     descricao: str
     valor: Decimal
+    pagamento: Pagamento | None = None
+    """RF15 (A2). Sem pagamento, a situação fica não informada."""
 
 
 @dataclass(frozen=True)
@@ -180,6 +187,9 @@ def preparar_custos(
     for item in compra.itens:
         _destino(registros, propriedade_id, item.registro_id)
         categoria = _categoria_ativa(categorias, propriedade_id, item.categoria_id)
+        pagamento = (
+            _pagamento_valido(item.pagamento, compra.data_compra, hoje) if item.pagamento else None
+        )
         custos.append(
             Custo(
                 registro_estoque_id=item.registro_id,
@@ -191,6 +201,9 @@ def preparar_custos(
                 data_compra=compra.data_compra,
                 natureza=NaturezaCusto.REALIZADO,
                 criado_por=usuario_id,
+                situacao_pagamento=pagamento.situacao if pagamento else None,
+                data_vencimento=pagamento.data_vencimento if pagamento else None,
+                data_pagamento=pagamento.data_pagamento if pagamento else None,
             )
         )
     session.add_all(custos)
@@ -198,6 +211,37 @@ def preparar_custos(
     for registro_id in {custo.registro_estoque_id for custo in custos}:
         recalcular_custo_alocado(session, registro_id)  # ADR 0004
     return custos
+
+
+def _pagamento_valido(pagamento: Pagamento, data_compra: date, hoje: date) -> Pagamento:
+    try:
+        return validar_pagamento(pagamento, data_compra, hoje)
+    except PagamentoInvalido as erro:
+        raise DadosInvalidos(erro.campo, erro.mensagem) from None
+
+
+def alterar_pagamento(
+    session: Session, propriedade_id: int, custo_id: int, pagamento: Pagamento, hoje: date
+) -> CustoDetalhado:
+    """RF15: "A pagar" com vencimento ou "Pago". Não muda o custo acumulado (RN12).
+
+    Vale também em lote vendido: o boleto pode ser pago depois da venda; o valor não muda.
+    """
+    detalhado = CustoRepository(session).obter(propriedade_id, custo_id)
+    if detalhado is None:
+        raise NaoEncontrado(CUSTO_NAO_ENCONTRADO)
+    custo = detalhado.custo
+    if custo.estornado_em is not None:
+        raise Conflito(None, "Este lançamento foi estornado e não pode mais mudar.")
+    if pagamento.situacao is SituacaoPagamento.PAGO and pagamento.data_vencimento is None:
+        # Ao pagar um "a pagar", o vencimento fica guardado como estava.
+        pagamento = replace(pagamento, data_vencimento=custo.data_vencimento)
+    valido = _pagamento_valido(pagamento, custo.data_compra, hoje)
+    custo.situacao_pagamento = valido.situacao
+    custo.data_vencimento = valido.data_vencimento
+    custo.data_pagamento = valido.data_pagamento
+    session.commit()
+    return CustoRepository(session).obter(propriedade_id, custo_id)  # type: ignore[return-value]
 
 
 def detalhar(session: Session, propriedade_id: int, custos: list[Custo]) -> list[CustoDetalhado]:

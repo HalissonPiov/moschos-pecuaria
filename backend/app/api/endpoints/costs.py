@@ -15,12 +15,13 @@ from app.api.schemas.costs import (
     CustoIn,
     CustoOut,
     FornecedorOut,
+    PagamentoIn,
 )
 from app.application.costs.casos_de_uso import (
     DadosDoCusto,
-    ItemDaCompra,
     NovaCompra,
     alterar_categoria_ativa,
+    alterar_pagamento,
     criar_categoria,
     editar_custo,
     estornar_custo,
@@ -101,15 +102,7 @@ def create_purchase(dados: CompraIn, membro: CurrentMembership, db: DbSession) -
     compra = NovaCompra(
         fornecedor=dados.fornecedor or None,
         data_compra=dados.data_compra,
-        itens=[
-            ItemDaCompra(
-                registro_id=item.registro_id,
-                categoria_id=item.categoria_id,
-                descricao=item.descricao,
-                valor=item.valor,
-            )
-            for item in dados.itens
-        ],
+        itens=[item.para_dominio() for item in dados.itens],
     )
     criados = executar(
         lambda: registrar_compra(
@@ -148,3 +141,19 @@ def update_cost(cost_id: Id, dados: CustoIn, membro: CurrentMembership, db: DbSe
 @router.post("/costs/{cost_id}/estorno", summary="Estorna um custo (RF16)")
 def reverse_cost(cost_id: Id, membro: CurrentMembership, db: DbSession) -> CustoOut:
     return CustoOut.de(executar(lambda: estornar_custo(db, membro.propriedade.id, cost_id)))
+
+
+@router.put(
+    "/costs/{cost_id}/pagamento",
+    summary="Marca o custo como pago ou a pagar, com vencimento (RF15); não muda o acumulado",
+)
+def set_payment(
+    cost_id: Id, dados: PagamentoIn, membro: CurrentMembership, db: DbSession
+) -> CustoOut:
+    return CustoOut.de(
+        executar(
+            lambda: alterar_pagamento(
+                db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
+            )
+        )
+    )

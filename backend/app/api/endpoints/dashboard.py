@@ -17,7 +17,12 @@ def _hoje() -> date:
 
 @router.get(
     "/summary",
-    summary="Cabeças, registros por status, custos do mês, custo acumulado e margem (RF30)",
+    summary="Cabeças, registros por status, custos do mês, custo acumulado, margem e próximos "
+    "vencimentos (RF30, RN13)",
 )
 def get_summary(membro: CurrentMembership, db: DbSession) -> ResumoOut:
-    return ResumoOut.de(resumir_propriedade(db, membro.propriedade.id, _hoje()))
+    propriedade = membro.propriedade
+    hoje = _hoje()
+    return ResumoOut.de(
+        resumir_propriedade(db, propriedade.id, hoje, propriedade.dias_alerta_vencimento), hoje
+    )

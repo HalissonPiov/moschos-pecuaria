@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.domain.costs.enums import NaturezaCusto, SituacaoPagamento
 from app.infrastructure.database.models import CategoriaCusto, Custo, RegistroEstoque
 from app.infrastructure.repositories.registros import CUSTO_CONTA, CustoPorCategoria
 
@@ -16,6 +17,12 @@ from app.infrastructure.repositories.registros import CUSTO_CONTA, CustoPorCateg
 class CustosDoPeriodo:
     total: Decimal
     quantidade: int
+
+
+@dataclass(frozen=True)
+class Vencimento:
+    custo: Custo
+    registro: str
 
 
 class PainelRepository:
@@ -48,3 +55,19 @@ class PainelRepository:
             .order_by(func.sum(Custo.valor).desc(), CategoriaCusto.nome)
         ).all()
         return [CustoPorCategoria(categoria=linha.nome, valor=linha.valor) for linha in linhas]
+
+    def vencimentos_ate(self, propriedade_id: int, limite: date) -> list[Vencimento]:
+        """RN13: custos a pagar, não estornados, que vencem até o limite (inclui os vencidos)."""
+        linhas = self.session.execute(
+            select(Custo, RegistroEstoque.identificacao)
+            .join(RegistroEstoque, RegistroEstoque.id == Custo.registro_estoque_id)
+            .where(
+                RegistroEstoque.propriedade_id == propriedade_id,
+                Custo.natureza == NaturezaCusto.REALIZADO.value,
+                Custo.situacao_pagamento == SituacaoPagamento.A_PAGAR.value,
+                Custo.estornado_em.is_(None),
+                Custo.data_vencimento <= limite,
+            )
+            .order_by(Custo.data_vencimento, Custo.id)
+        ).all()
+        return [Vencimento(custo=linha[0], registro=linha[1]) for linha in linhas]

@@ -1,12 +1,12 @@
 """Painel de resumo da propriedade (RF30)."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
 from app.domain.dashboard.regras import ItemDoResumo, Totais, inicio_do_mes, totalizar
-from app.infrastructure.repositories.painel import CustosDoPeriodo, PainelRepository
+from app.infrastructure.repositories.painel import CustosDoPeriodo, PainelRepository, Vencimento
 from app.infrastructure.repositories.registros import CustoPorCategoria, RegistroRepository
 
 
@@ -17,13 +17,16 @@ class Resumo:
     custos_do_mes: CustosDoPeriodo
     custos_por_categoria: list[CustoPorCategoria]
     """Dos registros com saldo, sem a aquisição."""
+    dias_de_aviso: int
+    vencimentos: list[Vencimento]
+    """RN13 (A2): a pagar que vencem dentro dos dias de aviso, e os vencidos."""
 
 
-def resumir_propriedade(session: Session, propriedade_id: int, hoje: date) -> Resumo:
-    """RF30: cabeças, registros por status, custos do mês, custo acumulado e margem.
-
-    Contam os registros ativos, como na lista do rebanho. Os vencimentos entram com o A2.
-    """
+def resumir_propriedade(
+    session: Session, propriedade_id: int, hoje: date, dias_de_aviso: int
+) -> Resumo:
+    """RF30: cabeças, registros por status, custos do mês, custo acumulado, margem e os
+    próximos vencimentos (A2). Contam os registros ativos, como na lista do rebanho."""
     registros = RegistroRepository(session).listar(propriedade_id)
     itens = [
         ItemDoResumo(
@@ -44,4 +47,6 @@ def resumir_propriedade(session: Session, propriedade_id: int, hoje: date) -> Re
         custos_por_categoria=painel.custos_por_categoria(
             [resumo.registro.id for resumo in registros if resumo.saldo > 0]
         ),
+        dias_de_aviso=dias_de_aviso,
+        vencimentos=painel.vencimentos_ate(propriedade_id, hoje + timedelta(days=dias_de_aviso)),
     )
