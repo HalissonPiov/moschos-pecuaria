@@ -1,4 +1,4 @@
-"""Vendas da propriedade ativa (RF20 a RF23, RN17 a RN25, RN32, ADR 0002, ADR 0004)."""
+"""Vendas da propriedade ativa (RF20 a RF24, RN05, RN17 a RN25, RN32, RN34, ADR 0002, ADR 0004)."""
 
 from datetime import UTC, date, datetime
 from typing import Annotated
@@ -10,6 +10,8 @@ from app.api.erros import executar
 from app.api.schemas.sales import CompradorOut, VendaIn, VendaOut
 from app.application.sales.casos_de_uso import (
     NovaVenda,
+    editar_venda,
+    estornar_venda,
     listar_compradores,
     listar_vendas,
     registrar_venda,
@@ -24,15 +26,8 @@ def _hoje() -> date:
     return datetime.now(UTC).date()
 
 
-@router.post(
-    "/records/{record_id}/sales",
-    status_code=status.HTTP_201_CREATED,
-    summary="Registra a venda total ou parcial, com os animais escolhidos na ordem (RF20, RN32)",
-)
-def create_sale(
-    record_id: Id, dados: VendaIn, membro: CurrentMembership, db: DbSession
-) -> VendaOut:
-    nova = NovaVenda(
+def _nova(dados: VendaIn) -> NovaVenda:
+    return NovaVenda(
         data_venda=dados.data_venda,
         quantidade=dados.quantidade,
         preco_arroba=dados.preco_arroba,
@@ -44,6 +39,17 @@ def create_sale(
         despesas_descricao=dados.despesas_descricao or None,
         observacao=dados.observacao or None,
     )
+
+
+@router.post(
+    "/records/{record_id}/sales",
+    status_code=status.HTTP_201_CREATED,
+    summary="Registra a venda total ou parcial, com os animais escolhidos na ordem (RF20, RN32)",
+)
+def create_sale(
+    record_id: Id, dados: VendaIn, membro: CurrentMembership, db: DbSession
+) -> VendaOut:
+    nova = _nova(dados)
     return VendaOut.de(
         executar(
             lambda: registrar_venda(
@@ -63,3 +69,22 @@ def list_sales(
 @router.get("/buyers", summary="Lista os compradores já usados nas vendas")
 def list_buyers(membro: CurrentMembership, db: DbSession) -> list[CompradorOut]:
     return [CompradorOut.de(c) for c in listar_compradores(db, membro.propriedade.id)]
+
+
+@router.put(
+    "/sales/{sale_id}",
+    summary="Corrige a venda e recalcula o custo alocado e as margens (RF24); travada após a "
+    "venda total (RN05)",
+)
+def update_sale(sale_id: Id, dados: VendaIn, membro: CurrentMembership, db: DbSession) -> VendaOut:
+    return VendaOut.de(
+        executar(lambda: editar_venda(db, membro.propriedade.id, sale_id, _nova(dados), _hoje()))
+    )
+
+
+@router.post(
+    "/sales/{sale_id}/estorno",
+    summary="Estorna a venda: os animais voltam ao saldo e as margens são recalculadas (RN34)",
+)
+def reverse_sale(sale_id: Id, membro: CurrentMembership, db: DbSession) -> VendaOut:
+    return VendaOut.de(executar(lambda: estornar_venda(db, membro.propriedade.id, sale_id)))

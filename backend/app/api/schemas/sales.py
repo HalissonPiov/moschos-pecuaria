@@ -64,6 +64,9 @@ class VendaOut(BaseModel):
     autor: str | None
     observacao: str | None
     estornada_em: datetime | None
+    saldo_apos: int | None = Field(
+        default=None, description="Cabeças no registro logo depois desta venda; nulo se estornada."
+    )
     criado_em: datetime
 
     @classmethod
@@ -101,6 +104,7 @@ class VendaOut(BaseModel):
             autor=item.autor,
             observacao=v.observacao,
             estornada_em=v.estornada_em,
+            saldo_apos=item.saldo_apos,
             criado_em=v.criado_em,
         )
 

@@ -28,6 +28,8 @@ class VendaDetalhada:
     autor: str | None
     animais: list[int]
     """Ordem no registro dos animais vendidos (#01, #02…)."""
+    saldo_apos: int | None = None
+    """Cabeças no registro logo depois desta venda; nulo na estornada."""
 
 
 class VendaRepository:
@@ -102,6 +104,14 @@ class VendaRepository:
                     Animal.movimentacao_baixa_id.is_(None),
                 )
                 .order_by(Animal.id)
+            )
+        )
+
+    def animais_da_venda(self, venda_id: int) -> list[Animal]:
+        """Na ordem de cadastro, como foram escolhidos (RN32)."""
+        return list(
+            self.session.scalars(
+                select(Animal).where(Animal.venda_id == venda_id).order_by(Animal.id)
             )
         )
 
