@@ -43,6 +43,9 @@ import { useBackendData } from '@/shared/demo/backend-data'
 import { recursos } from '@/shared/config/recursos'
 import { iniciais, useSair, useSessao } from '@/features/auth/session'
 import { usePropriedadeAtiva } from '@/features/properties/components/PropriedadeAtivaRoute'
+import { alterarParametros } from '@/features/properties/api'
+import { listarCotacoes } from '@/features/market/api'
+import { ApiError } from '@/shared/api/client'
 import {
   costCategories,
   decimal,
@@ -95,7 +98,6 @@ const sections = [
 /** Seções de pacotes ainda não integrados ficam ocultas (escopo, seção 5.5). */
 function hiddenSectionsNow(): Partial<Record<(typeof sections)[number][0], boolean>> {
   return {
-    parametros: !recursos.parametrosDaPropriedade,
     cadastros: !recursos.cadastrosDaPropriedade,
     membros: !recursos.gestaoDeMembros,
     relatorios: !recursos.relatorios,
@@ -206,7 +208,8 @@ export default function SettingsPage() {
   const sessao = useSessao()
   const logout = useSair()
   const hiddenSections = hiddenSectionsNow()
-  const activeProperty = usePropriedadeAtiva()?.propriedade
+  const ativa = usePropriedadeAtiva()
+  const activeProperty = ativa?.propriedade
   const account = { name: sessao.usuario?.nome ?? '', email: sessao.usuario?.email ?? '' }
   // Data e versão do termo aceito pelo usuário nesta propriedade (RN35).
   const termDate = activeProperty
@@ -222,19 +225,31 @@ export default function SettingsPage() {
   const [toast, setToast] = useState<string | null>(null)
   const [toastAction, setToastAction] = useState<ToastAction | undefined>(undefined)
 
-  // Parâmetros
-  const settings =
-    backend.settings.find((item) => item.propertyName === property.name) ??
-    (id === 'baixada' ? backend.settings[0] : undefined)
-  const [yieldRaw, setYieldRaw] = useState(String(settings?.defaultCarcassYield ?? 50))
-  const [defaultMarket, setDefaultMarket] = useState(
-    String(settings?.defaultQuoteMarket ?? referenceQuote.market),
+  // Parâmetros da propriedade (A2: RN13, RN18, RN27), vindos da API.
+  const [yieldRaw, setYieldRaw] = useState(() =>
+    activeProperty ? String(Number(activeProperty.rendimento_carcaca_pct)).replace('.', ',') : '50',
   )
-  const [warningRaw, setWarningRaw] = useState(String(settings?.dueDateWarningDays ?? 7))
-  const [paramErrors, setParamErrors] = useState<{ yield?: string; days?: string }>({})
-  const marketOptions = Array.from(
-    new Set([referenceQuote.market, ...backend.quotes.map((quote) => String(quote.market)), 'Triângulo Mineiro', 'Zona da Mata — MG']),
+  const [defaultMarket, setDefaultMarket] = useState(activeProperty?.praca_padrao ?? 'Minas Gerais')
+  const [warningRaw, setWarningRaw] = useState(
+    String(activeProperty?.dias_alerta_vencimento ?? 7),
   )
+  const [paramErrors, setParamErrors] = useState<{ yield?: string; market?: string; days?: string }>(
+    {},
+  )
+  const [savingParams, setSavingParams] = useState(false)
+  const [quoteMarkets, setQuoteMarkets] = useState<string[]>([])
+  useEffect(() => {
+    if (!found) return
+    let ativo = true
+    listarCotacoes(id)
+      .then((lista) => ativo && setQuoteMarkets(lista.map((cotacao) => cotacao.praca)))
+      .catch(() => undefined)
+    return () => {
+      ativo = false
+    }
+  }, [id, found])
+  // Praças já usadas nas cotações, como sugestão; outra pode ser digitada.
+  const marketOptions = Array.from(new Set([defaultMarket, ...quoteMarkets].filter(Boolean)))
 
   // Cadastros
   const [directory, setDirectory] = useState<DirectoryItem[]>(() =>
@@ -352,18 +367,34 @@ export default function SettingsPage() {
     )
   }
 
-  function saveParameters() {
-    // TODO(integração): persistir parâmetros via Server Action autenticada.
-    const yieldValue = Number(yieldRaw.replace(',', '.'))
+  async function saveParameters() {
+    const yieldValue = Number(yieldRaw.trim().replace(',', '.'))
     const days = Number(warningRaw)
-    const errors: { yield?: string; days?: string } = {}
+    const market = defaultMarket.trim()
+    const errors: { yield?: string; market?: string; days?: string } = {}
     if (!yieldRaw.trim() || !Number.isFinite(yieldValue) || yieldValue < 1 || yieldValue > 100)
       errors.yield = 'Informe um rendimento entre 1% e 100%.'
-    if (!Number.isInteger(days) || days < 1 || days > 60)
-      errors.days = 'Informe um número inteiro de dias entre 1 e 60.'
+    if (!market) errors.market = 'Informe a praça da cotação de referência.'
+    if (!warningRaw.trim() || !Number.isInteger(days) || days < 0 || days > 90)
+      errors.days = 'Informe um número inteiro de dias entre 0 e 90.'
     setParamErrors(errors)
-    if (errors.yield || errors.days) return
-    notify('Parâmetros da propriedade atualizados.')
+    if (errors.yield || errors.market || errors.days) return
+    setSavingParams(true)
+    try {
+      const salva = await alterarParametros(id, {
+        rendimento_carcaca_pct: yieldValue.toFixed(2),
+        praca_padrao: market,
+        dias_alerta_vencimento: days,
+      })
+      // As outras telas passam a usar os valores novos (alertas, rendimento e referência).
+      ativa?.atualizar(salva)
+      setDefaultMarket(salva.praca_padrao)
+      notify('Parâmetros da propriedade atualizados. Vendas já registradas não mudam.')
+    } catch (erro) {
+      notify(erro instanceof ApiError ? erro.message : 'Não foi possível salvar os parâmetros agora.')
+    } finally {
+      setSavingParams(false)
+    }
   }
 
   function generateReport() {
@@ -593,7 +624,7 @@ export default function SettingsPage() {
                 noValidate
                 onSubmit={(event) => {
                   event.preventDefault()
-                  saveParameters()
+                  void saveParameters()
                 }}
               >
                 <Field
@@ -607,18 +638,22 @@ export default function SettingsPage() {
                     setParamErrors({ ...paramErrors, yield: undefined })
                   }}
                 />
-                <label className="select-field" htmlFor="default-market">
-                  <span>Praça padrão de cotação</span>
-                  <select
-                    id="default-market"
-                    value={defaultMarket}
-                    onChange={(event) => setDefaultMarket(event.target.value)}
-                  >
-                    {marketOptions.map((item) => (
-                      <option key={item}>{item}</option>
-                    ))}
-                  </select>
-                </label>
+                <Field
+                  label="Praça padrão de cotação"
+                  list="default-markets"
+                  value={defaultMarket}
+                  error={paramErrors.market}
+                  maxLength={60}
+                  onChange={(event) => {
+                    setDefaultMarket(event.target.value)
+                    setParamErrors({ ...paramErrors, market: undefined })
+                  }}
+                />
+                <datalist id="default-markets">
+                  {marketOptions.map((item) => (
+                    <option key={item} value={item} />
+                  ))}
+                </datalist>
                 <Field
                   label="Dias de aviso antes do vencimento"
                   inputMode="numeric"
@@ -630,8 +665,13 @@ export default function SettingsPage() {
                     setParamErrors({ ...paramErrors, days: undefined })
                   }}
                 />
-                <p className="support-copy">Mudar o rendimento não altera vendas já registradas.</p>
-                <Button type="submit">Salvar parâmetros</Button>
+                <p className="support-copy">
+                  Mudar o rendimento não altera vendas já registradas. A cotação de referência
+                  passa a ser a da praça escolhida.
+                </p>
+                <Button type="submit" disabled={savingParams}>
+                  {savingParams ? 'Salvando…' : 'Salvar parâmetros'}
+                </Button>
               </form>
             </SettingsSection>
 

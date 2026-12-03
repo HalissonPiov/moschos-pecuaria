@@ -17,8 +17,6 @@ export const recursos = {
   corDaCategoria: false, // M6
   telefoneDoUsuario: false, // M7
   graficoDeCotacoes: false, // A11
-  parametrosDaPropriedade: false, // A2
-  situacaoDePagamento: false, // A2: pago ou a pagar, vencimentos e aba A pagar
   pastos: false, // A3: pastos e filtros por pasto
   edicaoDosAnimais: false, // A3: dados individuais na edição, em massa e seleção
   movimentacoes: false, // A4: movimentações, histórico e atividade recente do lote

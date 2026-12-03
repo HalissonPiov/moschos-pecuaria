@@ -1,6 +1,7 @@
 import { apiClient } from "@/shared/api/client";
 import type {
   NovaPropriedadeApi,
+  ParametrosApi,
   PropriedadeApi,
   PropriedadeCriadaApi,
 } from "@/shared/api/contracts";
@@ -25,5 +26,15 @@ export async function obterPropriedade(id: string): Promise<Propriedade> {
 export async function cadastrarPropriedade(dados: NovaPropriedadeApi): Promise<PropriedadeCriada> {
   return doApi(
     await apiClient<PropriedadeCriadaApi>("/properties", { method: "POST", body: dados }),
+  );
+}
+
+/** A2: rendimento de carcaça (RN18), praça da cotação (RN27) e dias de aviso (RN13). */
+export async function alterarParametros(id: string, dados: ParametrosApi): Promise<Propriedade> {
+  return doApi(
+    await apiClient<PropriedadeApi>(`/properties/${encodeURIComponent(id)}/parametros`, {
+      method: "PUT",
+      body: dados,
+    }),
   );
 }

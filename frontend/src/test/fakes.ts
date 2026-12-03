@@ -19,6 +19,8 @@ import type {
   NovaCotacaoApi,
   ReferenciaApi,
   ResumoApi,
+  PagamentoApi,
+  ParametrosApi,
   NovoRegistroApi,
   SituacaoProducao,
   StatusRegistro,
@@ -108,6 +110,10 @@ export function fakePropertiesApi() {
         categorias_criadas: CATEGORIAS_SUGERIDAS,
       }),
     ),
+    alterarParametros: vi.fn(async (id: string, dados: ParametrosApi) => ({
+      ...demoParaPropriedade(properties[id as keyof typeof properties]),
+      ...dados,
+    })),
   };
 }
 
@@ -306,6 +312,9 @@ function custoDemo(dados: Partial<CustoApi> & Pick<CustoApi, "id" | "descricao" 
     registro: "Lote Safra 24",
     autor: "João Batista",
     nota_fiscal_id: null,
+    situacao_pagamento: "pago",
+    data_vencimento: null,
+    data_pagamento: dados.data_compra ?? "2026-11-05",
     estornado_em: null,
     criado_em: "2026-11-05T12:00:00Z",
     bloqueado: false,
@@ -330,6 +339,10 @@ export const custosDemo: CustoApi[] = [
     data_compra: "2026-11-14",
     registro: "Lote Bezerros Sul",
     fornecedor: "Casa do Criador",
+    // A pagar, vence em 5 dias (hoje nos testes: 20/11/2026).
+    situacao_pagamento: "a_pagar",
+    data_vencimento: "2026-11-25",
+    data_pagamento: null,
   }),
   custoDemo({
     id: 13,
@@ -339,6 +352,10 @@ export const custosDemo: CustoApi[] = [
     categoria_id: 2,
     categoria: "Sanidade",
     fornecedor: "Vet Rural",
+    // Vencido há 2 dias.
+    situacao_pagamento: "a_pagar",
+    data_vencimento: "2026-11-18",
+    data_pagamento: null,
   }),
   custoDemo({
     id: 14,
@@ -432,6 +449,12 @@ export function fakeCostsApi() {
         categoria: categoria(dados.categoria_id).nome,
       };
     }),
+    alterarPagamento: vi.fn(async (_p: string, id: number, pagamento: PagamentoApi): Promise<CustoApi> => ({
+      ...custosDemo.find((custo) => custo.id === id)!,
+      situacao_pagamento: pagamento.situacao,
+      data_vencimento: pagamento.data_vencimento ?? null,
+      data_pagamento: pagamento.situacao === "pago" ? (pagamento.data_pagamento ?? "2026-11-20") : null,
+    })),
     estornarCusto: vi.fn(async (_p: string, id: number) => ({
       ...custosDemo.find((custo) => custo.id === id)!,
       estornado_em: "2026-11-20T12:00:00Z",
@@ -617,6 +640,11 @@ export function fakeDashboardApi() {
         custos_por_categoria: Array.from(categorias.entries())
           .sort((a, b) => b[1] - a[1])
           .map(([categoria, valor]) => ({ categoria, valor: valor.toFixed(2) })),
+        dias_de_aviso: 7,
+        vencimentos: [
+          { custo_id: 13, descricao: "Vacina contra clostridiose", registro: "Lote Safra 24", valor: "786.45", data_vencimento: "2026-11-18", dias_para_vencer: -2 },
+          { custo_id: 12, descricao: "Ração de crescimento", registro: "Lote Bezerros Sul", valor: "2150.00", data_vencimento: "2026-11-25", dias_para_vencer: 5 },
+        ],
       };
     }),
   };

@@ -40,7 +40,9 @@ import { useSessao } from '@/features/auth/session'
 import { obterResumo } from '@/features/dashboard/api'
 import { nomeDoMes, primeiroNome, saudacao } from '@/features/dashboard/model'
 import { listarRegistros, type Registro } from '@/features/herd/api'
-import { paraLivestockRecord } from '@/features/herd/model'
+import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
+import { alterarPagamento } from '@/features/costs/api'
+import { ApiError } from '@/shared/api/client'
 import { useCotacaoDeReferencia } from '@/features/market/model'
 import { AggregateMarginNote, TODAY_ISO, forecastItems, toBr } from '@/features/sales/pages/SalesPage'
 
@@ -67,12 +69,9 @@ const statusDaApi: Record<RecordStatus, StatusRegistro> = {
   Encerrado: 'encerrado',
 }
 
-/** Contas "A pagar" de demonstração; ocultas até o A2 (situacaoDePagamento). */
-const bills = [
-  { name: 'Locação de pasto · Lote Bezerros Sul', due: '10/11/2026', value: 3250 },
-  { name: 'Vacina contra clostridiose · Lote Safra 24', due: '18/11/2026', value: 786.45 },
-]
-const DUE_SOON_DAYS = 7
+function plural(count: number, one: string, many: string) {
+  return `${count} ${count === 1 ? one : many}`
+}
 
 const donutColors = ['var(--green-dark)', 'var(--green)', 'var(--sand)', '#bec9b9']
 
@@ -82,7 +81,7 @@ export default function DashboardPage() {
   const { base, property, id, found } = useActiveProperty()
   const { usuario } = useSessao()
   const [helpOpen, setHelpOpen] = useState(false)
-  const [paidBills, setPaidBills] = useState<string[]>([])
+  const [paying, setPaying] = useState<number | null>(null)
   // ?nova=<n>: chegou do cadastro de propriedade, que criou n categorias sugeridas (RF11).
   const createdCategories = Number(params.get('nova'))
   const [toast, setToast] = useState<string | null>(
@@ -169,10 +168,21 @@ export default function DashboardPage() {
   const monthName = resumo ? nomeDoMes(resumo.custos_do_mes.inicio) : ''
   const netMargin = resumo?.margem_liquida == null ? null : Number(resumo.margem_liquida)
 
-  // Partes de outros pacotes (ocultas): vencimentos (A2) e previstos (A6, A8).
-  const dueBills = bills
-    .map((bill) => ({ ...bill, days: daysBetween(TODAY, bill.due) }))
-    .filter((bill) => bill.days <= DUE_SOON_DAYS)
+  // RF15 (A2): marca como pago com a data de hoje e recarrega o Resumo.
+  async function pagar(custoId: number) {
+    setPaying(custoId)
+    try {
+      await alterarPagamento(id, custoId, { situacao: 'pago', data_pagamento: hojeIso() })
+      setToast('Conta marcada como paga. O custo acumulado não mudou.')
+      setAttempt((atual) => atual + 1)
+    } catch (erro) {
+      setToast(erro instanceof ApiError ? erro.message : 'Não foi possível registrar o pagamento.')
+    } finally {
+      setPaying(null)
+    }
+  }
+
+  // Partes de outros pacotes (ocultas): previstos (A6, A8).
   const limit = parseBrDate(TODAY)
   limit.setDate(limit.getDate() + 30)
   const limitIso = `${limit.getFullYear()}-${String(limit.getMonth() + 1).padStart(2, '0')}-${String(limit.getDate()).padStart(2, '0')}`
@@ -353,6 +363,179 @@ export default function DashboardPage() {
                 )
               })}
             </section>
+            <section className="panel due-soon-list">
+              <div className="panel__heading">
+                <div>
+                  <span className="eyebrow">AVISO DE {plural(resumo.dias_de_aviso, 'DIA', 'DIAS')}</span>
+                  <h2>Próximos vencimentos</h2>
+                </div>
+                <button className="text-link" onClick={() => navigate(`${base}/custos?aba=pagar`)}>
+                  Ver tudo
+                </button>
+              </div>
+              {resumo.vencimentos.length ? (
+                resumo.vencimentos.map((conta) => {
+                  const dias = conta.dias_para_vencer
+                  const vencida = dias < 0
+                  const valor = money(Number(conta.valor))
+                  const data = isoParaBr(conta.data_vencimento).slice(0, 5)
+                  return (
+                    <div className={vencida ? 'overdue' : ''} key={conta.custo_id}>
+                      <p>
+                        <strong>
+                          {vencida && <AlertTriangle aria-hidden="true" />}
+                          {conta.descricao} · {conta.registro}
+                        </strong>
+                        <small>
+                          {vencida
+                            ? `Vencida em ${data}, há ${plural(-dias, 'dia', 'dias')} · ${valor}`
+                            : dias === 0
+                              ? `Vence hoje · ${valor}`
+                              : `Vence em ${data} · ${valor}`}
+                        </small>
+                      </p>
+                      <Button
+                        variant="secondary"
+                        disabled={paying === conta.custo_id}
+                        onClick={() => void pagar(conta.custo_id)}
+                      >
+                        {paying === conta.custo_id ? 'Salvando…' : 'Marcar como pago'}
+                      </Button>
+                    </div>
+                  )
+                })
+              ) : (
+                <p className="dashboard-note">
+                  Nenhuma conta vence nos próximos {plural(resumo.dias_de_aviso, 'dia', 'dias')}.
+                </p>
+              )}
+            </section>
+          </div>
+
+          {recursoLigado('custosPrevistos') && (
+            <section className="confirm-banner">
+              <div className="confirm-banner__number">4</div>
+              <div>
+                <span className="eyebrow">A CONFIRMAR</span>
+                <h2>Tem gasto previsto esperando você</h2>
+                <p>Confira se aconteceu e informe o valor final. Só depois ele entra no custo.</p>
+              </div>
+              <Button variant="secondary" onClick={() => navigate(`${base}/custos?aba=confirmar`)}>
+                Revisar lançamentos <ArrowRight aria-hidden="true" />
+              </Button>
+            </section>
+          )}
+
+          <div
+            className={`dashboard-grid ${
+              recursoLigado('custosPrevistos') || recursoLigado('evolucaoDoCustoMensal')
+                ? ''
+                : 'dashboard-grid--duas'
+            }`}
+          >
+          {recursoLigado('custosPrevistos') && (
+            <section className="panel expenses-panel">
+              <div className="panel__heading">
+                <div>
+                  <span className="eyebrow">PRÓXIMOS 30 DIAS · NÃO ENTRAM NO CUSTO</span>
+                  <h2>Gastos previstos</h2>
+                </div>
+                <button
+                  className="text-link"
+                  onClick={() => navigate(`${base}/custos?aba=projecao`)}
+                >
+                  Ver todos
+                </button>
+              </div>
+              {upcoming.length ? (
+                <>
+                  <div className="expense-list">
+                    {upcoming.map((item, index) => {
+                      const Icon = categoryIcons[item.category] ?? Wheat
+                      const recordName = records.find((r) => r.slug === item.slug)?.name ?? ''
+                      return (
+                        <motion.div
+                          className="expense-row"
+                          key={`${item.slug}-${item.date}`}
+                          initial={{ opacity: 0, x: -12 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          transition={{ delay: 0.08 * index }}
+                        >
+                          <time dateTime={item.date}>{toBr(item.date).slice(0, 5)}</time>
+                          <Icon aria-hidden="true" />
+                          <div>
+                            <strong>{item.category}</strong>
+                            <span>{recordName}</span>
+                          </div>
+                          <b>{money(item.value)}</b>
+                        </motion.div>
+                      )
+                    })}
+                  </div>
+                  <div className="expense-total">
+                    <span>Total previsto</span>
+                    <strong>{money(upcomingTotal)}</strong>
+                  </div>
+                </>
+              ) : (
+                <p className="dashboard-note">Nenhum gasto previsto para os próximos 30 dias.</p>
+              )}
+            </section>
+          )}
+          {recursoLigado('evolucaoDoCustoMensal') && (
+            <section className="panel chart-panel">
+              <div className="panel__heading">
+                <div>
+                  <span className="eyebrow">ÚLTIMOS 6 MESES</span>
+                  <h2>Evolução do custo mensal</h2>
+                </div>
+                <div className="chart-legend">
+                  <i /> Confirmado <i /> Previsto
+                </div>
+              </div>
+              <div className="line-chart">
+                <div className="chart-y">
+                  <span>20 mil</span>
+                  <span>10 mil</span>
+                  <span>0</span>
+                </div>
+                <svg
+                  viewBox="0 0 760 190"
+                  role="img"
+                  aria-label="O custo mensal confirmado cresceu de maio a outubro"
+                >
+                  <path className="chart-gridline" d="M0 20H760M0 92H760M0 164H760" />
+                  <path
+                    className="chart-area"
+                    d="M0 138 C70 124 90 132 145 108 S235 112 300 78 S395 90 455 58 S550 85 610 47 S700 55 760 28 V164 H0Z"
+                  />
+                  <path
+                    className="chart-line"
+                    d="M0 138 C70 124 90 132 145 108 S235 112 300 78 S395 90 455 58 S550 85 610 47 S700 55 760 28"
+                  />
+                  <path className="chart-predicted" d="M610 47 C675 42 720 32 760 28" />
+                  {[
+                    ['0', '138'],
+                    ['145', '108'],
+                    ['300', '78'],
+                    ['455', '58'],
+                    ['610', '47'],
+                    ['760', '28'],
+                  ].map(([cx, cy]) => (
+                    <circle key={cx} cx={cx} cy={cy} r="5" />
+                  ))}
+                </svg>
+                <div className="chart-x">
+                  <span>Mai</span>
+                  <span>Jun</span>
+                  <span>Jul</span>
+                  <span>Ago</span>
+                  <span>Set</span>
+                  <span>Out</span>
+                </div>
+              </div>
+            </section>
+          )}
             <section className="panel donut-panel">
               <div className="panel__heading">
                 <div>
@@ -387,180 +570,6 @@ export default function DashboardPage() {
               </div>
             </section>
           </div>
-
-          {recursoLigado('custosPrevistos') && (
-            <section className="confirm-banner">
-              <div className="confirm-banner__number">4</div>
-              <div>
-                <span className="eyebrow">A CONFIRMAR</span>
-                <h2>Tem gasto previsto esperando você</h2>
-                <p>Confira se aconteceu e informe o valor final. Só depois ele entra no custo.</p>
-              </div>
-              <Button variant="secondary" onClick={() => navigate(`${base}/custos?aba=confirmar`)}>
-                Revisar lançamentos <ArrowRight aria-hidden="true" />
-              </Button>
-            </section>
-          )}
-
-          {(recursoLigado('situacaoDePagamento') ||
-            recursoLigado('custosPrevistos') ||
-            recursoLigado('evolucaoDoCustoMensal')) && (
-            <div className="dashboard-grid">
-              {recursoLigado('situacaoDePagamento') && (
-                <section className="panel due-soon-list">
-                  <div className="panel__heading">
-                    <div>
-                      <span className="eyebrow">AVISO DE {DUE_SOON_DAYS} DIAS</span>
-                      <h2>Próximos vencimentos</h2>
-                    </div>
-                    <button className="text-link" onClick={() => navigate(`${base}/custos?aba=pagar`)}>
-                      Ver tudo
-                    </button>
-                  </div>
-                  {dueBills.length ? (
-                    dueBills.map((bill) => {
-                      const paid = paidBills.includes(bill.name)
-                      const overdue = bill.days < 0 && !paid
-                      return (
-                        <div className={overdue ? 'overdue' : ''} key={bill.name}>
-                          <p>
-                            <strong>
-                              {overdue && <AlertTriangle aria-hidden="true" />}
-                              {bill.name}
-                            </strong>
-                            <small>
-                              {paid
-                                ? `Paga · ${money(bill.value)}`
-                                : bill.days < 0
-                                  ? `Vencida em ${bill.due.slice(0, 5)}, há ${-bill.days} ${bill.days === -1 ? 'dia' : 'dias'} · ${money(bill.value)}`
-                                  : bill.days === 0
-                                    ? `Vence hoje · ${money(bill.value)}`
-                                    : `Vence em ${bill.due.slice(0, 5)} · ${money(bill.value)}`}
-                            </small>
-                          </p>
-                          <Button
-                            variant="secondary"
-                            disabled={paid}
-                            onClick={() => {
-                              setPaidBills([...paidBills, bill.name])
-                              setToast('Conta marcada como paga. O custo acumulado não mudou.')
-                            }}
-                          >
-                            {paid ? 'Paga' : 'Marcar como pago'}
-                          </Button>
-                        </div>
-                      )
-                    })
-                  ) : (
-                    <p className="dashboard-note">Nenhuma conta vence nos próximos {DUE_SOON_DAYS} dias.</p>
-                  )}
-                </section>
-              )}
-              {recursoLigado('custosPrevistos') && (
-                <section className="panel expenses-panel">
-                  <div className="panel__heading">
-                    <div>
-                      <span className="eyebrow">PRÓXIMOS 30 DIAS · NÃO ENTRAM NO CUSTO</span>
-                      <h2>Gastos previstos</h2>
-                    </div>
-                    <button
-                      className="text-link"
-                      onClick={() => navigate(`${base}/custos?aba=projecao`)}
-                    >
-                      Ver todos
-                    </button>
-                  </div>
-                  {upcoming.length ? (
-                    <>
-                      <div className="expense-list">
-                        {upcoming.map((item, index) => {
-                          const Icon = categoryIcons[item.category] ?? Wheat
-                          const recordName = records.find((r) => r.slug === item.slug)?.name ?? ''
-                          return (
-                            <motion.div
-                              className="expense-row"
-                              key={`${item.slug}-${item.date}`}
-                              initial={{ opacity: 0, x: -12 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              transition={{ delay: 0.08 * index }}
-                            >
-                              <time dateTime={item.date}>{toBr(item.date).slice(0, 5)}</time>
-                              <Icon aria-hidden="true" />
-                              <div>
-                                <strong>{item.category}</strong>
-                                <span>{recordName}</span>
-                              </div>
-                              <b>{money(item.value)}</b>
-                            </motion.div>
-                          )
-                        })}
-                      </div>
-                      <div className="expense-total">
-                        <span>Total previsto</span>
-                        <strong>{money(upcomingTotal)}</strong>
-                      </div>
-                    </>
-                  ) : (
-                    <p className="dashboard-note">Nenhum gasto previsto para os próximos 30 dias.</p>
-                  )}
-                </section>
-              )}
-              {recursoLigado('evolucaoDoCustoMensal') && (
-                <section className="panel chart-panel">
-                  <div className="panel__heading">
-                    <div>
-                      <span className="eyebrow">ÚLTIMOS 6 MESES</span>
-                      <h2>Evolução do custo mensal</h2>
-                    </div>
-                    <div className="chart-legend">
-                      <i /> Confirmado <i /> Previsto
-                    </div>
-                  </div>
-                  <div className="line-chart">
-                    <div className="chart-y">
-                      <span>20 mil</span>
-                      <span>10 mil</span>
-                      <span>0</span>
-                    </div>
-                    <svg
-                      viewBox="0 0 760 190"
-                      role="img"
-                      aria-label="O custo mensal confirmado cresceu de maio a outubro"
-                    >
-                      <path className="chart-gridline" d="M0 20H760M0 92H760M0 164H760" />
-                      <path
-                        className="chart-area"
-                        d="M0 138 C70 124 90 132 145 108 S235 112 300 78 S395 90 455 58 S550 85 610 47 S700 55 760 28 V164 H0Z"
-                      />
-                      <path
-                        className="chart-line"
-                        d="M0 138 C70 124 90 132 145 108 S235 112 300 78 S395 90 455 58 S550 85 610 47 S700 55 760 28"
-                      />
-                      <path className="chart-predicted" d="M610 47 C675 42 720 32 760 28" />
-                      {[
-                        ['0', '138'],
-                        ['145', '108'],
-                        ['300', '78'],
-                        ['455', '58'],
-                        ['610', '47'],
-                        ['760', '28'],
-                      ].map(([cx, cy]) => (
-                        <circle key={cx} cx={cx} cy={cy} r="5" />
-                      ))}
-                    </svg>
-                    <div className="chart-x">
-                      <span>Mai</span>
-                      <span>Jun</span>
-                      <span>Jul</span>
-                      <span>Ago</span>
-                      <span>Set</span>
-                      <span>Out</span>
-                    </div>
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
 
           <section className="quick-actions">
             <div>

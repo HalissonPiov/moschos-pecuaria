@@ -493,3 +493,11 @@ ul.member-list {
   padding: 16px;
   place-items: center;
 }
+
+/* A2: os parâmetros ficam num cartão estreito; os campos quebram linha conforme o espaço. */
+.settings-form-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+}
+.settings-form-grid > * {
+  min-width: 0;
+}
