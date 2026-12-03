@@ -3,11 +3,13 @@
 RN17 a RN25 e ADR 0004. Funções puras, em Decimal, com arredondamento comercial em centavos.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import IntEnum
+
+from app.domain.herd.regras import StatusRegistro
 
 CENTAVO = Decimal("0.01")
 KG_POR_ARROBA = Decimal(15)
@@ -50,17 +52,14 @@ class SaldoInsuficiente(ValueError):
         self.cabecas = cabecas
 
 
-def alocar_custos(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, Decimal]:
-    """Custo alocado de cada venda, pela ordem dos eventos (RN17).
-
-    O custo por cabeça é o custo ainda não alocado dividido pelas cabeças antes da venda; o
-    custo alocado é esse valor vezes as cabeças vendidas, arredondado só no fim. Baixas tiram
-    cabeças sem levar custo (o custo fica com quem resta). A venda que zera o saldo leva todo
-    o custo restante, para os centavos não sobrarem nem faltarem.
-    """
+def _percorrer(
+    cabecas_iniciais: int, eventos: Iterable[Evento]
+) -> tuple[dict[int, Decimal], dict[int, int]]:
+    """Custo alocado e saldo logo depois de cada venda, na ordem dos eventos."""
     cabecas = cabecas_iniciais
     custo_livre = Decimal(0)
     alocados: dict[int, Decimal] = {}
+    saldos: dict[int, int] = {}
     for evento in sorted(eventos, key=lambda e: (e.data, e.tipo, e.id)):
         if evento.tipo is Tipo.CUSTO:
             custo_livre += evento.valor
@@ -79,7 +78,24 @@ def alocar_custos(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int,
             alocados[evento.id] = alocado
             custo_livre -= alocado
             cabecas -= evento.cabecas
-    return alocados
+            saldos[evento.id] = cabecas
+    return alocados, saldos
+
+
+def alocar_custos(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, Decimal]:
+    """Custo alocado de cada venda, pela ordem dos eventos (RN17).
+
+    O custo por cabeça é o custo ainda não alocado dividido pelas cabeças antes da venda; o
+    custo alocado é esse valor vezes as cabeças vendidas, arredondado só no fim. Baixas tiram
+    cabeças sem levar custo (o custo fica com quem resta). A venda que zera o saldo leva todo
+    o custo restante, para os centavos não sobrarem nem faltarem.
+    """
+    return _percorrer(cabecas_iniciais, eventos)[0]
+
+
+def saldos_apos_vendas(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, int]:
+    """Cabeças que ficaram no registro logo depois de cada venda ativa (RF22)."""
+    return _percorrer(cabecas_iniciais, eventos)[1]
 
 
 # Resultado da venda (RN19 a RN21, RN24, RN25) ----------------------------------
@@ -141,3 +157,40 @@ def indicadores_do_saldo(
     return IndicadoresDoSaldo(
         arrobas=arrobas, custo_por_arroba=custo_por_arroba, ponto_de_equilibrio=custo_por_arroba
     )
+
+
+# Edição e estorno (RF24, RN05, RN34) -------------------------------------------
+
+
+class AcimaDoSaldo(ValueError):
+    def __init__(self, maximo: int) -> None:
+        super().__init__(f"A venda pode ter no máximo {maximo} cabeças.")
+        self.maximo = maximo
+
+
+@dataclass(frozen=True)
+class AjusteDeAnimais[A]:
+    vincular: list[A]
+    desvincular: list[A]
+
+
+def ajustar_animais[A](
+    vinculados: Sequence[A], em_estoque: Sequence[A], quantidade: int
+) -> AjusteDeAnimais[A]:
+    """RN32 na edição: a venda passa a ter `quantidade` animais.
+
+    Ambas as listas vêm na ordem de cadastro. Para aumentar, entram os primeiros em estoque;
+    para diminuir, voltam ao estoque os últimos da venda. Assim a venda continua sendo os
+    primeiros animais, como na escolha automática.
+    """
+    atual = len(vinculados)
+    if quantidade > atual + len(em_estoque):
+        raise AcimaDoSaldo(atual + len(em_estoque))
+    if quantidade >= atual:
+        return AjusteDeAnimais(vincular=list(em_estoque[: quantidade - atual]), desvincular=[])
+    return AjusteDeAnimais(vincular=[], desvincular=list(vinculados[quantidade:]))
+
+
+def venda_travada(status_do_registro: StatusRegistro) -> bool:
+    """RN05: depois da venda total, os dados de venda só mudam por correção justificada (A13)."""
+    return status_do_registro == StatusRegistro.VENDIDO

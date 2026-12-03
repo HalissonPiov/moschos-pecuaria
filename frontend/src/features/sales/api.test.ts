@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.unmock("@/features/sales/api");
-const { listarCompradores, listarVendas, registrarVenda } = await import("./api");
+const { editarVenda, estornarVenda, listarCompradores, listarVendas, registrarVenda } = await import("./api");
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -24,6 +24,8 @@ describe("adaptador de vendas", () => {
     };
 
     await registrarVenda("12", "7", venda);
+    await editarVenda("12", "40", venda);
+    await estornarVenda("12", "40");
     await listarVendas("12");
     await listarVendas("12", "7");
     await listarCompradores("12");
@@ -34,6 +36,8 @@ describe("adaptador de vendas", () => {
     });
     expect(chamadas).toEqual([
       ["POST", "/properties/12/records/7/sales", venda],
+      ["PUT", "/properties/12/sales/40", venda],
+      ["POST", "/properties/12/sales/40/estorno", undefined],
       ["GET", "/properties/12/sales", undefined],
       ["GET", "/properties/12/sales?registro_id=7", undefined],
       ["GET", "/properties/12/buyers", undefined],

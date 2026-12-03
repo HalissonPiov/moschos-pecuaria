@@ -5,7 +5,13 @@ import { isoParaBr } from '@/features/herd/model'
 /** Venda da API no formato das telas do protótipo. Os valores já vêm calculados (RN17 a RN25). */
 export function paraSaleRecord(venda: VendaApi, saldoAtual?: number): SaleRecord {
   const despesas = Number(venda.despesas)
-  const ultimo = venda.animais.length ? Math.max(...venda.animais) : venda.quantidade
+  // Cabeças antes da venda: o saldo logo depois dela (API) mais as vendidas.
+  const antes =
+    venda.saldo_apos !== null
+      ? venda.saldo_apos + venda.quantidade
+      : venda.animais.length
+        ? Math.max(...venda.animais)
+        : venda.quantidade
   return {
     id: String(venda.id),
     recordSlug: String(venda.registro_id),
@@ -13,7 +19,7 @@ export function paraSaleRecord(venda: VendaApi, saldoAtual?: number): SaleRecord
     date: isoParaBr(venda.data_venda),
     buyer: venda.comprador ?? 'Sem comprador',
     heads: venda.quantidade,
-    headsBefore: ultimo,
+    headsBefore: antes,
     liveWeight: venda.peso_vivo_kg === null ? 0 : Number(venda.peso_vivo_kg),
     yieldRate: venda.rendimento_pct === null ? 0 : Number(venda.rendimento_pct),
     arrobas: Number(venda.arrobas),
@@ -29,7 +35,7 @@ export function paraSaleRecord(venda: VendaApi, saldoAtual?: number): SaleRecord
     breakEven: Number(venda.ponto_de_equilibrio),
     author: venda.autor ?? '—',
     reversed: venda.estornada_em !== null,
-    closesRecord: saldoAtual === 0,
+    closesRecord: venda.saldo_apos !== null ? venda.saldo_apos === 0 : saldoAtual === 0,
   }
 }
 

@@ -44,7 +44,13 @@ import type { VendaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import { listarRegistros, type Registro } from '@/features/herd/api'
 import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
-import { listarCompradores, listarVendas, registrarVenda } from '@/features/sales/api'
+import {
+  editarVenda,
+  estornarVenda,
+  listarCompradores,
+  listarVendas,
+  registrarVenda,
+} from '@/features/sales/api'
 import { SavedQuotePicker } from '@/features/sales/components/SavedQuotePicker'
 import { cotacaoDeReferencia, listarCotacoes } from '@/features/market/api'
 import {
@@ -121,12 +127,6 @@ export function forecastUntil(slug: string, isoDate: string) {
   )
 }
 
-/** Custo ainda não alocado no momento da venda (RN17) — usado ao editar uma venda. */
-function unallocatedAtSale(sale: SaleRecord) {
-  if (sale.closesRecord) return sale.allocatedCost
-  if (sale.recordSlug === 'lote-safra-24') return safra24.accumulatedAtSale
-  return round2((sale.allocatedCost * sale.headsBefore) / sale.heads)
-}
 
 function sumFees(fees: Fee[], revenue: number) {
   return round2(
@@ -250,11 +250,26 @@ export default function SalesPage() {
     }
   }, [id, found, attempt])
 
-  // Editar venda é o A1; até lá, só registrar.
-  const editingSale = undefined
-  const registerOpen = action === 'registrar'
+  // A1: ?acao=editar&venda=<id> abre a venda no mesmo formulário. Só vendas ativas de
+  // registros que ainda têm saldo podem mudar (RN05); a API confere de novo.
+  const vendaEditada =
+    action === 'editar'
+      ? vendas.find((venda) => String(venda.id) === params.get('venda') && !venda.estornada_em)
+      : undefined
+  const registroEditado = vendaEditada
+    ? registros.find((registro) => registro.id === String(vendaEditada.registro_id))
+    : undefined
+  const editingSale =
+    vendaEditada && registroEditado && registroEditado.status !== 'vendido'
+      ? {
+          ...paraSaleRecord(vendaEditada, registroEditado.saldo),
+          // Máximo da edição: as cabeças desta venda mais o saldo de hoje.
+          headsBefore: registroEditado.saldo + vendaEditada.quantidade,
+        }
+      : undefined
+  const registerOpen = action === 'registrar' || Boolean(editingSale)
   const prefill: SalePrefill = {
-    slug: params.get('lote') || undefined,
+    slug: editingSale?.recordSlug ?? (params.get('lote') || undefined),
     price: Number(params.get('preco')) || undefined,
     heads: Number(params.get('qtd')) || undefined,
     liveWeight: Number(params.get('peso')) || undefined,
@@ -349,6 +364,7 @@ export default function SalesPage() {
                 onRegister={() => openRegister()}
                 onHelp={() => setHelpOpen(true)}
                 onToast={setToast}
+                onChanged={retry}
               />
             )}
             {tab === 'simulador' && (
@@ -378,6 +394,8 @@ export default function SalesPage() {
           base={base}
           prefill={prefill}
           editing={editingSale}
+          editingAnimals={vendaEditada ? ordensDosAnimais(vendaEditada) : ''}
+          editingNote={vendaEditada?.observacao ?? ''}
           registros={registros}
           compradores={compradores}
           quotes={cotacoes}
@@ -414,6 +432,7 @@ function RegisteredSales({
   onRegister,
   onHelp,
   onToast,
+  onChanged,
 }: {
   vendas: VendaApi[]
   registros: Registro[]
@@ -422,13 +441,14 @@ function RegisteredSales({
   hideDetail: boolean
   onRegister: () => void
   onHelp: () => void
-  onToast: (toast: { message: string; undo?: () => void }) => void
+  onToast: (toast: { message: string; undo?: () => void; tone?: 'error' }) => void
+  /** Depois de estornar: recarrega vendas e registros da API. */
+  onChanged: () => void
 }) {
   const [params, setParams] = useSearchParams()
   const { id: propertyId } = useActiveProperty()
-  const [reversedIds, setReversedIds] = useState<string[]>([])
   const [reverseTarget, setReverseTarget] = useState<SaleRecord | null>(null)
-  const editOn = recursoLigado('edicaoDeVendas')
+  const [reversing, setReversing] = useState(false)
   const records = registros.map((registro) => paraLivestockRecord(registro, propertyId))
   const recordOf = (slug: string) => records.find((record) => record.slug === slug)
   const propertySales = vendas.map((venda) =>
@@ -439,7 +459,7 @@ function RegisteredSales({
   const buyers = Array.from(
     new Set(propertySales.map((sale) => sale.buyer).filter((buyer) => buyer !== 'Sem comprador')),
   ).sort()
-  const isReversed = (sale: SaleRecord) => sale.reversed || reversedIds.includes(sale.id)
+  const isReversed = (sale: SaleRecord) => sale.reversed
 
   const query = params.get('busca') || ''
   const period = params.get('periodo') || ''
@@ -499,13 +519,24 @@ function RegisteredSales({
     next.set('venda', sale.id)
     setParams(next)
   }
-  function confirmReverse(sale: SaleRecord) {
-    setReverseTarget(null)
-    setReversedIds((ids) => [...ids, sale.id])
-    onToast({
-      message: `Venda estornada. Os ${sale.heads} animais voltaram ao saldo do ${sale.lot}.`,
-      undo: () => setReversedIds((ids) => ids.filter((id) => id !== sale.id)),
-    })
+  async function confirmReverse(sale: SaleRecord) {
+    setReversing(true)
+    try {
+      await estornarVenda(propertyId, sale.id)
+      setReverseTarget(null)
+      onToast({
+        message: `Venda estornada. ${sale.heads === 1 ? 'O animal voltou' : `Os ${sale.heads} animais voltaram`} ao saldo do ${sale.lot}.`,
+      })
+      onChanged()
+    } catch (erro) {
+      setReverseTarget(null)
+      onToast({
+        message: erro instanceof ApiError ? erro.message : 'Não foi possível estornar a venda.',
+        tone: 'error',
+      })
+    } finally {
+      setReversing(false)
+    }
   }
 
   if (!propertySales.length) {
@@ -682,7 +713,7 @@ function RegisteredSales({
                 Esta venda foi estornada: os animais voltaram ao saldo e as margens foram
                 recalculadas.
               </p>
-            ) : !editOn ? null : (
+            ) : (
               <div className="modal__actions">
                 <Button
                   variant="ghost"
@@ -715,8 +746,12 @@ function RegisteredSales({
               <Button variant="ghost" onClick={() => setReverseTarget(null)}>
                 Cancelar
               </Button>
-              <Button variant="danger" onClick={() => confirmReverse(reverseTarget)}>
-                Estornar venda
+              <Button
+                variant="danger"
+                disabled={reversing}
+                onClick={() => void confirmReverse(reverseTarget)}
+              >
+                {reversing ? 'Estornando…' : 'Estornar venda'}
               </Button>
             </div>
           </>
@@ -798,7 +833,9 @@ function SaleNumbers({ sale }: { sale: SaleRecord }) {
     ['Ponto de equilíbrio da venda', `${money(sale.breakEven)} / @`],
     [
       'Saldo após a venda',
-      `${sale.headsBefore - sale.heads} animais · ${sale.closesRecord ? 'Vendido' : 'Parcialmente vendido'}`,
+      sale.reversed
+        ? 'Venda estornada: os animais voltaram ao saldo'
+        : `${sale.headsBefore - sale.heads} animais · ${sale.closesRecord ? 'Vendido' : 'Parcialmente vendido'}`,
     ],
   ]
   return (
@@ -825,6 +862,8 @@ function RegisterSale({
   base,
   prefill,
   editing,
+  editingAnimals = '',
+  editingNote = '',
   registros,
   compradores,
   quotes,
@@ -837,6 +876,10 @@ function RegisterSale({
   base: string
   prefill: SalePrefill
   editing?: SaleRecord
+  /** Animais da venda editada ("#01, #02"), pela ordem no registro. */
+  editingAnimals?: string
+  /** Observação da venda editada, para não se perder ao salvar. */
+  editingNote?: string
   registros: Registro[]
   compradores: string[]
   /**
@@ -867,7 +910,9 @@ function RegisterSale({
   const today = hojeIso()
   const [date, setDate] = useState(editing ? toIso(editing.date) : today)
   const [selected, setSelected] = useState(range(initialHeads))
-  const [mode, setMode] = useState<'live' | 'carcass'>('live')
+  const [mode, setMode] = useState<'live' | 'carcass'>(
+    editing && !editing.liveWeight ? 'carcass' : 'live',
+  )
   const [liveWeight, setLiveWeight] = useState(
     editing?.liveWeight ??
       prefill.liveWeight ??
@@ -886,7 +931,7 @@ function RegisterSale({
   const [fees, setFees] = useState<Fee[]>(
     editing?.expenseLines.map((line) => ({ ...line })) ?? [{ name: 'Frete', value: 0 }],
   )
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(editingNote)
   const [dirty, setDirty] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -968,7 +1013,8 @@ function RegisterSale({
   }
 
   const headsBefore = editing ? editing.headsBefore : record.balance
-  const unallocated = editing ? unallocatedAtSale(editing) : record.balanceCost
+  // Na edição, a prévia soma de volta o custo que esta venda levou; a API recalcula o exato.
+  const unallocated = editing ? round2(record.balanceCost + editing.allocatedCost) : record.balanceCost
   const individual = record.kind === 'Individual'
   const arrobasInput =
     mode === 'live' ? arrobasFromLiveWeight(liveWeight, yieldRate) : carcassArrobas
@@ -1044,7 +1090,7 @@ function RegisterSale({
     setSaveError(null)
     const describedFees = fees.filter((fee) => fee.value > 0)
     try {
-      const venda = await registrarVenda(propertyId, record!.slug, {
+      const dados = {
         data_venda: date,
         quantidade: quantity,
         preco_arroba: price.toFixed(2),
@@ -1055,9 +1101,12 @@ function RegisterSale({
         despesas: expenses.toFixed(2),
         despesas_descricao: describedFees.map((fee) => fee.name.trim()).filter(Boolean).join(', ') || null,
         observacao: note.trim() || null,
-      })
+      }
+      const venda = editing
+        ? await editarVenda(propertyId, editing.id, dados)
+        : await registrarVenda(propertyId, record!.slug, dados)
       onSaved(
-        `Venda registrada: ${venda.quantidade} ${venda.quantidade === 1 ? 'animal' : 'animais'} do ${venda.registro}, ${decimal(Number(venda.arrobas))} @ por ${money(Number(venda.receita))}.`,
+        `${editing ? 'Venda atualizada' : 'Venda registrada'}: ${venda.quantidade} ${venda.quantidade === 1 ? 'animal' : 'animais'} do ${venda.registro}, ${decimal(Number(venda.arrobas))} @ por ${money(Number(venda.receita))}.`,
       )
     } catch (erro) {
       setSaving(false)
@@ -1141,10 +1190,11 @@ function RegisterSale({
               <p>
                 <strong>Animais desta venda</strong>
                 <span>
-                  {Array.from({ length: editing.heads }, (_, i) => {
-                    const order = editing.headsBefore - editing.heads + i + 1
-                    return `#${String(order).padStart(2, '0')}`
-                  }).join(', ')}
+                  {quantity === editing.heads
+                    ? editingAnimals || '—'
+                    : quantity > editing.heads
+                      ? `${editingAnimals} e os próximos ${quantity - editing.heads} em estoque.`
+                      : `Voltam ao saldo os ${editing.heads - quantity} últimos desta venda.`}
                 </span>
               </p>
             </div>

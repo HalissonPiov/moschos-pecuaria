@@ -1,18 +1,34 @@
-"""Vendas: registro com seleção automática dos animais e custo alocado (RF20, RF21, RN17, RN32)."""
+"""Vendas: registro com seleção automática dos animais e custo alocado (RF20, RF21, RN17, RN32).
 
-from dataclasses import dataclass
-from datetime import date
+Editar e estornar (RF24, RN05, RN34) entraram com o A1.
+"""
+
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
-from app.domain.sales.regras import SaldoInsuficiente, alocar_custos, arrobas_do_peso_vivo
+from app.domain.sales.regras import (
+    AcimaDoSaldo,
+    SaldoInsuficiente,
+    ajustar_animais,
+    alocar_custos,
+    arrobas_do_peso_vivo,
+    saldos_apos_vendas,
+    venda_travada,
+)
 from app.infrastructure.database.models import Animal, Comprador, RegistroEstoque, Venda
-from app.infrastructure.repositories.registros import RegistroRepository
+from app.infrastructure.repositories.registros import RegistroRepository, RegistroResumo
 from app.infrastructure.repositories.vendas import VendaDetalhada, VendaRepository
 
 REGISTRO_NAO_ENCONTRADO = "Lote ou animal não encontrado."
+VENDA_NAO_ENCONTRADA = "Venda não encontrada."
+SELECAO_MANUAL = (
+    "Este lote tem animais com dados individuais: a escolha dos animais vendidos "
+    "chega com a seleção manual. Por enquanto, venda o saldo inteiro."
+)
 
 
 def recalcular_custo_alocado(session: Session, registro_id: int) -> None:
@@ -54,8 +70,26 @@ class NovaVenda:
     observacao: str | None = None
 
 
+def _com_saldos(session: Session, vendas: list[VendaDetalhada]) -> list[VendaDetalhada]:
+    """RF22: o saldo logo depois de cada venda ativa, pela mesma ordem do custo alocado."""
+    repositorio = VendaRepository(session)
+    saldos: dict[int, int] = {}
+    for registro_id in {item.registro_id for item in vendas}:
+        registro = session.get(RegistroEstoque, registro_id)
+        if registro is None:
+            continue
+        iniciais, eventos = repositorio.eventos(registro)
+        try:
+            saldos.update(saldos_apos_vendas(iniciais, eventos))
+        except SaldoInsuficiente:
+            continue
+    return [replace(item, saldo_apos=saldos.get(item.venda.id)) for item in vendas]
+
+
 def _detalhe(session: Session, propriedade_id: int, venda_id: int) -> VendaDetalhada:
-    return VendaRepository(session).listar(propriedade_id, venda_id=venda_id)[0]
+    return _com_saldos(session, VendaRepository(session).listar(propriedade_id, venda_id=venda_id))[
+        0
+    ]
 
 
 def registrar_venda(
@@ -82,33 +116,15 @@ def registrar_venda(
             f"O saldo de {registro.identificacao} é de {resumo.saldo} "
             f"{'animal' if resumo.saldo == 1 else 'animais'}.",
         )
-    if dados.data_venda > hoje:
-        raise DadosInvalidos("data_venda", "A data da venda não pode ser futura.")
-    if dados.data_venda < registro.data_formacao:
-        raise DadosInvalidos("data_venda", "A venda não pode ser antes da formação do registro.")
-
-    # RF21 e RN18: arrobas de carcaça informadas valem como estão; o peso vivo é convertido.
-    if dados.arrobas_carcaca is not None:
-        arrobas = dados.arrobas_carcaca
-        rendimento = dados.rendimento_pct
-    elif dados.peso_vivo_kg is not None:
-        rendimento = dados.rendimento_pct or resumo.rendimento_pct
-        arrobas = arrobas_do_peso_vivo(dados.peso_vivo_kg, rendimento)
-    else:
-        raise DadosInvalidos("peso_vivo_kg", "Informe o peso vivo total ou as arrobas de carcaça.")
-    if arrobas <= 0:
-        raise DadosInvalidos("peso_vivo_kg", "O peso informado não chega a uma arroba.")
+    _validar_data(dados.data_venda, registro.data_formacao, hoje)
+    arrobas, rendimento = _arrobas(dados, resumo.rendimento_pct)
 
     repositorio = VendaRepository(session)
     estoque = repositorio.animais_em_estoque(registro_id)
     vendidos = estoque[: dados.quantidade]
     if dados.quantidade < len(estoque) and any(_tem_dados(animal) for animal in estoque):
         # RN32: com dados individuais, o usuário escolhe quais animais saíram (pacote A3).
-        raise Conflito(
-            "quantidade",
-            "Este lote tem animais com dados individuais: a escolha dos animais vendidos "
-            "chega com a seleção manual. Por enquanto, venda o saldo inteiro.",
-        )
+        raise Conflito("quantidade", SELECAO_MANUAL)
 
     comprador: Comprador | None = (
         repositorio.comprador(propriedade_id, dados.comprador) if dados.comprador else None
@@ -142,6 +158,123 @@ def registrar_venda(
     return _detalhe(session, propriedade_id, venda.id)
 
 
+def _validar_data(data_venda: date, data_formacao: date, hoje: date) -> None:
+    if data_venda > hoje:
+        raise DadosInvalidos("data_venda", "A data da venda não pode ser futura.")
+    if data_venda < data_formacao:
+        raise DadosInvalidos("data_venda", "A venda não pode ser antes da formação do registro.")
+
+
+def _arrobas(dados: NovaVenda, rendimento_padrao: Decimal) -> tuple[Decimal, Decimal | None]:
+    """RF21 e RN18: arrobas de carcaça informadas valem como estão; o peso vivo é convertido."""
+    if dados.arrobas_carcaca is not None:
+        arrobas, rendimento = dados.arrobas_carcaca, dados.rendimento_pct
+    elif dados.peso_vivo_kg is not None:
+        rendimento = dados.rendimento_pct or rendimento_padrao
+        arrobas = arrobas_do_peso_vivo(dados.peso_vivo_kg, rendimento)
+    else:
+        raise DadosInvalidos("peso_vivo_kg", "Informe o peso vivo total ou as arrobas de carcaça.")
+    if arrobas <= 0:
+        raise DadosInvalidos("peso_vivo_kg", "O peso informado não chega a uma arroba.")
+    return arrobas, rendimento
+
+
+def _venda_alteravel(
+    session: Session, propriedade_id: int, venda_id: int
+) -> tuple[Venda, RegistroResumo]:
+    """A venda e o registro dela, se ainda podem mudar (RF24, RN05)."""
+    detalhes = VendaRepository(session).listar(propriedade_id, venda_id=venda_id)
+    if not detalhes:
+        raise NaoEncontrado(VENDA_NAO_ENCONTRADA)
+    venda = detalhes[0].venda
+    if venda.estornada_em is not None:
+        raise Conflito(None, "Esta venda já foi estornada.")
+    resumo = RegistroRepository(session).obter(propriedade_id, venda.registro_estoque_id)
+    if resumo is None:
+        raise NaoEncontrado(VENDA_NAO_ENCONTRADA)
+    if not resumo.registro.ativo:
+        raise Conflito(
+            None, f"{resumo.registro.identificacao} está inativo. Reative para corrigir."
+        )
+    if venda_travada(resumo.status):
+        raise Conflito(
+            None,
+            f"{resumo.registro.identificacao} foi todo vendido: os dados de venda ficam travados "
+            "(RN05). A correção com justificativa ainda não está disponível.",
+        )
+    return venda, resumo
+
+
+def editar_venda(
+    session: Session, propriedade_id: int, venda_id: int, dados: NovaVenda, hoje: date
+) -> VendaDetalhada:
+    """RF24: corrige a venda e recalcula o custo alocado e as margens do registro."""
+    venda, resumo = _venda_alteravel(session, propriedade_id, venda_id)
+    _validar_data(dados.data_venda, resumo.registro.data_formacao, hoje)
+    arrobas, rendimento = _arrobas(dados, resumo.rendimento_pct)
+
+    repositorio = VendaRepository(session)
+    vinculados = repositorio.animais_da_venda(venda.id)
+    estoque = repositorio.animais_em_estoque(venda.registro_estoque_id)
+    try:
+        ajuste = ajustar_animais(vinculados, estoque, dados.quantidade)
+    except AcimaDoSaldo as erro:
+        raise DadosInvalidos(
+            "quantidade",
+            f"Esta venda pode ter no máximo {erro.maximo} "
+            f"{'cabeça' if erro.maximo == 1 else 'cabeças'}: as dela mais o saldo.",
+        ) from None
+    disponiveis = [*vinculados, *estoque]
+    if (
+        dados.quantidade != len(vinculados)
+        and dados.quantidade < len(disponiveis)
+        and any(_tem_dados(animal) for animal in disponiveis)
+    ):
+        raise Conflito("quantidade", SELECAO_MANUAL)
+
+    comprador = repositorio.comprador(propriedade_id, dados.comprador) if dados.comprador else None
+    venda.comprador_id = comprador.id if comprador else None
+    venda.data_venda = dados.data_venda
+    venda.quantidade_cabecas = dados.quantidade
+    venda.peso_vivo_total_kg = dados.peso_vivo_kg if dados.arrobas_carcaca is None else None
+    venda.arrobas_carcaca_informadas = dados.arrobas_carcaca
+    venda.rendimento_carcaca_pct = rendimento
+    venda.arrobas_vendidas = arrobas
+    venda.preco_arroba = dados.preco_arroba
+    venda.despesas_venda = dados.despesas
+    venda.despesas_descricao = dados.despesas_descricao
+    venda.observacao = dados.observacao
+    venda.atualizado_em = datetime.now(UTC)
+    for animal in ajuste.desvincular:
+        animal.venda_id = None
+    for animal in ajuste.vincular:
+        animal.venda_id = venda.id
+    try:
+        recalcular_custo_alocado(session, venda.registro_estoque_id)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _detalhe(session, propriedade_id, venda.id)
+
+
+def estornar_venda(session: Session, propriedade_id: int, venda_id: int) -> VendaDetalhada:
+    """RF24 e RN34: os animais voltam ao saldo; a venda fica no histórico como estornada."""
+    venda, _ = _venda_alteravel(session, propriedade_id, venda_id)
+    for animal in VendaRepository(session).animais_da_venda(venda.id):
+        animal.venda_id = None
+    agora = datetime.now(UTC)
+    venda.estornada_em = agora
+    venda.atualizado_em = agora
+    try:
+        recalcular_custo_alocado(session, venda.registro_estoque_id)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return _detalhe(session, propriedade_id, venda.id)
+
+
 def _tem_dados(animal: Animal) -> bool:
     """RN06 e RN32: qualquer dado individual preenchido."""
     return any(
@@ -161,7 +294,9 @@ def _tem_dados(animal: Animal) -> bool:
 def listar_vendas(
     session: Session, propriedade_id: int, registro_id: int | None = None
 ) -> list[VendaDetalhada]:
-    return VendaRepository(session).listar(propriedade_id, registro_id=registro_id)
+    return _com_saldos(
+        session, VendaRepository(session).listar(propriedade_id, registro_id=registro_id)
+    )
 
 
 def listar_compradores(session: Session, propriedade_id: int) -> list[Comprador]:

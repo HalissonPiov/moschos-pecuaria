@@ -273,6 +273,8 @@ export type VendaApi = {
   autor: string | null;
   observacao: string | null;
   estornada_em: string | null;
+  /** RF22: cabeças no registro logo depois desta venda; null se estornada. */
+  saldo_apos: number | null;
   criado_em: string;
 };
 

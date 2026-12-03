@@ -487,6 +487,7 @@ export function demoParaVenda(venda: (typeof sales)[number]): VendaApi {
     autor: venda.author,
     observacao: null,
     estornada_em: venda.reversed ? "2026-11-01T12:00:00Z" : null,
+    saldo_apos: venda.reversed ? null : venda.headsBefore - venda.heads,
     criado_em: "2026-11-01T12:00:00Z",
   };
 }
@@ -503,6 +504,14 @@ export function fakeSalesApi() {
       { id: 1, nome: "Frigorífico União" },
       { id: 2, nome: "José Carlos" },
     ]),
+    editarVenda: vi.fn(async (_p: string, vendaId: string, dados: NovaVendaApi): Promise<VendaApi> => {
+      const venda = sales.map(demoParaVenda).find((item) => String(item.id) === vendaId) ?? demoParaVenda(sales[0]);
+      return { ...venda, quantidade: dados.quantidade, preco_arroba: dados.preco_arroba, comprador: dados.comprador };
+    }),
+    estornarVenda: vi.fn(async (_p: string, vendaId: string): Promise<VendaApi> => {
+      const venda = sales.map(demoParaVenda).find((item) => String(item.id) === vendaId) ?? demoParaVenda(sales[0]);
+      return { ...venda, animais: [], estornada_em: "2026-11-20T12:00:00Z" };
+    }),
     registrarVenda: vi.fn(async (_p: string, registroId: string, dados: NovaVendaApi): Promise<VendaApi> => {
       const record = getRecord(registroId);
       const arrobas = dados.arrobas_carcaca ?? (Number(dados.peso_vivo_kg) * 0.5 / 15).toFixed(2);

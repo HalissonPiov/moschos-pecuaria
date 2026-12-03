@@ -27,6 +27,7 @@ const venda: VendaApi = {
   autor: "João",
   observacao: null,
   estornada_em: null,
+  saldo_apos: 7,
   criado_em: "2026-11-19T12:00:00Z",
 };
 
@@ -45,9 +46,13 @@ describe("modelo de vendas", () => {
       netMargin: 12610,
       expenseLines: [{ name: "Frete", value: 200 }],
       breakEven: 37.78,
+      // RF22: 7 cabeças ficaram depois da venda de 3; o detalhe mostra "7 animais".
+      headsBefore: 10,
       closesRecord: false,
     });
-    expect(paraSaleRecord(venda, 0).closesRecord).toBe(true);
+    expect(paraSaleRecord({ ...venda, saldo_apos: 0 }).closesRecord).toBe(true);
+    // Estornada: sem saldo após; vale o saldo atual do registro.
+    expect(paraSaleRecord({ ...venda, saldo_apos: null }, 0).closesRecord).toBe(true);
   });
 
   it("mostra os animais vendidos pela ordem no registro", () => {
