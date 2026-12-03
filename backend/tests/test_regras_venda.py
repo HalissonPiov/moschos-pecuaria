@@ -133,3 +133,54 @@ def test_indicadores_do_saldo() -> None:
 def test_sem_peso_nao_ha_custo_por_arroba_do_saldo() -> None:
     assert indicadores_do_saldo(D("4200"), None, D("50")) is None
     assert indicadores_do_saldo(D("4200"), D("0"), D("50")) is None
+
+
+# Edição e estorno (RF24, RN05) --------------------------------------------------
+
+
+def test_aumentar_a_venda_pega_os_primeiros_em_estoque():
+    from app.domain.sales.regras import ajustar_animais
+
+    ajuste = ajustar_animais(vinculados=[1, 2, 3], em_estoque=[4, 5, 6, 7], quantidade=5)
+
+    assert (ajuste.vincular, ajuste.desvincular) == ([4, 5], [])
+
+
+def test_diminuir_a_venda_devolve_os_ultimos_da_venda():
+    from app.domain.sales.regras import ajustar_animais
+
+    ajuste = ajustar_animais(vinculados=[1, 2, 3], em_estoque=[4], quantidade=1)
+
+    assert (ajuste.vincular, ajuste.desvincular) == ([], [2, 3])
+    assert ajustar_animais([1, 2], [3], 2).vincular == []
+
+
+def test_a_venda_editada_nao_passa_do_saldo():
+    import pytest
+
+    from app.domain.sales.regras import AcimaDoSaldo, ajustar_animais
+
+    with pytest.raises(AcimaDoSaldo) as erro:
+        ajustar_animais(vinculados=[1, 2], em_estoque=[3], quantidade=4)
+    assert erro.value.maximo == 3
+
+
+def test_so_o_registro_vendido_trava_as_vendas():
+    from app.domain.herd.regras import StatusRegistro
+    from app.domain.sales.regras import venda_travada
+
+    assert venda_travada(StatusRegistro.VENDIDO)
+    assert not venda_travada(StatusRegistro.PARCIALMENTE_VENDIDO)
+
+
+def test_saldo_logo_depois_de_cada_venda():
+    from app.domain.sales.regras import saldos_apos_vendas
+
+    eventos = [
+        custo("5000", date(2026, 10, 1)),
+        venda(2, 4, date(2026, 11, 20)),
+        venda(1, 3, date(2026, 11, 1)),
+        Evento(data=date(2026, 11, 10), tipo=Tipo.BAIXA, cabecas=1),
+    ]
+
+    assert saldos_apos_vendas(10, eventos) == {1: 7, 2: 2}
