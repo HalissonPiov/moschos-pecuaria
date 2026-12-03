@@ -211,7 +211,7 @@ A regra de integração é:
 | Detalhe do lote | Visão geral, status e lista de animais (4); Custos e números de custo do topo (5); Vendas, Painel e margem (7); comparativo com a cotação (8) | Edição, seleção e edição em massa dos animais: A3. Movimentações, Histórico e atividade recente: A4. Correção justificada: A13. Pesagens: C1. Características, documentos e anotações: M3 a M5. |
 | Custos | Lançamentos, com edição e estorno, e Categorias (5); Notas, com a foto, edição dos dados, troca da foto e exclusão sem lançamentos ativos, e a nota no detalhe do lançamento (6) | A pagar e situação de pagamento: A2. A confirmar e "Lançar previsto": A6. Recorrência: A7. Projeção: A8. Filtros por período, fornecedor, pagamento e destino: A9. Cor da categoria: M6. |
 | Registrar compra | Compra sem nota, com fornecedor, data, total opcional e itens (um custo por item e por lote dividido), com o aviso da RN08 (5); foto da nota pela câmera ou galeria, reduzida no aparelho e visível durante o lançamento (6) | Pagamento: A2. Recorrência: A7. Sugestão pelo fornecedor: A12. Rascunho e aviso de conexão: A14. |
-| Vendas | Registrar venda, com seleção automática dos animais, e lista de vendas com os números de cada uma (7); cotação de referência e preço da venda pelas cotações salvas em Mercado, começando pela última registrada (8) | Editar e estornar: A1. Simulador: A10. Ofertas: C2. Venda parcial de lote com dados individuais (seleção manual): A3. |
+| Vendas | Registrar venda, com seleção automática dos animais, e lista de vendas com os números de cada uma (7); cotação de referência e preço da venda pelas cotações salvas em Mercado, começando pela última registrada (8); editar e estornar, exceto depois da venda total (A1) | Correção justificada da venda de lote todo vendido: A13. Simulador: A10. Ofertas: C2. Venda parcial de lote com dados individuais (seleção manual): A3. |
 | Mercado | Registrar, editar e excluir cotação, com sub-praça opcional e aviso de duplicidade; histórico com filtro por período e cotação de referência (8) | Gráfico de cotações: A11. Atalho para o simulador: A10. O mapa continua visível, marcado como ilustrativo. |
 | Configurações | "Sair" (3); propriedade ativa com titular e termo (3). As categorias (5) são geridas em Custos > Categorias, para não manter duas telas iguais | Parâmetros: A2. Pastos: A3. Membros, convites, inativar propriedade e alterar titular: A5. Relatórios: C3. Telefone: M7. Cadastros (pastos, fornecedores e compradores): A3 e sem requisito. Editar perfil e editar dados da propriedade: sem requisito. |
 
@@ -239,7 +239,9 @@ A v1.0 está aceita quando este roteiro funciona do início ao fim, no celular e
 9. Entrar com um usuário de outra propriedade e confirmar que ele não vê nem acessa os dados do primeiro, inclusive a foto da nota.
 10. Entrar com um usuário ligado às duas propriedades e alternar entre elas (RF33).
 
-Cada item da Ampliação que entrar acrescenta o seu passo ao roteiro. Por exemplo, A1 acrescenta: estornar a venda, ver os 3 animais voltarem ao saldo e o status voltar ao anterior.
+Cada item da Ampliação que entrar acrescenta o seu passo ao roteiro:
+
+11. (A1) Corrigir o preço da venda do passo 5 e ver a margem recalculada; estornar a venda, ver os 3 animais voltarem ao saldo e o status voltar ao anterior.
 
 ## 7. Definição de Pronto (DoD)
 
