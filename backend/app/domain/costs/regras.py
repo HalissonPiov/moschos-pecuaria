@@ -1,4 +1,4 @@
-"""Regras de custo do registro (RN07, RN10, RN12, RN13, RN16, RN17)."""
+"""Regras de custo do registro (RN07, RN10, RN11, RN12, RN13, RN16, RN17)."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -25,8 +25,21 @@ def custo_por_cabeca(
 
 
 def compra_realizada(data_compra: date, hoje: date) -> bool:
-    """RN10: a compra já aconteceu. Compra futura é custo previsto (RN11, pacote A6)."""
+    """RN10: a compra já aconteceu. Compra futura é custo previsto (RN11)."""
     return data_compra <= hoje
+
+
+# Custos previstos (RF14, RN11; A6) ---------------------------------------------
+
+
+def previsto_valido(data_prevista: date, hoje: date) -> bool:
+    """RN11: o previsto é uma compra que ainda não ocorreu, por isso a data é futura."""
+    return data_prevista > hoje
+
+
+def chegou_a_data(data_prevista: date, hoje: date) -> bool:
+    """O previsto chegou à data esperada e espera a confirmação do produtor."""
+    return data_prevista <= hoje
 
 
 # Situação de pagamento e alertas (RF15, RN12, RN13; A2) ------------------------

@@ -1,9 +1,15 @@
-"""Custo do saldo e custo por cabeça (RN16, RN17) e compra realizada (RN10)."""
+"""Custo do saldo e custo por cabeça (RN16, RN17), compra realizada (RN10) e previsto (RN11)."""
 
 from datetime import date
 from decimal import Decimal
 
-from app.domain.costs.regras import compra_realizada, custo_do_saldo, custo_por_cabeca
+from app.domain.costs.regras import (
+    chegou_a_data,
+    compra_realizada,
+    custo_do_saldo,
+    custo_por_cabeca,
+    previsto_valido,
+)
 
 
 def test_exemplo_da_rn17() -> None:
@@ -27,3 +33,18 @@ def test_compra_de_hoje_ou_antes_e_realizada() -> None:
     assert compra_realizada(date(2026, 11, 20), hoje)
     assert compra_realizada(date(2026, 1, 1), hoje)
     assert not compra_realizada(date(2026, 11, 21), hoje)
+
+
+def test_previsto_exige_data_futura() -> None:
+    """RN11: a compra do previsto ainda não ocorreu."""
+    hoje = date(2026, 12, 3)
+    assert previsto_valido(date(2026, 12, 4), hoje)
+    assert not previsto_valido(date(2026, 12, 3), hoje)
+    assert not previsto_valido(date(2026, 12, 1), hoje)
+
+
+def test_previsto_espera_confirmacao_a_partir_da_data() -> None:
+    hoje = date(2026, 12, 3)
+    assert chegou_a_data(date(2026, 12, 3), hoje)
+    assert chegou_a_data(date(2026, 11, 20), hoje)
+    assert not chegou_a_data(date(2026, 12, 4), hoje)
