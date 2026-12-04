@@ -8,6 +8,7 @@ from app.application.costs.casos_de_uso import ItemDaCompra
 from app.application.costs.previstos import Confirmacao, DadosDoPrevisto, NovoPrevisto
 from app.application.costs.recorrencias import DadosDaRecorrencia, NovaRecorrencia
 from app.domain.costs.enums import NaturezaCusto, Periodicidade, SituacaoPagamento
+from app.domain.costs.projecao import Mes, Projecao, Saida, TipoDeSaida
 from app.domain.costs.regras import Pagamento, SituacaoDoPrevisto, situacao_do_previsto
 from app.infrastructure.database.models import Fornecedor
 from app.infrastructure.repositories.custos import (
@@ -348,3 +349,72 @@ class NotaOut(BaseModel):
 
 class NotaCriadaOut(NotaOut):
     custos: list[CustoOut]
+
+
+# Projeção de saídas (RF19; A8) -----------------------------------------------------
+
+
+class SaidaOut(BaseModel):
+    tipo: TipoDeSaida = Field(
+        description="previsto, a_pagar ou estimado (próxima ocorrência de uma recorrência)."
+    )
+    descricao: str
+    valor: Decimal
+    data: date = Field(description="Data esperada ou, no a pagar, o vencimento.")
+    mes: date = Field(description="Primeiro dia do mês em que a saída entra.")
+    atrasada: bool = Field(description="Passou da data e continua pendente: entra no mês corrente.")
+    registro_id: int
+    registro: str
+    categoria: str
+    custo_id: int | None
+    recorrencia_id: int | None
+    periodicidade: Periodicidade | None
+
+    @classmethod
+    def de(cls, saida: Saida) -> "SaidaOut":
+        return cls(
+            tipo=saida.tipo,
+            descricao=saida.descricao,
+            valor=saida.valor,
+            data=saida.data,
+            mes=saida.mes,  # type: ignore[arg-type]
+            atrasada=saida.atrasada,
+            registro_id=saida.registro_id,
+            registro=saida.registro,
+            categoria=saida.categoria,
+            custo_id=saida.custo_id,
+            recorrencia_id=saida.recorrencia_id,
+            periodicidade=saida.periodicidade,
+        )
+
+
+class MesOut(BaseModel):
+    mes: date
+    previsto: Decimal
+    a_pagar: Decimal
+    estimado: Decimal
+    total: Decimal
+
+    @classmethod
+    def de(cls, mes: Mes) -> "MesOut":
+        return cls(
+            mes=mes.mes,
+            previsto=mes.previsto,
+            a_pagar=mes.a_pagar,
+            estimado=mes.estimado,
+            total=mes.total,
+        )
+
+
+class ProjecaoOut(BaseModel):
+    total: Decimal
+    meses: list[MesOut]
+    saidas: list[SaidaOut]
+
+    @classmethod
+    def de(cls, projecao: Projecao) -> "ProjecaoOut":
+        return cls(
+            total=projecao.total,
+            meses=[MesOut.de(m) for m in projecao.meses],
+            saidas=[SaidaOut.de(s) for s in projecao.saidas],
+        )

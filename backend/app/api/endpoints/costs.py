@@ -4,7 +4,7 @@ recorrências (ADR 0002)."""
 from datetime import UTC, date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Response, status
+from fastapi import APIRouter, Path, Query, Response, status
 
 from app.api.deps import CurrentMembership, DbSession
 from app.api.erros import executar
@@ -21,6 +21,7 @@ from app.api.schemas.costs import (
     FornecedorOut,
     PagamentoIn,
     PrevistoIn,
+    ProjecaoOut,
     PuloOut,
     RecorrenciaOut,
 )
@@ -47,6 +48,7 @@ from app.application.costs.previstos import (
     listar_previstos,
     pular_previsto,
 )
+from app.application.costs.projecao import MESES_PADRAO, projetar_saidas
 from app.application.costs.recorrencias import (
     alterar_recorrencia,
     encerrar_recorrencia,
@@ -304,4 +306,22 @@ def update_recurrence(
 def end_recurrence(recurrence_id: Id, membro: CurrentMembership, db: DbSession) -> RecorrenciaOut:
     return RecorrenciaOut.de(
         executar(lambda: encerrar_recorrencia(db, membro.propriedade.id, recurrence_id, _hoje()))
+    )
+
+
+# Projeção de saídas (RF19; A8) -----------------------------------------------------
+
+
+@router.get(
+    "/cost-projection",
+    summary="Projeta as saídas por mês: previstos, contas a pagar e recorrências estimadas",
+)
+def get_cost_projection(
+    membro: CurrentMembership,
+    db: DbSession,
+    meses: Annotated[int, Query(ge=1, le=24)] = MESES_PADRAO,
+    registro_id: int | None = None,
+) -> ProjecaoOut:
+    return ProjecaoOut.de(
+        projetar_saidas(db, membro.propriedade.id, _hoje(), meses=meses, registro_id=registro_id)
     )
