@@ -22,9 +22,9 @@ Nenhum dos pacotes novos exige migration: as tabelas `recorrencia` e `correcao_j
 | 4 | A7 Recorrência | RF13, RN14 | 2,5 h | | feature/recorrencia | `recorrencia` | 14 | **Concluído** |
 | 5 | A8 Projeção de saídas | RF19 | 1,5 h | | feature/projecao-de-saidas | `projecaoDeSaidas` | 15 | **Concluído** |
 | 6 | A10 Simulação de venda | RF28, RN29 | 2 h | | feature/simulacao-de-venda | `simuladorDeVenda` | 16 | **Concluído** |
-| 7 | A13 Correção justificada | RN05 | 2 h | | feature/correcao-justificada | `correcaoJustificada` | 17 | Próximo |
+| 7 | A13 Correção justificada | RN05 | 2 h | | feature/correcao-justificada | `correcaoJustificada` | 17 | **Concluído** |
 | 8 | P Publicação do sistema | RNF04, RNF08, pacote 10 | 7 h | | release/1.0.0 e feature/deploy | — | 1 a 17 | Fila |
-| | **Total restante** | | **9 h** | | | | | |
+| | **Total restante** | | **7 h** | | | | | |
 
 A coluna "Real" é preenchida ao fim de cada pacote, para medir a velocidade (cronograma.md, seção 8).
 
@@ -197,6 +197,19 @@ Compra e item "Pago" ou "A pagar" com vencimento (RF15), sem mudar o custo acumu
 - Quem pode corrigir. Recomendação: qualquer membro, como nas demais edições, já que a correção fica registrada.
 - Lançar custo novo em registro vendido. Recomendação: também por correção justificada.
 - Onde mostrar as correções enquanto a aba Histórico (A4) fica oculta. Recomendação: seção própria no detalhe do lote.
+
+**Decidido em 04/12 (pelas três recomendações).**
+
+- Qualquer membro corrige, como nas demais edições; a correção fica registrada com o autor.
+- Lançar custo em registro vendido por inteiro também é correção justificada, em Registrar compra (com ou sem nota). O lote vendido aparece no fim da lista de destinos, marcado "(vendido)"; a revisão pede a justificativa. Compra recorrente e previsto continuam recusados em lote vendido, e a divisão entre lotes só usa os não vendidos.
+- As correções aparecem numa seção "Correções com justificativa" no fim do detalhe do lote, com o autor, a data, o motivo e os valores de antes.
+- A justificativa tem pelo menos 10 caracteres (a tela V2 já pedia isso), conferidos na tela e na API.
+- Sem a justificativa, a API responde 409 com `campo: "justificativa"`; enviada fora da venda total, é ignorada e nada é gravado como correção.
+- Os valores de antes ficam em `dados_anteriores` (jsonb) com a ação (`lancamento`, `edicao` ou `estorno`), sem migration nova.
+- A edição dos dados da nota de um lançamento em lote vendido continua travada: o fornecedor e o número não mudam o resultado.
+- O modal de demonstração "Novo valor" da V2 saiu; a correção usa os formulários reais de editar e estornar, com o campo "Por que esta correção?".
+
+**Como ficou.** Regra em `domain/correcoes/regras.py`; `app/application/correcoes.py` exige a justificativa e grava a correção na mesma transação da mudança; os casos de uso de custo, compra, nota e venda aceitam a `justificativa`; `GET .../records/{id}/corrections` lista as correções. `venda_travada` saiu, trocada pela regra da correção. Na tela: "Corrigir com justificativa" e "Estornar com justificativa" no detalhe do lançamento e da venda, justificativa em Registrar compra e a seção no detalhe do lote. Testes: 372 no back-end e 410 no front-end (um teste antigo do detalhe do lote, que falhava às vezes por esperar pouco, foi corrigido). Passo 17 reproduzido no navegador contra a API real.
 
 ## 9. P Publicação do sistema — 7 h
 
