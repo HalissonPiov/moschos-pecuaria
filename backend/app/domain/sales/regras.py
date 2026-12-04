@@ -9,8 +9,6 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import IntEnum
 
-from app.domain.herd.regras import StatusRegistro
-
 CENTAVO = Decimal("0.01")
 KG_POR_ARROBA = Decimal(15)
 
@@ -218,8 +216,3 @@ def ajustar_animais[A](
     if quantidade >= atual:
         return AjusteDeAnimais(vincular=list(em_estoque[: quantidade - atual]), desvincular=[])
     return AjusteDeAnimais(vincular=[], desvincular=list(vinculados[quantidade:]))
-
-
-def venda_travada(status_do_registro: StatusRegistro) -> bool:
-    """RN05: depois da venda total, os dados de venda só mudam por correção justificada (A13)."""
-    return status_do_registro == StatusRegistro.VENDIDO

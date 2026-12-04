@@ -166,14 +166,6 @@ def test_a_venda_editada_nao_passa_do_saldo():
     assert erro.value.maximo == 3
 
 
-def test_so_o_registro_vendido_trava_as_vendas():
-    from app.domain.herd.regras import StatusRegistro
-    from app.domain.sales.regras import venda_travada
-
-    assert venda_travada(StatusRegistro.VENDIDO)
-    assert not venda_travada(StatusRegistro.PARCIALMENTE_VENDIDO)
-
-
 def test_saldo_logo_depois_de_cada_venda():
     from app.domain.sales.regras import saldos_apos_vendas
 
