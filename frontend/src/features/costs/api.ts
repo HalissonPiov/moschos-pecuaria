@@ -14,6 +14,7 @@ import type {
   NovaNotaApi,
   NovoPrevistoApi,
   PagamentoApi,
+  ProjecaoApi,
   PuloApi,
   RecorrenciaApi,
 } from "@/shared/api/contracts";
@@ -175,6 +176,19 @@ export function encerrarRecorrencia(propriedadeId: string, recorrenciaId: number
   return apiClient<RecorrenciaApi>(`${base(propriedadeId)}/recurrences/${recorrenciaId}/encerramento`, {
     method: "POST",
   });
+}
+
+// Projeção de saídas (RF19; A8) -------------------------------------------------------
+
+/** Previstos, contas a pagar e recorrências estimadas, mês a mês, a partir do mês corrente. */
+export function obterProjecao(
+  propriedadeId: string,
+  meses: number,
+  registroId?: number,
+): Promise<ProjecaoApi> {
+  const params = new URLSearchParams({ meses: String(meses) });
+  if (registroId) params.set("registro_id", String(registroId));
+  return apiClient<ProjecaoApi>(`${base(propriedadeId)}/cost-projection?${params}`);
 }
 
 // Notas fiscais com foto (RF09, RF16, RNF06) ------------------------------------------

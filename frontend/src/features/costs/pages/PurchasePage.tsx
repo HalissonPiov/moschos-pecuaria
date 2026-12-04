@@ -46,7 +46,6 @@ import { PaymentChoice } from '@/features/costs/pages/CostsPage'
 import { useObjectUrl } from '@/features/costs/components/FotoDaNota'
 import { comprimirImagem } from '@/shared/media/comprimirImagem'
 import {
-  TODAY_ISO,
   addPeriod,
   isoToBr,
   parseMoney,

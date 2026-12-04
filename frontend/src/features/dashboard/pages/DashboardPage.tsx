@@ -436,7 +436,11 @@ export default function DashboardPage() {
                 </div>
                 <button
                   className="text-link"
-                  onClick={() => navigate(`${base}/custos?aba=confirmar`)}
+                  onClick={() =>
+                    navigate(
+                      `${base}/custos?aba=${recursoLigado('projecaoDeSaidas') ? 'projecao' : 'confirmar'}`,
+                    )
+                  }
                 >
                   Ver todos
                 </button>

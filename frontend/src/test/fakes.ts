@@ -10,8 +10,10 @@ import type {
   EdicaoDeCustoApi,
   EdicaoDePrevistoApi,
   EdicaoDeRecorrenciaApi,
+  ProjecaoApi,
   PuloApi,
   RecorrenciaApi,
+  SaidaApi,
   EdicaoDeNotaApi,
   NotaApi,
   NotaCriadaApi,
@@ -459,6 +461,45 @@ export function recorrenciaDemo(): RecorrenciaApi {
   };
 }
 
+/** Projeção da Baixada (A8; hoje nos testes: 20/11/2026), de novembro em diante. */
+export function projecaoDemo(meses = 6, registroId?: number): ProjecaoApi {
+  const saida = (dados: Partial<SaidaApi> & Pick<SaidaApi, "tipo" | "descricao" | "valor" | "data" | "mes">): SaidaApi => ({
+    atrasada: false,
+    registro_id: 7,
+    registro: "Lote Safra 24",
+    categoria: "Alimentação",
+    custo_id: null,
+    recorrencia_id: null,
+    periodicidade: null,
+    ...dados,
+  });
+  const todas: SaidaApi[] = [
+    saida({ tipo: "a_pagar", descricao: "Vacina contra clostridiose", valor: "1200.00", data: "2026-11-10", mes: "2026-11-01", atrasada: true, custo_id: 3, categoria: "Sanidade" }),
+    saida({ tipo: "previsto", descricao: "Ração mensal", valor: "4680.00", data: "2026-11-18", mes: "2026-11-01", atrasada: true, custo_id: 21 }),
+    saida({ tipo: "previsto", descricao: "Sal mineral", valor: "400.00", data: "2026-12-05", mes: "2026-12-01", custo_id: 24, recorrencia_id: 7, periodicidade: "mensal", categoria: "Suplementos" }),
+    saida({ tipo: "previsto", descricao: "Manutenção do curral", valor: "850.00", data: "2026-12-15", mes: "2026-12-01", custo_id: 22, registro_id: 8, registro: "Lote Bezerros Sul", categoria: "Sanidade" }),
+    saida({ tipo: "estimado", descricao: "Sal mineral", valor: "400.00", data: "2027-01-05", mes: "2027-01-01", recorrencia_id: 7, periodicidade: "mensal", categoria: "Suplementos" }),
+    saida({ tipo: "estimado", descricao: "Sal mineral", valor: "400.00", data: "2027-02-05", mes: "2027-02-01", recorrencia_id: 7, periodicidade: "mensal", categoria: "Suplementos" }),
+  ];
+  const meses_ = Array.from({ length: meses }, (_, i) => {
+    const data = new Date(2026, 10 + i, 1);
+    return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-01`;
+  });
+  const saidas = todas.filter((s) => meses_.includes(s.mes) && (!registroId || s.registro_id === registroId));
+  const soma = (lista: SaidaApi[]) => lista.reduce((t, s) => t + Number(s.valor), 0).toFixed(2);
+  const linhas = meses_.map((mes) => {
+    const doMes = saidas.filter((s) => s.mes === mes);
+    return {
+      mes,
+      previsto: soma(doMes.filter((s) => s.tipo === "previsto")),
+      a_pagar: soma(doMes.filter((s) => s.tipo === "a_pagar")),
+      estimado: soma(doMes.filter((s) => s.tipo === "estimado")),
+      total: soma(doMes),
+    };
+  });
+  return { total: soma(saidas), meses: linhas, saidas };
+}
+
 /** Notas da Fazenda da Baixada: uma com lançamento ativo (o sal mineral) e uma sem. */
 export const notasDemo: NotaApi[] = [
   {
@@ -587,6 +628,7 @@ export function fakeCostsApi() {
       };
     }),
     listarRecorrencias: vi.fn(async () => [recorrenciaDemo()]),
+    obterProjecao: vi.fn(async (_p: string, meses: number, registroId?: number) => projecaoDemo(meses, registroId)),
     alterarRecorrencia: vi.fn(async (_p: string, _id: number, dados: EdicaoDeRecorrenciaApi) => ({
       ...recorrenciaDemo(),
       ...dados,

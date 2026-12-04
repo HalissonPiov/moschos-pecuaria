@@ -7,8 +7,7 @@ import { listarCategorias, listarFornecedores } from '@/features/costs/api'
 import { listarRegistros } from '@/features/herd/api'
 import { hojeIso } from '@/features/herd/model'
 import { recursoLigado } from '@/shared/config/recursos'
-import { TODAY, parseBrDate, recordsForProperty, suppliers } from '@/shared/demo/data'
-import { useActiveProperty } from '@/shared/routing/navigation'
+import { parseBrDate } from '@/shared/demo/data'
 
 // ---------------------------------------------------------------------------
 // Utilitários de custos compartilhados por CostsPage e PurchasePage
@@ -84,24 +83,11 @@ export function addPeriod(value: string, periodicity: string) {
   return formatDate(date)
 }
 
-/** Hoje dos dados de demonstração. Só as abas ainda ocultas (Projeção, A8) usam. */
-export const TODAY_ISO = brToIso(TODAY)
-
 /** "1.234,56" → 1234.56 (NaN quando inválido). */
 export function parseMoney(value: string) {
   const clean = value.replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')
   return clean ? Number(clean) : Number.NaN
 }
-
-/** Destinos dos dados de demonstração. Só a Projeção (A8, oculta) usa. */
-export function useActiveDestinations() {
-  const { id } = useActiveProperty()
-  return recordsForProperty(id).filter(
-    (record) => record.status !== 'Vendido' && record.status !== 'Encerrado',
-  )
-}
-
-export const supplierOptions = suppliers.map((name) => name.replace(' (locação)', ''))
 
 export type PredictedDraft = {
   title: string

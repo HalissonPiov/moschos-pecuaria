@@ -20,6 +20,7 @@ import {
   listarCustos,
   listarNotas,
   listarPrevistos,
+  obterProjecao,
   pularPrevisto,
   renomearCategoria,
 } from "@/features/costs/api";
@@ -244,12 +245,12 @@ describe("Custos — situação de pagamento (A2: RF15, RN12, RN13)", () => {
 });
 
 describe("Custos — partes de outros pacotes ficam ocultas", () => {
-  it("há Lançamentos, Notas, A confirmar (A6), A pagar (A2) e Categorias; aba oculta na URL abre Lançamentos", async () => {
-    await abrir("?aba=projecao");
+  it("há Lançamentos, Notas, A confirmar (A6), A pagar (A2), Projeção (A8) e Categorias; aba desconhecida abre Lançamentos", async () => {
+    await abrir("?aba=ofertas");
 
     // "A confirmar" e "A pagar" trazem a contagem dos itens em aberto.
     const abas = screen.getAllByRole("tab").map((aba) => aba.textContent?.replace(/\d+$/, ""));
-    expect(abas).toEqual(["Lançamentos", "Notas", "A confirmar", "A pagar", "Categorias"]);
+    expect(abas).toEqual(["Lançamentos", "Notas", "A confirmar", "A pagar", "Projeção", "Categorias"]);
     expect(screen.getByRole("tab", { name: "Lançamentos" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -576,6 +577,61 @@ describe("Custos — recorrência (A7: RF13, RN14)", () => {
     await user.click(await screen.findByRole("button", { name: /sal mineral/i }));
 
     expect(await screen.findByText("Mensal")).toBeInTheDocument();
+  });
+});
+
+describe("Custos — projeção de saídas (A8: RF19)", () => {
+  async function abrirProjecao(query = "") {
+    const tela = await abrir(`?aba=projecao${query}`);
+    await screen.findByText(/projeção · próximos/i);
+    return tela;
+  }
+
+  function grupo(titulo: string) {
+    return within(screen.getByRole("heading", { name: titulo }).closest("section") as HTMLElement);
+  }
+
+  it("mostra o total e cada mês pela API, com os atrasados no mês corrente", async () => {
+    await abrirProjecao();
+
+    expect(obterProjecao).toHaveBeenCalledWith("baixada", 6, undefined);
+    expect(screen.getByRole("heading", { level: 2, name: /r\$\s*7\.930,00/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /nov\/2026: a pagar r\$\s*1\.200,00; previsto r\$\s*4\.680,00; estimado r\$\s*0,00/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /jan\/2027: .* estimado r\$\s*400,00/i })).toBeInTheDocument();
+    expect(grupo("Contas a pagar").getByText(/atrasado · 10\/11\/2026/i)).toBeInTheDocument();
+    expect(grupo("Previstos e estimados").getAllByText(/estimado · 0[5]\/0[12]\/2027/i)).toHaveLength(2);
+    expect(grupo("Recorrências ativas").getByText(/mensal · próxima 05\/12 · lote safra 24/i)).toBeInTheDocument();
+  });
+
+  it("um mês tocado filtra a lista; tocado de novo, volta a todos", async () => {
+    const { user } = await abrirProjecao();
+
+    await user.click(screen.getByRole("button", { name: /dez\/2026/i }));
+
+    expect(screen.getByRole("button", { name: /dez\/2026/i })).toHaveAttribute("aria-pressed", "true");
+    expect(grupo("Previstos e estimados").getByText("Manutenção do curral")).toBeInTheDocument();
+    expect(grupo("Previstos e estimados").queryByText("Ração mensal")).not.toBeInTheDocument();
+    expect(grupo("Contas a pagar").getByText("Nada neste grupo.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /dez\/2026/i }));
+    expect(grupo("Previstos e estimados").getByText("Ração mensal")).toBeInTheDocument();
+  });
+
+  it("muda o período e filtra pelo lote na API", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(
+      ["lote-safra-24", "lote-bezerros-sul"].map((slug, indice) => ({
+        ...demoParaRegistro(getRecord(slug)!),
+        id: String(indice + 7),
+      })),
+    );
+    const { user } = await abrirProjecao();
+
+    await user.click(screen.getByRole("button", { name: "12 meses" }));
+    expect(obterProjecao).toHaveBeenLastCalledWith("baixada", 12, undefined);
+    await user.selectOptions(await screen.findByLabelText("Lote"), "Lote Bezerros Sul");
+
+    expect(obterProjecao).toHaveBeenLastCalledWith("baixada", 12, 8);
+    expect(await screen.findByRole("heading", { level: 2, name: /r\$\s*850,00/i })).toBeInTheDocument();
   });
 });
 

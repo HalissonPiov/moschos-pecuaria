@@ -45,7 +45,6 @@ import {
 import { motion } from 'motion/react'
 import AppShell from '@/shared/layout/AppShell'
 import PredictedCostModal, {
-  TODAY_ISO,
   addPeriod,
   brToIso,
   isoToBr,
@@ -54,19 +53,21 @@ import PredictedCostModal, {
   periodicityFromApi,
   periodicityToApi,
   shortDate,
-  useActiveDestinations,
   type Periodicity,
   type PredictedDraft,
 } from '@/features/costs/components/PredictedCostModal'
 import { SoldLockBanner } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
-import { TODAY, daysBetween, decimal, money, parseBrDate } from '@/shared/demo/data'
+import { daysBetween, decimal, money, parseBrDate } from '@/shared/demo/data'
 import { ApiError } from '@/shared/api/client'
 import type {
   CategoriaApi,
   CustoApi,
   NotaApi,
   PagamentoApi,
+  ProjecaoApi,
+  RecorrenciaApi,
+  SaidaApi,
   SituacaoDoPrevisto,
 } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
@@ -89,6 +90,8 @@ import {
   listarCustos,
   listarNotas,
   listarPrevistos,
+  listarRecorrencias,
+  obterProjecao,
   pularPrevisto,
   renomearCategoria,
   trocarFotoDaNota,
@@ -97,6 +100,7 @@ import FotoDaNota from '@/features/costs/components/FotoDaNota'
 import { comprimirImagem } from '@/shared/media/comprimirImagem'
 import { propertyNotFoundCopy, useActiveProperty, usePropriedadeAtiva } from '@/shared/routing/navigation'
 import { hojeIso } from '@/features/herd/model'
+import { listarRegistros } from '@/features/herd/api'
 
 // ---------------------------------------------------------------------------
 // Dados de demonstração (coerentes com a Etapa 0.11; hoje = 20/11/2026)
@@ -690,7 +694,7 @@ export default function CostsPage() {
           />
         )}
         {tab === 'pagar' && <PayablesTab entries={entries} onPay={setPayingId} />}
-        {tab === 'projecao' && <ProjectionTab entries={entries} pending={pending} />}
+        {tab === 'projecao' && <ProjectionTab propertyId={id} />}
         {tab === 'categorias' && (
           <CategoriesTab categories={categories} setCategories={setCategories} onToast={notify} />
         )}
@@ -2353,87 +2357,118 @@ function PayablesTab({ entries, onPay }: { entries: Entry[]; onPay: (id: string)
 
 const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
 
-function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: PendingItem[] }) {
+const saidaLabels: Record<SaidaApi['tipo'], string> = {
+  previsto: 'Previsto',
+  a_pagar: 'A pagar',
+  estimado: 'Estimado',
+}
+
+/**
+ * RF19 (A8): projeção de saídas pela API. Previstos e contas a pagar no mês da data (os
+ * atrasados no mês corrente) e as próximas ocorrências das recorrências, estimadas.
+ */
+function ProjectionTab({ propertyId }: { propertyId: string }) {
   const [params, setParams] = useSearchParams()
-  const destinations = useActiveDestinations()
   const months = Number(params.get('meses') || '6')
   const lot = params.get('lote') || ''
-  function update(key: string, value: string) {
+  const selected = params.get('mes') || ''
+  const [data, setData] = useState<ProjecaoApi | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [lots, setLots] = useState<{ id: number; name: string }[]>([])
+  const [recurrences, setRecurrences] = useState<RecorrenciaApi[]>([])
+
+  useEffect(() => {
+    let active = true
+    Promise.all([listarRegistros(propertyId), listarRecorrencias(propertyId)])
+      .then(([registros, recorrencias]) => {
+        if (!active) return
+        setLots(
+          registros
+            .filter((registro) => registro.ativo && registro.status !== 'encerrado')
+            .map((registro) => ({ id: Number(registro.id), name: registro.identificacao })),
+        )
+        setRecurrences(recorrencias)
+      })
+      .catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [propertyId])
+
+  useEffect(() => {
+    let active = true
+    setFailed(false)
+    obterProjecao(propertyId, months, lot ? Number(lot) : undefined)
+      .then((projecao) => active && setData(projecao))
+      .catch(() => active && setFailed(true))
+    return () => {
+      active = false
+    }
+  }, [propertyId, months, lot])
+
+  function update(changes: Record<string, string>) {
     const next = new URLSearchParams(params)
-    if (value) next.set(key, value)
-    else next.delete(key)
+    Object.entries(changes).forEach(([key, value]) => {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    })
     setParams(next)
   }
 
-  const today = parseBrDate(TODAY)
-  const startIndex = today.getFullYear() * 12 + today.getMonth()
-  const monthIndex = (date: string) => {
-    const parsed = parseBrDate(date)
-    return Math.max(0, parsed.getFullYear() * 12 + parsed.getMonth() - startIndex)
-  }
-  const matchesLot = (destination: string) => !lot || destination === lot
+  if (failed) return <StateView type="error" title="Não foi possível carregar a projeção." />
+  if (!data) return <StateView type="loading" title="Calculando a projeção..." />
 
-  const columns = Array.from({ length: months }, (_, index) => ({
-    label: monthNames[(today.getMonth() + index) % 12],
-    year: today.getFullYear() + Math.floor((today.getMonth() + index) / 12),
-    payable: 0,
-    predicted: 0,
-  }))
-  const payables = entries.filter((entry) => isActivePayable(entry) && matchesLot(entry.destination))
-  payables.forEach((entry) => {
-    if (entry.payment.status !== 'payable') return
-    const index = monthIndex(entry.payment.due)
-    if (index < months) columns[index].payable += entry.value
-  })
-  const activePending = pending.filter(
-    (item) => item.status === 'ativo' && matchesLot(item.destination),
-  )
-  activePending.forEach((item) => {
-    let date = item.date
-    let guard = 0
-    while (monthIndex(date) < months && guard < 400) {
-      columns[monthIndex(date)].predicted += item.value
-      if (!item.recurrence) break
-      date = addPeriod(date, item.recurrence)
-      guard += 1
+  const columns = data.meses.map((mes) => {
+    const [year, month] = mes.mes.split('-').map(Number)
+    return {
+      key: mes.mes,
+      label: monthNames[month - 1],
+      year,
+      payable: Number(mes.a_pagar),
+      predicted: Number(mes.previsto) + Number(mes.estimado),
+      estimated: Number(mes.estimado),
+      total: Number(mes.total),
     }
   })
-  const totals = columns.map((column) => column.payable + column.predicted)
-  const total = totals.reduce((sum, value) => sum + value, 0)
-  const max = Math.max(...totals, 1)
+  const max = Math.max(...columns.map((column) => column.total), 1)
   const thousand = (value: number) => `R$ ${decimal(value / 1000, 1)} mil`
+  const chosen = columns.find((column) => column.key === selected)
+  const visible = data.saidas.filter((saida) => !chosen || saida.mes === chosen.key)
+  const activeRecurrences = recurrences.filter(
+    (recorrencia) => recorrencia.ativa && (!lot || String(recorrencia.registro_id) === lot),
+  )
+  const row = (saida: SaidaApi) => ({
+    key: `${saida.tipo}-${saida.custo_id ?? saida.recorrencia_id}-${saida.data}`,
+    title: saida.descricao,
+    detail: [
+      saida.atrasada ? `Atrasado · ${isoToBr(saida.data)}` : `${saidaLabels[saida.tipo]} · ${isoToBr(saida.data)}`,
+      saida.registro,
+    ].join(' · '),
+    value: Number(saida.valor),
+    late: saida.atrasada,
+  })
 
-  const groups: [string, ReactNode, { title: string; detail: string; value: number }[]][] = [
+  const groups: [string, ReactNode, ReturnType<typeof row>[]][] = [
     [
       'Recorrências ativas',
       <Repeat aria-hidden="true" key="r" />,
-      activePending
-        .filter((item) => item.recurrence)
-        .map((item) => ({
-          title: item.title,
-          detail: `${item.recurrence} · próxima ${shortDate(item.date)} · ${item.destination}`,
-          value: item.value,
-        })),
+      activeRecurrences.map((recorrencia) => ({
+        key: `r-${recorrencia.id}`,
+        title: recorrencia.descricao,
+        detail: `${periodicityFromApi(recorrencia.periodicidade)} · próxima ${shortDate(isoToBr(recorrencia.proxima_data))} · ${recorrencia.registro}`,
+        value: Number(recorrencia.valor),
+        late: false,
+      })),
     ],
     [
-      'Previstos avulsos',
+      'Previstos e estimados',
       <CalendarClock aria-hidden="true" key="a" />,
-      activePending
-        .filter((item) => !item.recurrence)
-        .map((item) => ({
-          title: item.title,
-          detail: `Previsto avulso · ${shortDate(item.date)} · ${item.destination}`,
-          value: item.value,
-        })),
+      visible.filter((saida) => saida.tipo !== 'a_pagar').map(row),
     ],
     [
       'Contas a pagar',
       <WalletCards aria-hidden="true" key="p" />,
-      payables.map((entry) => ({
-        title: entry.description,
-        detail: `Vence ${entry.payment.status === 'payable' ? shortDate(entry.payment.due) : ''} · ${entry.destination}`,
-        value: entry.value,
-      })),
+      visible.filter((saida) => saida.tipo === 'a_pagar').map(row),
     ],
   ]
 
@@ -2443,7 +2478,7 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
         <div>
           <span className="eyebrow">PROJEÇÃO · PRÓXIMOS {months} MESES</span>
           <h2>
-            <i>R$</i> {decimal(total)}
+            <i>R$</i> {decimal(Number(data.total))}
           </h2>
           <p>Soma dos previstos e das contas a pagar, mês a mês.</p>
         </div>
@@ -2452,7 +2487,7 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
             <button
               className={String(months) === option ? 'active' : ''}
               aria-pressed={String(months) === option}
-              onClick={() => update('meses', option)}
+              onClick={() => update({ meses: option, mes: '' })}
               key={option}
             >
               {option} meses
@@ -2461,10 +2496,12 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
         </div>
         <label className="filter-chip">
           <span className="sr-only">Lote</span>
-          <select value={lot} onChange={(event) => update('lote', event.target.value)}>
+          <select value={lot} onChange={(event) => update({ lote: event.target.value })}>
             <option value="">Todos os lotes</option>
-            {destinations.map((record) => (
-              <option key={record.slug}>{record.name}</option>
+            {lots.map((record) => (
+              <option key={record.id} value={record.id}>
+                {record.name}
+              </option>
             ))}
           </select>
         </label>
@@ -2473,8 +2510,9 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
         <Info aria-hidden="true" />
         <p>
           <strong>
-            Esta previsão soma os gastos previstos e as contas a pagar. Previstos pulados ou
-            cancelados não entram.
+            Soma os gastos previstos, as contas a pagar e as próximas ocorrências das
+            recorrências (estimadas). O que passou da data e não foi resolvido entra neste mês.
+            Pagos, pulados e cancelados não entram.
           </strong>
         </p>
       </aside>
@@ -2483,11 +2521,17 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
           className={`projection-chart projection-chart--${months}`}
           style={{ gridTemplateColumns: `repeat(${months}, minmax(0, 1fr))` }}
         >
-          {columns.map((column, index) => (
-            <div className="projection-column" key={`${column.label}-${column.year}`}>
+          {columns.map((column) => (
+            <button
+              type="button"
+              className={`projection-column ${chosen?.key === column.key ? 'is-selected' : ''}`}
+              aria-pressed={chosen?.key === column.key}
+              onClick={() => update({ mes: chosen?.key === column.key ? '' : column.key })}
+              key={column.key}
+            >
               <div
                 className="projection-stack"
-                style={{ height: `${Math.max((totals[index] / max) * 100, totals[index] ? 4 : 0)}%` }}
+                style={{ height: `${Math.max((column.total / max) * 100, column.total ? 4 : 0)}%` }}
                 aria-hidden="true"
               >
                 {column.predicted > 0 && (
@@ -2498,12 +2542,12 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
                 )}
               </div>
               <strong>{column.label}</strong>
-              <small>{thousand(totals[index])}</small>
+              <small>{thousand(column.total)}</small>
               <span className="sr-only">
                 {column.label}/{column.year}: a pagar {money(column.payable)}; previsto{' '}
-                {money(column.predicted)}.
+                {money(column.predicted - column.estimated)}; estimado {money(column.estimated)}.
               </span>
-            </div>
+            </button>
           ))}
         </div>
         <div className="projection-legend">
@@ -2513,9 +2557,14 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
           </span>
           <span>
             <i className="predicted-fill" aria-hidden="true" />
-            Previsto (hachurado)
+            Previsto e estimado (hachurado)
           </span>
         </div>
+        <p className="support-copy">
+          {chosen
+            ? `Mostrando ${chosen.label}/${chosen.year}. Toque no mês de novo para ver todos.`
+            : 'Toque num mês para ver só os lançamentos dele.'}
+        </p>
       </section>
       <div className="projection-groups">
         {groups.map(([title, icon, list]) => (
@@ -2527,14 +2576,14 @@ function ProjectionTab({ entries, pending }: { entries: Entry[]; pending: Pendin
               </div>
             </div>
             {list.length === 0 && <p className="payable-empty">Nada neste grupo.</p>}
-            {list.map((row) => (
-              <div key={row.title + row.detail}>
+            {list.map((item) => (
+              <div key={item.key} className={item.late ? 'is-late' : undefined}>
                 <span>{icon}</span>
                 <p>
-                  <strong>{row.title}</strong>
-                  <small>{row.detail}</small>
+                  <strong>{item.title}</strong>
+                  <small>{item.detail}</small>
                 </p>
-                <b>{money(row.value)}</b>
+                <b>{money(item.value)}</b>
               </div>
             ))}
           </section>

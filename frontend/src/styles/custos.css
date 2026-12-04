@@ -382,6 +382,29 @@
 .projection-groups .recurring-list > div:not(.detail-panel__heading) {
   grid-template-columns: 38px 1fr auto;
 }
+/* A8: cada mês filtra a lista abaixo. */
+button.projection-column {
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  min-width: 0;
+  padding: 0 0 4px;
+}
+button.projection-column:hover,
+button.projection-column.is-selected {
+  background: rgba(47, 90, 58, 0.08);
+}
+button.projection-column:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.projection-groups .recurring-list > div.is-late small {
+  color: #a4361f;
+  font-weight: 600;
+}
 
 /* ---- Categorias -------------------------------------------------------- */
 .category-manager > div,

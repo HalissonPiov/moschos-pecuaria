@@ -22,7 +22,7 @@ export const recursos = {
   movimentacoes: false, // A4: movimentações, histórico e atividade recente do lote
   custosPrevistos: true, // A6: Lançar previsto e aba A confirmar
   recorrencia: true, // A7
-  projecaoDeSaidas: false, // A8
+  projecaoDeSaidas: true, // A8
   filtrosDeCustos: false, // A9: período, fornecedor, pagamento e destino
   sugestaoPorFornecedor: false, // A12
   rascunhoDaCompra: false, // A14: rascunho e aviso de conexão

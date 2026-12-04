@@ -300,6 +300,39 @@ export type RecorrenciaApi = {
 
 export type EdicaoDeRecorrenciaApi = { valor: string; periodicidade: PeriodicidadeApi };
 
+// Projeção de saídas (RF19; A8) -------------------------------------------------------
+
+/** "estimado": próxima ocorrência de uma recorrência ativa, calculada e não gravada. */
+export type TipoDeSaida = "previsto" | "a_pagar" | "estimado";
+
+export type SaidaApi = {
+  tipo: TipoDeSaida;
+  descricao: string;
+  valor: string;
+  /** Data esperada ou, no a pagar, o vencimento. */
+  data: string;
+  /** Primeiro dia do mês em que a saída entra. */
+  mes: string;
+  /** Passou da data e continua pendente: entra no mês corrente. */
+  atrasada: boolean;
+  registro_id: number;
+  registro: string;
+  categoria: string;
+  custo_id: number | null;
+  recorrencia_id: number | null;
+  periodicidade: PeriodicidadeApi | null;
+};
+
+export type MesDaProjecaoApi = {
+  mes: string;
+  previsto: string;
+  a_pagar: string;
+  estimado: string;
+  total: string;
+};
+
+export type ProjecaoApi = { total: string; meses: MesDaProjecaoApi[]; saidas: SaidaApi[] };
+
 // Notas fiscais com foto (RF09, RN08, RNF06, ADR 0006) -------------------------------
 
 export type NotaApi = {
