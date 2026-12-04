@@ -4,13 +4,16 @@ import type {
   AnimalApi,
   CategoriaApi,
   CompraApi,
+  ConfirmacaoApi,
   CustoApi,
   DadosDoRegistroApi,
   EdicaoDeCustoApi,
+  EdicaoDePrevistoApi,
   EdicaoDeNotaApi,
   NotaApi,
   NotaCriadaApi,
   NovaNotaApi,
+  NovoPrevistoApi,
   NovaPropriedadeApi,
   NovaVendaApi,
   VendaApi,
@@ -304,6 +307,7 @@ export const categoriasDemo: CategoriaApi[] = [
 
 function custoDemo(dados: Partial<CustoApi> & Pick<CustoApi, "id" | "descricao" | "valor">): CustoApi {
   return {
+    natureza: "realizado",
     data_compra: "2026-11-05",
     categoria_id: 1,
     categoria: "Alimentação",
@@ -374,6 +378,45 @@ export const custosDemo: CustoApi[] = [
     categoria: "Locação",
     fornecedor: "Carlos Andrade",
     estornado_em: "2026-10-10T12:00:00Z",
+  }),
+];
+
+/** Previstos da Baixada (A6; hoje nos testes: 20/11/2026): um já chegou à data, um futuro
+ * e um cancelado. Não têm situação de pagamento (RN12). */
+export const previstosDemo: CustoApi[] = [
+  custoDemo({
+    id: 21,
+    natureza: "previsto",
+    descricao: "Ração mensal",
+    valor: "4680.00",
+    data_compra: "2026-11-18",
+    situacao_pagamento: null,
+    data_pagamento: null,
+  }),
+  custoDemo({
+    id: 22,
+    natureza: "previsto",
+    descricao: "Manutenção do curral",
+    valor: "850.00",
+    data_compra: "2026-12-15",
+    categoria_id: 2,
+    categoria: "Sanidade",
+    fornecedor: null,
+    registro: "Lote Bezerros Sul",
+    situacao_pagamento: null,
+    data_pagamento: null,
+  }),
+  custoDemo({
+    id: 23,
+    natureza: "previsto",
+    descricao: "Vermífugo",
+    valor: "300.00",
+    data_compra: "2026-12-01",
+    categoria_id: 2,
+    categoria: "Sanidade",
+    situacao_pagamento: null,
+    data_pagamento: null,
+    estornado_em: "2026-11-19T12:00:00Z",
   }),
 ];
 
@@ -460,6 +503,42 @@ export function fakeCostsApi() {
       estornado_em: "2026-11-20T12:00:00Z",
     })),
     listarNotas: vi.fn(async () => notasDemo.map((nota) => ({ ...nota }))),
+    listarPrevistos: vi.fn(async () => previstosDemo.map((custo) => ({ ...custo }))),
+    lancarPrevisto: vi.fn(async (_p: string, previsto: NovoPrevistoApi) =>
+      custoDemo({
+        id: 600,
+        natureza: "previsto",
+        descricao: previsto.descricao,
+        valor: previsto.valor,
+        data_compra: previsto.data_prevista,
+        categoria_id: previsto.categoria_id,
+        categoria: categoria(previsto.categoria_id).nome,
+        registro_id: previsto.registro_id,
+        fornecedor: previsto.fornecedor ?? null,
+        situacao_pagamento: null,
+        data_pagamento: null,
+      }),
+    ),
+    editarPrevisto: vi.fn(async (_p: string, id: number, dados: EdicaoDePrevistoApi) => ({
+      ...previstosDemo.find((custo) => custo.id === id)!,
+      descricao: dados.descricao,
+      valor: dados.valor,
+      data_compra: dados.data_prevista,
+    })),
+    cancelarPrevisto: vi.fn(async (_p: string, id: number) => ({
+      ...previstosDemo.find((custo) => custo.id === id)!,
+      estornado_em: "2026-11-20T12:00:00Z",
+    })),
+    confirmarPrevisto: vi.fn(async (_p: string, id: number, dados: ConfirmacaoApi): Promise<CustoApi> => ({
+      ...previstosDemo.find((custo) => custo.id === id)!,
+      natureza: "realizado",
+      valor: dados.valor,
+      data_compra: dados.data_compra,
+      situacao_pagamento: dados.pagamento.situacao,
+      data_vencimento: dados.pagamento.data_vencimento ?? null,
+      data_pagamento:
+        dados.pagamento.situacao === "pago" ? (dados.pagamento.data_pagamento ?? dados.data_compra) : null,
+    })),
     baixarFotoDaNota: vi.fn(async () => new Blob(["foto"], { type: "image/jpeg" })),
     registrarNota: vi.fn(
       async (_p: string, dados: NovaNotaApi): Promise<NotaCriadaApi> => ({
@@ -644,6 +723,10 @@ export function fakeDashboardApi() {
         vencimentos: [
           { custo_id: 13, descricao: "Vacina contra clostridiose", registro: "Lote Safra 24", valor: "786.45", data_vencimento: "2026-11-18", dias_para_vencer: -2 },
           { custo_id: 12, descricao: "Ração de crescimento", registro: "Lote Bezerros Sul", valor: "2150.00", data_vencimento: "2026-11-25", dias_para_vencer: 5 },
+        ],
+        previstos: [
+          { custo_id: 21, descricao: "Ração mensal", categoria: "Alimentação", registro: "Lote Safra 24", valor: "4680.00", data_prevista: "2026-11-18", a_confirmar: true },
+          { custo_id: 22, descricao: "Manutenção do curral", categoria: "Sanidade", registro: "Lote Bezerros Sul", valor: "850.00", data_prevista: "2026-12-15", a_confirmar: false },
         ],
       };
     }),

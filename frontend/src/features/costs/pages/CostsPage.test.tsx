@@ -1,20 +1,28 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import {
   alterarCategoriaAtiva,
   alterarPagamento,
   baixarFotoDaNota,
+  cancelarPrevisto,
+  confirmarPrevisto,
   criarCategoria,
   editarCusto,
   editarNota,
+  editarPrevisto,
   estornarCusto,
   excluirCategoria,
   excluirNota,
+  lancarPrevisto,
   listarCustos,
   listarNotas,
+  listarPrevistos,
   renomearCategoria,
 } from "@/features/costs/api";
+import { listarRegistros } from "@/features/herd/api";
+import { demoParaRegistro } from "@/test/fakes";
+import { getRecord } from "@/shared/demo/data";
 import { renderRoute } from "@/test/renderRoute";
 
 const custos = "/fazenda/baixada/custos";
@@ -233,24 +241,196 @@ describe("Custos — situação de pagamento (A2: RF15, RN12, RN13)", () => {
 });
 
 describe("Custos — partes de outros pacotes ficam ocultas", () => {
-  it("há Lançamentos, Notas, A pagar (A2) e Categorias; aba oculta na URL abre Lançamentos", async () => {
-    await abrir("?aba=confirmar");
+  it("há Lançamentos, Notas, A confirmar (A6), A pagar (A2) e Categorias; aba oculta na URL abre Lançamentos", async () => {
+    await abrir("?aba=projecao");
 
-    // "A pagar" traz a contagem das contas em aberto.
+    // "A confirmar" e "A pagar" trazem a contagem dos itens em aberto.
     const abas = screen.getAllByRole("tab").map((aba) => aba.textContent?.replace(/\d+$/, ""));
-    expect(abas).toEqual(["Lançamentos", "Notas", "A pagar", "Categorias"]);
+    expect(abas).toEqual(["Lançamentos", "Notas", "A confirmar", "A pagar", "Categorias"]);
     expect(screen.getByRole("tab", { name: "Lançamentos" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("sem Lançar previsto (A6) nem filtros por período, pagamento, fornecedor e destino (A9)", async () => {
-    await abrir("?novo=previsto");
+  it("sem filtros por período, pagamento, fornecedor e destino (A9)", async () => {
+    await abrir();
 
     await linha(/sal mineral proteinado/i);
-    expect(screen.queryByRole("button", { name: /lançar previsto/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     for (const filtro of ["Período", "Pagamento", "Fornecedor", "Destino"]) {
       expect(screen.queryByLabelText(filtro)).not.toBeInTheDocument();
     }
+  });
+});
+
+describe("Custos — previstos (A6: RF14, RN11)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function abrirAConfirmar() {
+    const tela = await abrir("?aba=confirmar");
+    await screen.findByText(/previstos só entram no custo depois que você confirma/i);
+    return tela;
+  }
+
+  function cartao(titulo: string) {
+    return within(screen.getByRole("heading", { name: titulo }).closest("article") as HTMLElement);
+  }
+
+  it("lista os previstos da API, sem os cancelados, com a contagem na aba", async () => {
+    await abrirAConfirmar();
+
+    expect(screen.getByRole("tab", { name: /a confirmar/i })).toHaveTextContent("A confirmar2");
+    expect(cartao("Ração mensal").getByText("Previsto avulso", { exact: false })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Manutenção do curral" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Vermífugo" })).not.toBeInTheDocument();
+    // Pular e encerrar são da recorrência (A7).
+    expect(screen.queryByRole("button", { name: /pular desta vez/i })).not.toBeInTheDocument();
+  });
+
+  it("Mostrar cancelados revela o cancelado no histórico", async () => {
+    const { user } = await abrirAConfirmar();
+
+    await user.click(screen.getByRole("checkbox", { name: "Mostrar cancelados" }));
+
+    expect(cartao("Vermífugo").getByText("Cancelado")).toBeInTheDocument();
+    expect(cartao("Vermífugo").queryByRole("button", { name: /confirmar/i })).not.toBeInTheDocument();
+  });
+
+  it("lança um previsto com lote, categoria e data futura da API", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(
+      ["lote-safra-24", "lote-bezerros-sul"].map((slug, indice) => ({
+        ...demoParaRegistro(getRecord(slug)!),
+        id: String(indice + 7),
+      })),
+    );
+    const { user } = await abrir("?novo=previsto");
+    const modal = within(await screen.findByRole("dialog", { name: "Lançar previsto" }));
+    await modal.findByRole("option", { name: "Lote Bezerros Sul" });
+
+    await user.type(modal.getByLabelText("Descrição"), "Sal mineral");
+    await user.type(modal.getByLabelText("Valor previsto"), "300,00");
+    await user.type(modal.getByLabelText("Data prevista"), "2026-11-20");
+    await user.selectOptions(modal.getByLabelText("Categoria"), "Suplementos");
+    await user.selectOptions(modal.getByLabelText("Destino"), "Lote Bezerros Sul");
+    // Sem a recorrência (A7), o previsto é avulso.
+    expect(modal.queryByLabelText("Repetir")).not.toBeInTheDocument();
+    await user.click(modal.getByRole("button", { name: "Lançar previsto" }));
+
+    expect(modal.getByLabelText("Data prevista")).toHaveAccessibleDescription("A data prevista precisa ser futura");
+    expect(lancarPrevisto).not.toHaveBeenCalled();
+
+    await user.clear(modal.getByLabelText("Data prevista"));
+    await user.type(modal.getByLabelText("Data prevista"), "2026-11-30");
+    await user.click(modal.getByRole("button", { name: "Lançar previsto" }));
+
+    expect(lancarPrevisto).toHaveBeenCalledWith("baixada", {
+      registro_id: 8,
+      categoria_id: 3,
+      descricao: "Sal mineral",
+      valor: "300.00",
+      data_prevista: "2026-11-30",
+      fornecedor: null,
+    });
+    expect(await screen.findByText(/previsto lançado para 30\/11\/2026/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("a recusa da API aparece no formulário do previsto", async () => {
+    vi.mocked(lancarPrevisto).mockRejectedValueOnce(
+      new ApiError("Lote Safra 24 está inativo.", 409),
+    );
+    const { user } = await abrir("?novo=previsto");
+    const modal = within(await screen.findByRole("dialog", { name: "Lançar previsto" }));
+    await modal.findByRole("option", { name: "Lote Safra 24" });
+
+    await user.type(modal.getByLabelText("Descrição"), "Sal mineral");
+    await user.type(modal.getByLabelText("Valor previsto"), "300,00");
+    await user.type(modal.getByLabelText("Data prevista"), "2026-11-30");
+    await user.selectOptions(modal.getByLabelText("Categoria"), "Alimentação");
+    await user.click(modal.getByRole("button", { name: "Lançar previsto" }));
+
+    expect(await modal.findByRole("alert")).toHaveTextContent("Lote Safra 24 está inativo.");
+  });
+
+  it("confirma com valor, data e pagamento efetivos e o custo entra em Lançamentos", async () => {
+    const { user } = await abrirAConfirmar();
+
+    await user.click(cartao("Ração mensal").getByRole("button", { name: "Confirmar" }));
+    const modal = within(await screen.findByRole("dialog", { name: "Confirmar Ração mensal" }));
+    // A data efetiva começa na prevista, que já passou.
+    expect(modal.getByLabelText("Data efetiva")).toHaveValue("2026-11-18");
+    await user.clear(modal.getByLabelText("Valor efetivo"));
+    await user.type(modal.getByLabelText("Valor efetivo"), "4.700,00");
+    await user.click(modal.getByRole("radio", { name: /a pagar/i }));
+    await user.type(modal.getByLabelText("Data de vencimento"), "2026-11-30");
+    await user.click(modal.getByRole("button", { name: "Confirmar" }));
+
+    expect(confirmarPrevisto).toHaveBeenCalledWith("baixada", 21, {
+      valor: "4700.00",
+      data_compra: "2026-11-18",
+      pagamento: { situacao: "a_pagar", data_vencimento: "2026-11-30" },
+    });
+    expect(await screen.findByText(/confirmado\. o valor entrou no custo do lote safra 24/i)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Ração mensal" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /lançamentos/i }));
+    expect(await linha(/ração mensal/i)).toHaveTextContent("A pagar · vence 30/11");
+  });
+
+  it("a data efetiva não pode ser futura", async () => {
+    const { user } = await abrirAConfirmar();
+
+    await user.click(cartao("Manutenção do curral").getByRole("button", { name: "Confirmar" }));
+    const modal = within(await screen.findByRole("dialog", { name: "Confirmar Manutenção do curral" }));
+    // Previsto de data futura: a data efetiva começa hoje.
+    expect(modal.getByLabelText("Data efetiva")).toHaveValue("2026-11-20");
+    fireEvent.change(modal.getByLabelText("Data efetiva"), { target: { value: "2026-11-21" } });
+    await user.click(modal.getByRole("button", { name: "Confirmar" }));
+
+    expect(modal.getByLabelText("Data efetiva")).toHaveAccessibleDescription(
+      "A data efetiva não pode ser futura. Se ainda não aconteceu, deixe como previsto.",
+    );
+    expect(confirmarPrevisto).not.toHaveBeenCalled();
+  });
+
+  it("edita valor e data e cancela pela API", async () => {
+    const { user } = await abrirAConfirmar();
+
+    await user.click(cartao("Manutenção do curral").getByRole("button", { name: /editar valor\/data/i }));
+    const edicao = within(await screen.findByRole("dialog", { name: "Editar valor/data" }));
+    await user.clear(edicao.getByLabelText("Valor desta ocorrência"));
+    await user.type(edicao.getByLabelText("Valor desta ocorrência"), "900,00");
+    await user.click(edicao.getByRole("button", { name: "Salvar" }));
+
+    expect(editarPrevisto).toHaveBeenCalledWith("baixada", 22, {
+      descricao: "Manutenção do curral",
+      valor: "900.00",
+      categoria_id: 2,
+      data_prevista: "2026-12-15",
+    });
+    expect(await screen.findByText("Previsto atualizado.")).toBeInTheDocument();
+
+    await user.click(cartao("Ração mensal").getByRole("button", { name: /cancelar previsto/i }));
+    const cancelar = within(await screen.findByRole("dialog", { name: "Cancelar previsto?" }));
+    await user.click(cancelar.getByRole("button", { name: /cancelar previsto/i }));
+
+    expect(cancelarPrevisto).toHaveBeenCalledWith("baixada", 21);
+    expect(await screen.findByText(/previsto cancelado/i)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Ração mensal" })).not.toBeInTheDocument();
+  });
+
+  it("previsto de lote vendido só pode ser cancelado (RN05)", async () => {
+    vi.mocked(listarPrevistos).mockImplementationOnce(async () => [
+      { ...(await vi.mocked(listarPrevistos).getMockImplementation()!("baixada"))[0], bloqueado: true },
+    ]);
+    await abrirAConfirmar();
+
+    const racao = cartao("Ração mensal");
+    expect(racao.getByText(/lote vendido/i)).toBeInTheDocument();
+    expect(racao.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
+    expect(racao.getByRole("button", { name: /cancelar previsto/i })).toBeInTheDocument();
   });
 });
 

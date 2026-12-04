@@ -183,8 +183,11 @@ export type FornecedorApi = { id: number; nome: string };
 
 export type CustoApi = {
   id: number;
+  /** Previsto não entra no custo acumulado; realizado entra (RN11, A6). */
+  natureza: NaturezaCusto;
   descricao: string;
   valor: string;
+  /** Realizado: data da compra; previsto: data esperada. */
   data_compra: string;
   categoria_id: number;
   categoria: string;
@@ -202,6 +205,8 @@ export type CustoApi = {
   /** Lote vendido: o custo fica somente leitura (RN05). */
   bloqueado: boolean;
 };
+
+export type NaturezaCusto = "previsto" | "realizado";
 
 export type SituacaoPagamento = "a_pagar" | "pago";
 
@@ -228,6 +233,28 @@ export type CompraApi = {
 };
 
 export type EdicaoDeCustoApi = { descricao: string; valor: string; categoria_id: number };
+
+// Custos previstos (RF14, RN11; A6) ---------------------------------------------------
+
+/** Compra que ainda não ocorreu: a data prevista é futura (RN11). */
+export type NovoPrevistoApi = {
+  registro_id: number;
+  categoria_id: number;
+  descricao: string;
+  valor: string;
+  data_prevista: string;
+  fornecedor?: string | null;
+};
+
+export type EdicaoDePrevistoApi = {
+  descricao: string;
+  valor: string;
+  categoria_id: number;
+  data_prevista: string;
+};
+
+/** Valor e data efetivos (RN11) e a situação de pagamento (RF15). */
+export type ConfirmacaoApi = { valor: string; data_compra: string; pagamento: PagamentoApi };
 
 // Notas fiscais com foto (RF09, RN08, RNF06, ADR 0006) -------------------------------
 
@@ -362,6 +389,19 @@ export type ResumoApi = {
   dias_de_aviso: number;
   /** A pagar que vencem dentro dos dias de aviso, e os vencidos (A2). */
   vencimentos: VencimentoApi[];
+  /** Previstos dos próximos 30 dias e os que já esperam confirmação (A6). */
+  previstos: PrevistoDoResumoApi[];
+};
+
+export type PrevistoDoResumoApi = {
+  custo_id: number;
+  descricao: string;
+  categoria: string;
+  registro: string;
+  valor: string;
+  data_prevista: string;
+  /** Chegou a data: espera a confirmação do produtor. */
+  a_confirmar: boolean;
 };
 
 export type VencimentoApi = {

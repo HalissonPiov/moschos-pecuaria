@@ -146,11 +146,9 @@ describe("Resumo: cotação de referência (pacote 8)", () => {
 });
 
 describe("Resumo: partes de outros pacotes ficam ocultas", () => {
-  it("sem previstos e A confirmar (A6), evolução mensal nem simulador (A10)", async () => {
+  it("sem evolução mensal nem simulador (A10)", async () => {
     await abrirResumo();
 
-    expect(screen.queryByRole("heading", { name: "Gastos previstos" })).not.toBeInTheDocument();
-    expect(screen.queryByText("A CONFIRMAR")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Evolução do custo mensal" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /simular venda/i })).not.toBeInTheDocument();
   });
@@ -163,6 +161,31 @@ describe("Resumo: partes de outros pacotes ficam ocultas", () => {
     const ajuda = await screen.findByRole("dialog", { name: "Como calculamos" });
     expect(ajuda).toHaveTextContent("Um lote de 10 cabeças gastou R$ 5.000,00");
     expect(ajuda).toHaveTextContent("R$ 600,00 por cabeça");
+  });
+});
+
+describe("Resumo: gastos previstos (A6: RF14, RN11)", () => {
+  it("avisa o previsto que chegou à data e lista os dos próximos 30 dias", async () => {
+    const { user } = await abrirResumo();
+
+    const aviso = screen.getByText("A CONFIRMAR").closest("section")!;
+    expect(aviso).toHaveTextContent("1A CONFIRMARTem gasto previsto esperando você");
+    const previstos = screen.getByRole("heading", { name: "Gastos previstos" }).closest("section")!;
+    expect(previstos).toHaveTextContent("15/12Manutenção do curralSanidade · Lote Bezerros SulR$ 850,00");
+    expect(previstos).not.toHaveTextContent("Ração mensal");
+    expect(within(previstos).getByText("Total previsto").parentElement).toHaveTextContent("R$ 850,00");
+
+    await user.click(within(aviso as HTMLElement).getByRole("button", { name: /revisar lançamentos/i }));
+    expect(await screen.findByRole("tab", { name: /a confirmar/i })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("sem previsto a confirmar, o aviso não aparece", async () => {
+    const resumo = await vi.mocked(obterResumo).getMockImplementation()!("baixada");
+    vi.mocked(obterResumo).mockResolvedValueOnce({ ...resumo, previstos: [] });
+    await abrirResumo();
+
+    expect(screen.queryByText("A CONFIRMAR")).not.toBeInTheDocument();
+    expect(screen.getByText("Nenhum gasto previsto para os próximos 30 dias.")).toBeInTheDocument();
   });
 });
 

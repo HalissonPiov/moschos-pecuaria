@@ -2,13 +2,16 @@ import { apiClient, baixarArquivo } from "@/shared/api/client";
 import type {
   CategoriaApi,
   CompraApi,
+  ConfirmacaoApi,
   CustoApi,
+  EdicaoDePrevistoApi,
   EdicaoDeCustoApi,
   EdicaoDeNotaApi,
   FornecedorApi,
   NotaApi,
   NotaCriadaApi,
   NovaNotaApi,
+  NovoPrevistoApi,
   PagamentoApi,
 } from "@/shared/api/contracts";
 
@@ -95,6 +98,49 @@ export function alterarPagamento(
 
 export function estornarCusto(propriedadeId: string, custoId: number): Promise<CustoApi> {
   return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}/estorno`, { method: "POST" });
+}
+
+// Custos previstos (RF14, RN11; A6) ---------------------------------------------------
+
+export function lancarPrevisto(propriedadeId: string, previsto: NovoPrevistoApi): Promise<CustoApi> {
+  return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs`, {
+    method: "POST",
+    body: previsto,
+  });
+}
+
+/** Previstos do mais próximo ao mais distante, inclusive os cancelados. */
+export function listarPrevistos(propriedadeId: string): Promise<CustoApi[]> {
+  return apiClient<CustoApi[]>(`${base(propriedadeId)}/planned-costs?incluir_cancelados=true`);
+}
+
+export function editarPrevisto(
+  propriedadeId: string,
+  custoId: number,
+  dados: EdicaoDePrevistoApi,
+): Promise<CustoApi> {
+  return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs/${custoId}`, {
+    method: "PATCH",
+    body: dados,
+  });
+}
+
+export function cancelarPrevisto(propriedadeId: string, custoId: number): Promise<CustoApi> {
+  return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs/${custoId}/cancelamento`, {
+    method: "POST",
+  });
+}
+
+/** O previsto passa a realizado com o valor, a data e o pagamento efetivos (RN11). */
+export function confirmarPrevisto(
+  propriedadeId: string,
+  custoId: number,
+  confirmacao: ConfirmacaoApi,
+): Promise<CustoApi> {
+  return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs/${custoId}/confirmacao`, {
+    method: "POST",
+    body: confirmacao,
+  });
 }
 
 // Notas fiscais com foto (RF09, RF16, RNF06) ------------------------------------------

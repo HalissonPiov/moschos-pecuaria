@@ -95,16 +95,17 @@ describe("Registrar compra — sem nota", () => {
     expect(screen.getByLabelText("Fornecedor (opcional)")).toBeInTheDocument();
   });
 
-  it("data futura mostra o erro, sem o atalho de previsto (A6), e não avança", async () => {
-    await abrir();
+  it("data futura oferece Lançar previsto (A6) e não avança", async () => {
+    const { user } = await abrir();
 
     fireEvent.change(screen.getByLabelText("Data da compra"), { target: { value: "2026-11-25" } });
 
     expect(screen.getByLabelText("Data da compra")).toHaveAccessibleDescription(
-      "A data da compra não pode ser futura.",
+      "A compra ainda não aconteceu? Use Lançar previsto.",
     );
-    expect(screen.queryByRole("button", { name: /lançar previsto/i })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /continuar/i })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /lançar previsto/i }));
+    expect(await screen.findByRole("dialog", { name: "Lançar previsto" })).toBeInTheDocument();
   });
 
   it("os fornecedores já usados aparecem como sugestão", async () => {

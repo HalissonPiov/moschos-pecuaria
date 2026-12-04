@@ -2,8 +2,8 @@
  * Resumo da propriedade (pacote 9, RF30): totais vindos de GET /summary, registros do
  * Rebanho e cotação de referência (pacote 8).
  *
- * Ocultos até o pacote de cada um: vencimentos e "Marcar como pago" (A2), "A confirmar" e
- * gastos previstos (A6), "Simular venda" (A10). A evolução do custo mensal não tem requisito.
+ * Vencimentos e "Marcar como pago" (A2), "A confirmar" e gastos previstos (A6) vêm do resumo.
+ * Oculto até o pacote: "Simular venda" (A10). A evolução do custo mensal não tem requisito.
  * Parâmetro de URL: ?nova=<n> mostra o aviso de propriedade recém-cadastrada.
  */
 import { useEffect, useState } from 'react'
@@ -24,14 +24,7 @@ import {
 import { motion } from 'motion/react'
 import AppShell from '@/shared/layout/AppShell'
 import { Button, Modal, StateView, Toast } from '@/shared/ui/UI'
-import {
-  TODAY,
-  daysBetween,
-  money,
-  parseBrDate,
-  round2,
-  type RecordStatus,
-} from '@/shared/demo/data'
+import { money, round2, type RecordStatus } from '@/shared/demo/data'
 import type { ResumoApi, StatusRegistro } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
@@ -44,7 +37,7 @@ import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
 import { alterarPagamento } from '@/features/costs/api'
 import { ApiError } from '@/shared/api/client'
 import { useCotacaoDeReferencia } from '@/features/market/model'
-import { AggregateMarginNote, TODAY_ISO, forecastItems, toBr } from '@/features/sales/pages/SalesPage'
+import { AggregateMarginNote } from '@/features/sales/pages/SalesPage'
 
 const statusOrder: [RecordStatus, string][] = [
   ['Em produção', 'production'],
@@ -54,10 +47,11 @@ const statusOrder: [RecordStatus, string][] = [
   ['Encerrado', 'closed'],
 ]
 
+/** Ícone pelas categorias sugeridas (RF11); as criadas pelo produtor usam o padrão. */
 const categoryIcons: Record<string, typeof Wheat> = {
-  Ração: Wheat,
-  Suplemento: Package,
-  Medicamento: Syringe,
+  Alimentação: Wheat,
+  Suplementos: Package,
+  Sanidade: Syringe,
 }
 
 /** Status da tela → status da API. */
@@ -182,15 +176,11 @@ export default function DashboardPage() {
     }
   }
 
-  // Partes de outros pacotes (ocultas): previstos (A6, A8).
-  const limit = parseBrDate(TODAY)
-  limit.setDate(limit.getDate() + 30)
-  const limitIso = `${limit.getFullYear()}-${String(limit.getMonth() + 1).padStart(2, '0')}-${String(limit.getDate()).padStart(2, '0')}`
-  const upcoming = forecastItems
-    .filter((item) => item.date > TODAY_ISO && item.date <= limitIso)
-    .slice()
-    .sort((x, y) => x.date.localeCompare(y.date))
-  const upcomingTotal = round2(upcoming.reduce((total, item) => total + item.value, 0))
+  // RF14 (A6): previstos que chegaram à data e os dos próximos 30 dias, da API.
+  const previstos = resumo?.previstos ?? []
+  const toConfirm = previstos.filter((item) => item.a_confirmar).length
+  const upcoming = previstos.filter((item) => !item.a_confirmar)
+  const upcomingTotal = round2(upcoming.reduce((total, item) => total + Number(item.valor), 0))
 
   return (
     <AppShell>
@@ -412,12 +402,16 @@ export default function DashboardPage() {
             </section>
           </div>
 
-          {recursoLigado('custosPrevistos') && (
+          {recursoLigado('custosPrevistos') && toConfirm > 0 && (
             <section className="confirm-banner">
-              <div className="confirm-banner__number">4</div>
+              <div className="confirm-banner__number">{toConfirm}</div>
               <div>
                 <span className="eyebrow">A CONFIRMAR</span>
-                <h2>Tem gasto previsto esperando você</h2>
+                <h2>
+                  {toConfirm === 1
+                    ? 'Tem gasto previsto esperando você'
+                    : `Tem ${toConfirm} gastos previstos esperando você`}
+                </h2>
                 <p>Confira se aconteceu e informe o valor final. Só depois ele entra no custo.</p>
               </div>
               <Button variant="secondary" onClick={() => navigate(`${base}/custos?aba=confirmar`)}>
@@ -442,7 +436,7 @@ export default function DashboardPage() {
                 </div>
                 <button
                   className="text-link"
-                  onClick={() => navigate(`${base}/custos?aba=projecao`)}
+                  onClick={() => navigate(`${base}/custos?aba=confirmar`)}
                 >
                   Ver todos
                 </button>
@@ -451,23 +445,26 @@ export default function DashboardPage() {
                 <>
                   <div className="expense-list">
                     {upcoming.map((item, index) => {
-                      const Icon = categoryIcons[item.category] ?? Wheat
-                      const recordName = records.find((r) => r.slug === item.slug)?.name ?? ''
+                      const Icon = categoryIcons[item.categoria] ?? Wheat
                       return (
                         <motion.div
                           className="expense-row"
-                          key={`${item.slug}-${item.date}`}
+                          key={item.custo_id}
                           initial={{ opacity: 0, x: -12 }}
                           animate={{ opacity: 1, x: 0 }}
                           transition={{ delay: 0.08 * index }}
                         >
-                          <time dateTime={item.date}>{toBr(item.date).slice(0, 5)}</time>
+                          <time dateTime={item.data_prevista}>
+                            {isoParaBr(item.data_prevista).slice(0, 5)}
+                          </time>
                           <Icon aria-hidden="true" />
                           <div>
-                            <strong>{item.category}</strong>
-                            <span>{recordName}</span>
+                            <strong>{item.descricao}</strong>
+                            <span>
+                              {item.categoria} · {item.registro}
+                            </span>
                           </div>
-                          <b>{money(item.value)}</b>
+                          <b>{money(Number(item.valor))}</b>
                         </motion.div>
                       )
                     })}

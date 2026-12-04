@@ -11,9 +11,10 @@
  *   Categorias: inativas=1
  *   novo=previsto abre "Lançar previsto".
  *
- * Pacote 5: Lançamentos e Categorias vêm da API. Notas (6), A confirmar e "Lançar previsto"
- * (A6), A pagar (A2), Projeção (A8), filtros por período, fornecedor, pagamento e destino (A9)
- * e cor da categoria (M6) ficam ocultos até o pacote de cada um (shared/config/recursos.ts).
+ * Lançamentos e Categorias (5), Notas (6), A pagar (A2), A confirmar e "Lançar previsto" (A6)
+ * vêm da API. Recorrência (A7), Projeção (A8), filtros por período, fornecedor, pagamento e
+ * destino (A9) e cor da categoria (M6) ficam ocultos até o pacote de cada um
+ * (shared/config/recursos.ts).
  */
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -59,20 +60,25 @@ import { SoldLockBanner } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import { TODAY, daysBetween, decimal, money, parseBrDate } from '@/shared/demo/data'
 import { ApiError } from '@/shared/api/client'
-import type { CategoriaApi, CustoApi, NotaApi } from '@/shared/api/contracts'
+import type { CategoriaApi, CustoApi, NotaApi, PagamentoApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import {
   alterarCategoriaAtiva,
   alterarPagamento,
+  cancelarPrevisto,
+  confirmarPrevisto,
   criarCategoria,
   editarCusto,
   editarNota,
+  editarPrevisto,
   estornarCusto,
   excluirCategoria,
   excluirNota,
+  lancarPrevisto,
   listarCategorias,
   listarCustos,
   listarNotas,
+  listarPrevistos,
   renomearCategoria,
   trocarFotoDaNota,
 } from '@/features/costs/api'
@@ -154,6 +160,11 @@ type PendingStatus = 'ativo' | 'pulado' | 'cancelado' | 'encerrado'
 
 export type PendingItem = {
   id: string
+  /** Id do previsto na API. */
+  costId: number
+  categoryId: number
+  /** Lote vendido por inteiro: o previsto só pode ser cancelado (RN05). */
+  locked: boolean
   title: string
   /** Como o item aparece no toast de confirmação ("A próxima ração..."). */
   shortName: string
@@ -162,49 +173,30 @@ export type PendingItem = {
   value: number
   category: string
   supplier: string
+  /** Recorrência: chega com o A7. */
   recurrence: Periodicity | null
   status: PendingStatus
   endedOn?: string
 }
 
-const initialPending: PendingItem[] = [
-  {
-    id: 'p1',
-    title: 'Ração mensal',
-    shortName: 'ração',
-    destination: 'Lote Safra 24',
-    date: '05/11/2026',
-    value: 4680,
-    category: 'Ração',
-    supplier: 'Agropecuária Ponte Nova',
-    recurrence: 'Mensal',
-    status: 'ativo',
-  },
-  {
-    id: 'p2',
-    title: 'Sal mineral proteinado',
-    shortName: 'compra de sal mineral',
-    destination: 'Lote Bezerros Sul',
-    date: '12/12/2026',
-    value: 1240,
-    category: 'Suplemento',
-    supplier: 'Agropecuária Ponte Nova',
-    recurrence: 'Mensal',
-    status: 'ativo',
-  },
-  {
-    id: 'p3',
-    title: 'Manutenção do curral',
-    shortName: 'manutenção do curral',
-    destination: 'Lote Safra 24',
-    date: '15/12/2026',
-    value: 850,
-    category: 'Manutenção',
-    supplier: 'Casa do Criador',
+/** RF14 (A6): previsto da API no formato de A confirmar. */
+function paraPending(custo: CustoApi): PendingItem {
+  return {
+    id: String(custo.id),
+    costId: custo.id,
+    categoryId: custo.categoria_id,
+    locked: custo.bloqueado,
+    title: custo.descricao,
+    shortName: custo.descricao.toLowerCase(),
+    destination: custo.registro,
+    date: isoToBr(custo.data_compra),
+    value: Number(custo.valor),
+    category: custo.categoria,
+    supplier: custo.fornecedor ?? '',
     recurrence: null,
-    status: 'ativo',
-  },
-]
+    status: custo.estornado_em ? 'cancelado' : 'ativo',
+  }
+}
 
 type Category = {
   id: number
@@ -372,7 +364,7 @@ export default function CostsPage() {
   const [attempt, setAttempt] = useState(0)
   const [entries, setEntries] = useState<Entry[]>([])
   const [receipts, setReceipts] = useState<Receipt[]>([])
-  const [pending, setPending] = useState(initialPending)
+  const [pending, setPending] = useState<PendingItem[]>([])
   const [categories, setCategories] = useState<Category[]>([])
   const [toast, setToast] = useState<ToastState | null>(null)
   const [payingId, setPayingId] = useState<string | null>(null)
@@ -385,10 +377,11 @@ export default function CostsPage() {
     if (!found) return
     let active = true
     setLoad('loading')
-    Promise.all([listarCustos(id), listarCategorias(id), listarNotas(id)])
-      .then(([custos, categorias, notas]) => {
+    Promise.all([listarCustos(id), listarCategorias(id), listarNotas(id), listarPrevistos(id)])
+      .then(([custos, categorias, notas, previstos]) => {
         if (!active) return
         setEntries(custos.map(paraEntry))
+        setPending(previstos.map(paraPending))
         setCategories(categorias.map(paraCategory))
         setReceipts(notas.map(paraReceipt))
         setLoad('ready')
@@ -498,22 +491,50 @@ export default function CostsPage() {
     }
   }
 
-  function savePredicted(draft: PredictedDraft) {
-    const item: PendingItem = {
-      id: `p-${Date.now()}`,
-      title: draft.title,
-      shortName: draft.title.toLowerCase(),
-      destination: draft.destination,
-      date: draft.date,
-      value: draft.value,
-      category: draft.category,
-      supplier: draft.supplier,
-      recurrence: draft.recurrence,
-      status: 'ativo',
-    }
+  /** RF14: grava o previsto; ele vai para A confirmar e não muda o custo (RN11). */
+  async function savePredicted(draft: PredictedDraft) {
+    const custo = await lancarPrevisto(id, {
+      registro_id: draft.registroId,
+      categoria_id: draft.categoriaId,
+      descricao: draft.title,
+      valor: draft.value.toFixed(2),
+      data_prevista: draft.date,
+      fornecedor: draft.supplier || null,
+    })
+    const item = paraPending(custo)
     setPending((rows) => [...rows, item])
     setParam('novo', null)
-    notify(`Previsto lançado para ${draft.date}. Ele aparece em A confirmar e na projeção.`)
+    notify(`Previsto lançado para ${item.date}. Ele aparece em A confirmar e não entra no custo.`)
+  }
+
+  /** RN11: o previsto passa a realizado e entra no custo do lote. */
+  async function confirmPending(item: PendingItem, confirmacao: PendingConfirmation) {
+    const custo = await confirmarPrevisto(id, item.costId, {
+      valor: confirmacao.value.toFixed(2),
+      data_compra: confirmacao.date,
+      pagamento: confirmacao.payment,
+    })
+    setPending((rows) => rows.filter((row) => row.id !== item.id))
+    setEntries((rows) => [paraEntry(custo), ...rows])
+    notify(`Confirmado. O valor entrou no custo do ${item.destination}.`)
+  }
+
+  async function editPending(item: PendingItem, change: { value: number; date: string }) {
+    const custo = await editarPrevisto(id, item.costId, {
+      descricao: item.title,
+      valor: change.value.toFixed(2),
+      categoria_id: item.categoryId,
+      data_prevista: change.date,
+    })
+    const updated = paraPending(custo)
+    setPending((rows) => rows.map((row) => (row.id === updated.id ? updated : row)))
+    notify('Previsto atualizado.')
+  }
+
+  async function cancelPending(item: PendingItem) {
+    const updated = paraPending(await cancelarPrevisto(id, item.costId))
+    setPending((rows) => rows.map((row) => (row.id === updated.id ? updated : row)))
+    notify('Previsto cancelado. Ele continua no histórico.')
   }
 
   const activePending = pending.filter((item) => item.status === 'ativo')
@@ -585,7 +606,9 @@ export default function CostsPage() {
           <ConfirmTab
             items={pending}
             setItems={setPending}
-            onConfirmed={(entry) => setEntries((rows) => [entry, ...rows])}
+            onConfirm={confirmPending}
+            onEdit={editPending}
+            onCancel={cancelPending}
             onToast={notify}
             onPredict={() => setParam('novo', 'previsto')}
           />
@@ -715,7 +738,7 @@ export default function CostsPage() {
 
       {predictedOpen && (
         <PredictedCostModal
-          open
+          propertyId={id}
           onClose={() => setParam('novo', null)}
           onSaved={savePredicted}
         />
@@ -1594,22 +1617,49 @@ type PendingDialog =
   | { kind: 'confirm' | 'skip' | 'end' | 'cancel' | 'edit' | 'future'; item: PendingItem }
   | null
 
+/** Valor, data ("aaaa-mm-dd") e pagamento efetivos da compra (RN11, RF15). */
+export type PendingConfirmation = { value: number; date: string; payment: PagamentoApi }
+
+/**
+ * RF14 (A6): previstos da API. Confirmar, editar e cancelar gravam na API; pular, alterar as
+ * próximas e encerrar são da recorrência (A7) e só aparecem em previstos recorrentes.
+ */
 function ConfirmTab({
   items,
   setItems,
-  onConfirmed,
+  onConfirm,
+  onEdit,
+  onCancel,
   onToast,
   onPredict,
 }: {
   items: PendingItem[]
   setItems: (updater: (rows: PendingItem[]) => PendingItem[]) => void
-  onConfirmed: (entry: Entry) => void
-  onToast: (message: string, action?: ToastState['action']) => void
+  onConfirm: (item: PendingItem, confirmation: PendingConfirmation) => Promise<void>
+  onEdit: (item: PendingItem, change: { value: number; date: string }) => Promise<void>
+  onCancel: (item: PendingItem) => Promise<void>
+  onToast: (message: string, action?: ToastState['action'], tone?: ToastState['tone']) => void
   onPredict: () => void
 }) {
   const [params, setParams] = useSearchParams()
   const showHistory = params.get('historico') === '1'
   const [dialog, setDialog] = useState<PendingDialog>(null)
+  const [busy, setBusy] = useState(false)
+  const recurrenceOn = recursoLigado('recorrencia')
+
+  /** Roda a ação na API; se falhar, mostra a mensagem e mantém a lista como estava. */
+  async function run(action: () => Promise<void>, fallback: string) {
+    setBusy(true)
+    try {
+      await action()
+      setDialog(null)
+    } catch (erro) {
+      setDialog(null)
+      onToast(apiMessage(erro, fallback), undefined, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   function patch(id: string, change: Partial<PendingItem>) {
     setItems((rows) => rows.map((row) => (row.id === id ? { ...row, ...change } : row)))
@@ -1649,7 +1699,10 @@ function ConfirmTab({
         <CalendarClock aria-hidden="true" />
         <div>
           <strong>Previstos só entram no custo depois que você confirma.</strong>
-          <p>Confira valor, data e pagamento. Pular uma ocorrência não encerra a recorrência.</p>
+          <p>
+            Confira valor, data e pagamento.
+            {recurrenceOn ? ' Pular uma ocorrência não encerra a recorrência.' : ''}
+          </p>
         </div>
       </aside>
       <div className="pending-list">
@@ -1665,14 +1718,14 @@ function ConfirmTab({
                 setParams(next)
               }}
             />
-            Mostrar pulados, cancelados e encerrados
+            {recurrenceOn ? 'Mostrar pulados, cancelados e encerrados' : 'Mostrar cancelados'}
           </label>
         </div>
         {!hasActive && (
           <StateView
             type="empty"
             title="Tudo confirmado por aqui."
-            text="Os próximos previstos e recorrências aparecem aqui quando chegar a data."
+            text="Lance um previsto para as compras que ainda vão acontecer. Ele só entra no custo quando você confirmar."
             actionLabel="Lançar previsto"
             onAction={onPredict}
           />
@@ -1699,7 +1752,18 @@ function ConfirmTab({
             </div>
             <strong className="pending-value">{money(item.value)}</strong>
             <div className="pending-actions">
-              {item.status === 'ativo' && (
+              {item.status === 'ativo' && item.locked && (
+                <>
+                  <span className="support-copy">
+                    <Lock aria-hidden="true" /> Lote vendido: o previsto não entra mais no custo.
+                  </span>
+                  <button onClick={() => setDialog({ kind: 'cancel', item })}>
+                    <Ban aria-hidden="true" />
+                    Cancelar previsto
+                  </button>
+                </>
+              )}
+              {item.status === 'ativo' && !item.locked && (
                 <>
                   <Button
                     icon={<Check aria-hidden="true" />}
@@ -1745,19 +1809,14 @@ function ConfirmTab({
       {dialog?.kind === 'confirm' && (
         <ConfirmPendingModal
           item={dialog.item}
+          busy={busy}
           onClose={() => setDialog(null)}
-          onConfirm={(entry) => {
-            const item = dialog.item
-            const next = item.recurrence ? nextOccurrence(item) : null
-            setItems((rows) => [...rows.filter((row) => row.id !== item.id), ...(next ? [next] : [])])
-            onConfirmed(entry)
-            setDialog(null)
-            onToast(
-              next
-                ? `Confirmado. A próxima ${item.shortName} ficou prevista para ${next.date}.`
-                : `Confirmado. O valor entrou no custo do ${item.destination}.`,
+          onConfirm={(confirmation) =>
+            run(
+              () => onConfirm(dialog.item, confirmation),
+              'Não foi possível confirmar agora. Tente de novo.',
             )
-          }}
+          }
         />
       )}
 
@@ -1830,7 +1889,7 @@ function ConfirmTab({
           <>
             <p className="modal-copy">
               Cancelar o previsto {dialog.item.title} de {shortDate(dialog.item.date)}? Ele sai da
-              lista e da projeção e não entra no custo.
+              lista e não entra no custo. Fica no histórico, em Mostrar cancelados.
             </p>
             <div className="modal__actions">
               <Button variant="ghost" onClick={() => setDialog(null)}>
@@ -1839,15 +1898,13 @@ function ConfirmTab({
               <Button
                 variant="danger"
                 icon={<Ban aria-hidden="true" />}
-                onClick={() => {
-                  const item = dialog.item
-                  patch(item.id, { status: 'cancelado' })
-                  setDialog(null)
-                  onToast('Previsto cancelado.', {
-                    label: 'Desfazer',
-                    onClick: () => patch(item.id, { status: 'ativo' }),
-                  })
-                }}
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    () => onCancel(dialog.item),
+                    'Não foi possível cancelar agora. Tente de novo.',
+                  )
+                }
               >
                 Cancelar previsto
               </Button>
@@ -1861,11 +1918,12 @@ function ConfirmTab({
           item={dialog.item}
           mode="edit"
           onClose={() => setDialog(null)}
-          onSave={(change) => {
-            patch(dialog.item.id, change)
-            setDialog(null)
-            onToast('Ocorrência atualizada. As próximas continuam como estavam.')
-          }}
+          onSave={(change) =>
+            run(
+              () => onEdit(dialog.item, { value: change.value!, date: brToIso(change.date!) }),
+              'Não foi possível salvar agora. Tente de novo.',
+            )
+          }
         />
       )}
       {dialog?.kind === 'future' && (
@@ -1912,16 +1970,19 @@ function PendingBadge({ item }: { item: PendingItem }) {
 
 function ConfirmPendingModal({
   item,
+  busy,
   onClose,
   onConfirm,
 }: {
   item: PendingItem
+  busy: boolean
   onClose: () => void
-  onConfirm: (entry: Entry) => void
+  onConfirm: (confirmation: PendingConfirmation) => void
 }) {
-  const defaultDate = parseBrDate(item.date) > parseBrDate(TODAY) ? TODAY : item.date
+  const today = hojeIso()
+  const planned = brToIso(item.date)
   const [value, setValue] = useState(decimal(item.value))
-  const [date, setDate] = useState(brToIso(defaultDate))
+  const [date, setDate] = useState(planned > today ? today : planned)
   const [payment, setPayment] = useState<'paid' | 'payable'>('paid')
   const [due, setDue] = useState('')
   const [errors, setErrors] = useState<{ value?: string; date?: string; due?: string }>({})
@@ -1937,32 +1998,26 @@ function ConfirmPendingModal({
             value: amount > 0 ? undefined : 'Informe o valor efetivo',
             date: !date
               ? 'Informe a data efetiva'
-              : date > TODAY_ISO
+              : date > today
                 ? 'A data efetiva não pode ser futura. Se ainda não aconteceu, deixe como previsto.'
                 : undefined,
-            due: payment === 'payable' && !due ? 'Informe o vencimento' : undefined,
+            due: !(payment === 'payable')
+              ? undefined
+              : !due
+                ? 'Informe o vencimento'
+                : due < date
+                  ? 'O vencimento não pode ser antes da data da compra.'
+                  : undefined,
           }
           setErrors(next)
           if (next.value || next.date || next.due) return
           onConfirm({
-            id: `e-${Date.now()}`,
-            // A confirmação de previstos (A6) ainda não grava na API.
-            costId: 0,
-            categoryId: 0,
-            locked: false,
-            date: isoToBr(date),
-            description: item.title,
-            supplier: item.supplier || '—',
-            category: item.category,
             value: amount,
-            destination: item.destination,
+            date,
             payment:
               payment === 'paid'
-                ? { status: 'paid', paidOn: isoToBr(date) }
-                : { status: 'payable', due: isoToBr(due) },
-            author: 'João Batista',
-            noteId: null,
-            recurrence: item.recurrence,
+                ? { situacao: 'pago', data_pagamento: date }
+                : { situacao: 'a_pagar', data_vencimento: due },
           })
         }}
       >
@@ -1982,7 +2037,7 @@ function ConfirmPendingModal({
           <Field
             label="Data efetiva"
             type="date"
-            max={TODAY_ISO}
+            max={today}
             value={date}
             error={errors.date}
             onChange={(event) => setDate(event.target.value)}
@@ -1993,24 +2048,20 @@ function ConfirmPendingModal({
           <Field
             label="Data de vencimento"
             type="date"
+            min={date}
             value={due}
             error={errors.due}
             onChange={(event) => setDue(event.target.value)}
           />
         )}
-        <label className="receipt-upload">
-          <Camera aria-hidden="true" />
-          <span>
-            <strong>Anexar foto da nota agora</strong>
-            <small>Opcional · JPG, PNG ou PDF</small>
-          </span>
-          <input type="file" accept="image/*,application/pdf" className="sr-only" />
-        </label>
+        <p className="support-copy">
+          <Info aria-hidden="true" /> A foto da nota pode ser lançada depois, em Registrar compra.
+        </p>
         <div className="modal__actions">
           <Button variant="ghost" type="button" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" icon={<Check aria-hidden="true" />}>
+          <Button type="submit" disabled={busy} icon={<Check aria-hidden="true" />}>
             Confirmar
           </Button>
         </div>

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { recursos } from "./recursos";
 
 describe("recursos da v1.0 (risco R13)", () => {
-  it("nenhuma função adiada ou de pacote não integrado vem ligada", () => {
-    const ligados = Object.entries(recursos).filter(([, ligado]) => ligado);
+  it("só vêm ligadas as funções dos pacotes já integrados", () => {
+    const ligados = Object.entries(recursos)
+      .filter(([, ligado]) => ligado)
+      .map(([nome]) => nome);
 
-    expect(ligados).toEqual([]);
+    expect(ligados).toEqual(["custosPrevistos"]);
   });
 });

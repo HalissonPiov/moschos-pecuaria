@@ -20,7 +20,7 @@ export const recursos = {
   pastos: false, // A3: pastos e filtros por pasto
   edicaoDosAnimais: false, // A3: dados individuais na edição, em massa e seleção
   movimentacoes: false, // A4: movimentações, histórico e atividade recente do lote
-  custosPrevistos: false, // A6: Lançar previsto e aba A confirmar
+  custosPrevistos: true, // A6: Lançar previsto e aba A confirmar
   recorrencia: false, // A7
   projecaoDeSaidas: false, // A8
   filtrosDeCustos: false, // A9: período, fornecedor, pagamento e destino
