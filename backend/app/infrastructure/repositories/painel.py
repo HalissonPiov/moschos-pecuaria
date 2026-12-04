@@ -25,6 +25,13 @@ class Vencimento:
     registro: str
 
 
+@dataclass(frozen=True)
+class Previsto:
+    custo: Custo
+    registro: str
+    categoria: str
+
+
 class PainelRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
@@ -71,3 +78,19 @@ class PainelRepository:
             .order_by(Custo.data_vencimento, Custo.id)
         ).all()
         return [Vencimento(custo=linha[0], registro=linha[1]) for linha in linhas]
+
+    def previstos_ate(self, propriedade_id: int, limite: date) -> list[Previsto]:
+        """RF14 (A6): previstos não cancelados com data até o limite (inclui os atrasados)."""
+        linhas = self.session.execute(
+            select(Custo, RegistroEstoque.identificacao, CategoriaCusto.nome)
+            .join(RegistroEstoque, RegistroEstoque.id == Custo.registro_estoque_id)
+            .join(CategoriaCusto, CategoriaCusto.id == Custo.categoria_custo_id)
+            .where(
+                RegistroEstoque.propriedade_id == propriedade_id,
+                Custo.natureza == NaturezaCusto.PREVISTO.value,
+                Custo.estornado_em.is_(None),
+                Custo.data_compra <= limite,
+            )
+            .order_by(Custo.data_compra, Custo.id)
+        ).all()
+        return [Previsto(custo=linha[0], registro=linha[1], categoria=linha[2]) for linha in linhas]

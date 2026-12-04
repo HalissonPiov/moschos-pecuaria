@@ -132,8 +132,9 @@ class CustoRepository:
         registro_id: int | None = None,
         incluir_estornados: bool = False,
         custo_id: int | None = None,
+        natureza: NaturezaCusto = NaturezaCusto.REALIZADO,
     ) -> list[CustoDetalhado]:
-        """Custos realizados da propriedade (os previstos são do pacote A6)."""
+        """Custos realizados ou previstos (RN11) da propriedade; nunca os dois juntos."""
         consulta = (
             select(
                 Custo,
@@ -150,9 +151,15 @@ class CustoRepository:
             .outerjoin(Usuario, Usuario.id == Custo.criado_por)
             .where(
                 RegistroEstoque.propriedade_id == propriedade_id,
-                Custo.natureza == NaturezaCusto.REALIZADO.value,
+                Custo.natureza == natureza.value,
             )
-            .order_by(Custo.data_compra.desc(), Custo.id.desc())
+            .order_by(
+                *(
+                    (Custo.data_compra, Custo.id)
+                    if natureza is NaturezaCusto.PREVISTO
+                    else (Custo.data_compra.desc(), Custo.id.desc())
+                )
+            )
         )
         if registro_id is not None:
             consulta = consulta.where(RegistroEstoque.id == registro_id)
@@ -173,6 +180,13 @@ class CustoRepository:
             for linha in self.session.execute(consulta)
         ]
 
-    def obter(self, propriedade_id: int, custo_id: int) -> CustoDetalhado | None:
-        encontrados = self.listar(propriedade_id, incluir_estornados=True, custo_id=custo_id)
+    def obter(
+        self,
+        propriedade_id: int,
+        custo_id: int,
+        natureza: NaturezaCusto = NaturezaCusto.REALIZADO,
+    ) -> CustoDetalhado | None:
+        encontrados = self.listar(
+            propriedade_id, incluir_estornados=True, custo_id=custo_id, natureza=natureza
+        )
         return encontrados[0] if encontrados else None

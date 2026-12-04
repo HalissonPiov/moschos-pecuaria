@@ -12,10 +12,13 @@ from app.api.schemas.costs import (
     CategoriaIn,
     CategoriaOut,
     CompraIn,
+    ConfirmacaoIn,
     CustoIn,
     CustoOut,
+    EdicaoDePrevistoIn,
     FornecedorOut,
     PagamentoIn,
+    PrevistoIn,
 )
 from app.application.costs.casos_de_uso import (
     DadosDoCusto,
@@ -31,6 +34,13 @@ from app.application.costs.casos_de_uso import (
     listar_fornecedores,
     registrar_compra,
     renomear_categoria,
+)
+from app.application.costs.previstos import (
+    cancelar_previsto,
+    confirmar_previsto,
+    editar_previsto,
+    lancar_previsto,
+    listar_previstos,
 )
 
 router = APIRouter(prefix="/properties/{property_id}")
@@ -153,6 +163,78 @@ def set_payment(
     return CustoOut.de(
         executar(
             lambda: alterar_pagamento(
+                db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
+            )
+        )
+    )
+
+
+# Custos previstos (RF14, RN11; A6) ---------------------------------------------
+
+
+@router.post(
+    "/planned-costs",
+    status_code=status.HTTP_201_CREATED,
+    summary="Lança um custo previsto: compra futura que não entra no custo acumulado (RN11)",
+)
+def create_planned_cost(dados: PrevistoIn, membro: CurrentMembership, db: DbSession) -> CustoOut:
+    return CustoOut.de(
+        executar(
+            lambda: lancar_previsto(
+                db, membro.propriedade.id, membro.vinculo.usuario_id, dados.para_dominio(), _hoje()
+            )
+        )
+    )
+
+
+@router.get("/planned-costs", summary="Lista os custos previstos, do mais próximo ao mais distante")
+def list_planned_costs(
+    membro: CurrentMembership,
+    db: DbSession,
+    registro_id: int | None = None,
+    incluir_cancelados: bool = False,
+) -> list[CustoOut]:
+    return [
+        CustoOut.de(item)
+        for item in listar_previstos(
+            db,
+            membro.propriedade.id,
+            registro_id=registro_id,
+            incluir_cancelados=incluir_cancelados,
+        )
+    ]
+
+
+@router.patch(
+    "/planned-costs/{cost_id}", summary="Edita descrição, valor, categoria e data de um previsto"
+)
+def update_planned_cost(
+    cost_id: Id, dados: EdicaoDePrevistoIn, membro: CurrentMembership, db: DbSession
+) -> CustoOut:
+    return CustoOut.de(
+        executar(
+            lambda: editar_previsto(
+                db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
+            )
+        )
+    )
+
+
+@router.post("/planned-costs/{cost_id}/cancelamento", summary="Cancela um previsto")
+def cancel_planned_cost(cost_id: Id, membro: CurrentMembership, db: DbSession) -> CustoOut:
+    return CustoOut.de(executar(lambda: cancelar_previsto(db, membro.propriedade.id, cost_id)))
+
+
+@router.post(
+    "/planned-costs/{cost_id}/confirmacao",
+    summary="Confirma o previsto com valor, data e pagamento efetivos; ele passa a realizado",
+)
+def confirm_planned_cost(
+    cost_id: Id, dados: ConfirmacaoIn, membro: CurrentMembership, db: DbSession
+) -> CustoOut:
+    return CustoOut.de(
+        executar(
+            lambda: confirmar_previsto(
                 db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
             )
         )

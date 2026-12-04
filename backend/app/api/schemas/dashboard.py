@@ -4,9 +4,9 @@ from decimal import Decimal
 from pydantic import BaseModel, Field
 
 from app.application.dashboard.casos_de_uso import Resumo
-from app.domain.costs.regras import dias_para_vencer
+from app.domain.costs.regras import chegou_a_data, dias_para_vencer
 from app.domain.herd.regras import StatusRegistro
-from app.infrastructure.repositories.painel import Vencimento
+from app.infrastructure.repositories.painel import Previsto, Vencimento
 
 
 class CustosDoMesOut(BaseModel):
@@ -42,6 +42,29 @@ class VencimentoOut(BaseModel):
         )
 
 
+class PrevistoDoResumoOut(BaseModel):
+    custo_id: int
+    descricao: str
+    categoria: str
+    registro: str
+    valor: Decimal
+    data_prevista: date
+    a_confirmar: bool = Field(description="Chegou a data: espera a confirmação do produtor.")
+
+    @classmethod
+    def de(cls, item: Previsto, hoje: date) -> "PrevistoDoResumoOut":
+        c = item.custo
+        return cls(
+            custo_id=c.id,
+            descricao=c.descricao,
+            categoria=item.categoria,
+            registro=item.registro,
+            valor=c.valor,
+            data_prevista=c.data_compra,
+            a_confirmar=chegou_a_data(c.data_compra, hoje),
+        )
+
+
 class ResumoOut(BaseModel):
     """RF30. Contam os registros ativos."""
 
@@ -58,6 +81,9 @@ class ResumoOut(BaseModel):
     dias_de_aviso: int = Field(description="RN13: parâmetro da propriedade (padrão 7).")
     vencimentos: list[VencimentoOut] = Field(
         description="A pagar que vencem dentro dos dias de aviso, e os vencidos (RN13)."
+    )
+    previstos: list[PrevistoDoResumoOut] = Field(
+        description="Previstos dos próximos 30 dias e os que já esperam confirmação (RF14)."
     )
 
     @classmethod
@@ -81,4 +107,5 @@ class ResumoOut(BaseModel):
             ],
             dias_de_aviso=resumo.dias_de_aviso,
             vencimentos=[VencimentoOut.de(item, hoje) for item in resumo.vencimentos],
+            previstos=[PrevistoDoResumoOut.de(item, hoje) for item in resumo.previstos],
         )

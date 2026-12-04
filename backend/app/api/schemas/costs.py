@@ -5,7 +5,8 @@ from typing import Annotated
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.application.costs.casos_de_uso import ItemDaCompra
-from app.domain.costs.enums import SituacaoPagamento
+from app.application.costs.previstos import Confirmacao, DadosDoPrevisto, NovoPrevisto
+from app.domain.costs.enums import NaturezaCusto, SituacaoPagamento
 from app.domain.costs.regras import Pagamento
 from app.infrastructure.database.models import Fornecedor
 from app.infrastructure.repositories.custos import CategoriaComUso, CustoDetalhado
@@ -97,11 +98,65 @@ class CustoIn(BaseModel):
     categoria_id: Annotated[int, Field(gt=0)]
 
 
+class PrevistoIn(BaseModel):
+    """RF14: compra que ainda não ocorreu, com a data esperada (RN11)."""
+
+    registro_id: Annotated[int, Field(gt=0)]
+    categoria_id: Annotated[int, Field(gt=0)]
+    descricao: Annotated[str, _texto(200)]
+    valor: Valor
+    data_prevista: date
+    fornecedor: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = (
+        None
+    )
+
+    def para_dominio(self) -> NovoPrevisto:
+        return NovoPrevisto(
+            registro_id=self.registro_id,
+            categoria_id=self.categoria_id,
+            descricao=self.descricao,
+            valor=self.valor,
+            data_prevista=self.data_prevista,
+            fornecedor=self.fornecedor or None,
+        )
+
+
+class EdicaoDePrevistoIn(BaseModel):
+    descricao: Annotated[str, _texto(200)]
+    valor: Valor
+    categoria_id: Annotated[int, Field(gt=0)]
+    data_prevista: date
+
+    def para_dominio(self) -> DadosDoPrevisto:
+        return DadosDoPrevisto(
+            descricao=self.descricao,
+            valor=self.valor,
+            categoria_id=self.categoria_id,
+            data_prevista=self.data_prevista,
+        )
+
+
+class ConfirmacaoIn(BaseModel):
+    """RN11: valor e data efetivos; RF15: a situação de pagamento da compra."""
+
+    valor: Valor
+    data_compra: date
+    pagamento: PagamentoIn
+
+    def para_dominio(self) -> Confirmacao:
+        return Confirmacao(
+            valor=self.valor, data_compra=self.data_compra, pagamento=self.pagamento.para_dominio()
+        )
+
+
 class CustoOut(BaseModel):
     id: int
+    natureza: NaturezaCusto = Field(
+        description="Previsto não entra no custo acumulado; realizado entra (RN11)."
+    )
     descricao: str
     valor: Decimal
-    data_compra: date
+    data_compra: date = Field(description="Realizado: data da compra; previsto: data esperada.")
     categoria_id: int
     categoria: str
     fornecedor: str | None
@@ -116,13 +171,18 @@ class CustoOut(BaseModel):
     data_pagamento: date | None
     estornado_em: datetime | None
     criado_em: datetime
-    bloqueado: bool = Field(description="Lote vendido: o custo fica somente leitura (RN05).")
+    bloqueado: bool = Field(
+        description=(
+            "Lote vendido: o custo fica somente leitura (RN05); o previsto só pode ser cancelado."
+        )
+    )
 
     @classmethod
     def de(cls, item: CustoDetalhado) -> "CustoOut":
         c = item.custo
         return cls(
             id=c.id,
+            natureza=c.natureza,
             descricao=c.descricao,
             valor=c.valor,
             data_compra=c.data_compra,
