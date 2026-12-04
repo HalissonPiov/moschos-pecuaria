@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 04/12/2026 (fim do A8) |
+| Atualizado em | 04/12/2026 (fim do A10) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -24,7 +24,8 @@
 | A6 Custos previstos | Concluído | Passo 13 do roteiro reproduzido no navegador contra a API real; branch feature/custos-previstos |
 | A7 Recorrência | Concluído | Passo 14 do roteiro reproduzido no navegador contra a API real; branch feature/recorrencia |
 | A8 Projeção de saídas | Concluído | Passo 15 do roteiro reproduzido no navegador contra a API real; branch feature/projecao-de-saidas, criada a partir da feature/recorrencia |
-| Ampliação | Em andamento | Próximo: A10 Simulação de venda. Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
+| A10 Simulação de venda | Concluído | Passo 16 do roteiro reproduzido no navegador contra a API real; branch feature/simulacao-de-venda, criada a partir da feature/projecao-de-saidas |
+| Ampliação | Em andamento | Próximo: A13 Correção justificada. Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
 | 10 Encerramento | Não iniciado | Depois da fila da Ampliação |
 
 O que os pacotes 3 a 9 e a Ampliação entregam:
@@ -42,7 +43,8 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 - **Custos previstos (A6):** "Lançar previsto" em Custos e no atalho de Registrar compra com data futura; o previsto exige data futura e não entra no custo acumulado (RF14, RN11). Aba A confirmar com confirmar (valor, data e pagamento efetivos; o custo passa a realizado e o custo alocado é recalculado), editar valor e data, cancelar e "Mostrar cancelados". Previsto de lote vendido por inteiro só pode ser cancelado (RN05). O Resumo mostra os gastos previstos dos próximos 30 dias e avisa os que chegaram à data.
 - **Recorrência (A7):** em Registrar compra e em Lançar previsto, a compra pode se repetir (semanal a anual), com a próxima data calculada e editável; o próximo previsto vai para A confirmar (RF13). Ao confirmar ou pular o previsto, o seguinte é gerado; "Alterar próximas ocorrências" muda valor e periodicidade do pendente em diante, nunca os confirmados; encerrar tira o pendente e não gera mais nenhum (RN14). A venda total encerra as recorrências do lote. O histórico mostra pulados, cancelados e encerrados.
 - **Projeção de saídas (A8):** aba Projeção em Custos com o total dos próximos 3, 6 ou 12 meses e o gráfico por mês, separando contas a pagar (pelo vencimento) e previstos (pela data esperada); as próximas ocorrências das recorrências ativas entram como estimadas, sem gravar (RF19). O que passou da data e segue pendente entra no mês corrente, destacado como atrasado. Pagos, estornados, pulados, cancelados e custos sem situação de pagamento ficam fora. Filtro por lote e, ao tocar num mês, só os lançamentos dele. O "Ver todos" dos gastos previstos do Resumo abre a Projeção.
-- **Testes:** 344 no back-end e 399 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
+- **Simulação de venda (A10):** sub-aba Simulador em Vendas, com atalhos no Resumo, em Mercado (leva a cotação de referência) e no detalhe do lote. Lote, quantidade, peso, rendimento, data, preço e despesas (em reais ou em % da receita) dão receita, custo alocado estimado, margens, custo por arroba e ponto de equilíbrio pelas mesmas regras da venda real (RF28, RN17 a RN25). O custo soma os previstos e as recorrências estimadas até a data. Nada é gravado e a tela diz "Estimativa — não altera os dados." (RN29). "Transformar em venda" abre o registro já preenchido.
+- **Testes:** 357 no back-end e 403 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
 
 ## Decisões e mudanças de escopo aprovadas
 
@@ -61,6 +63,7 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 | 03/12 | Próxima etapa: A6, A7, A8, A10, A13 e publicação (pacote 10 e C5), nessa ordem; os demais itens da fila ficam para depois | plano-ampliacao.md; escopo.md, seção 8 |
 | 04/12 | A7: dia de fim de mês escorrega; encerrar e venda total estornam o previsto pendente; "Pular desta vez" incluído | plano-ampliacao.md, seção 5 |
 | 04/12 | A8: recorrências estimadas nos meses seguintes, sem gravar; atrasados no mês corrente | plano-ampliacao.md, seção 6 |
+| 04/12 | A10: a simulação soma ao custo os previstos e as recorrências estimadas até a data | plano-ampliacao.md, seção 7 |
 
 ## Fora do escopo da v1.0
 
@@ -71,9 +74,9 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 
 ## Estado transitório e pendências
 
-- No Resumo, o atalho "Simular venda" (A10) fica oculto; a evolução do custo mensal também, por não ter requisito. "Custos do mês" soma o que entra no custo acumulado com compra do dia 1 até hoje.
-- Em Mercado, o gráfico do histórico fica oculto até o A11 e o atalho para o simulador até o A10. A praça configurada é editada em Configurações > Parâmetros. A tabela não guarda quem lançou a cotação, por isso a lista não mostra o autor.
-- No rebanho e no detalhe do lote, pastos, movimentações e pesagens ficam ocultos até o pacote de cada um; em Custos, os filtros; em Vendas, simulador, ofertas e a correção justificada (escopo.md, seção 5.5). Registros encerrados (todos baixados) só aparecem com o A4.
+- No Resumo, a evolução do custo mensal fica oculta, por não ter requisito. "Custos do mês" soma o que entra no custo acumulado com compra do dia 1 até hoje.
+- Em Mercado, o gráfico do histórico fica oculto até o A11. A praça configurada é editada em Configurações > Parâmetros. A tabela não guarda quem lançou a cotação, por isso a lista não mostra o autor.
+- No rebanho e no detalhe do lote, pastos, movimentações e pesagens ficam ocultos até o pacote de cada um; em Custos, os filtros; em Vendas, ofertas e a correção justificada (escopo.md, seção 5.5). Registros encerrados (todos baixados) só aparecem com o A4.
 - Venda parcial de um lote com dados individuais é recusada até a seleção manual (A3, RN32). No núcleo, lotes não recebem esses dados; só o animal individual, que é vendido inteiro.
 - A tela "Painel financeiro" do lote (rebanho/:id/painel) foi removida no pacote 9; o painel do lote é a aba Painel do detalhe.
 - As fotos ficam no disco do servidor (volume `fotos-notas`). Numa hospedagem sem disco persistente, será preciso outra implementação de `PhotoStorage` antes da implantação (ADR 0006).

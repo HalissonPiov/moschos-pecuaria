@@ -21,10 +21,10 @@ Nenhum dos pacotes novos exige migration: as tabelas `recorrencia` e `correcao_j
 | 3 | A6 Custos previstos | RF14, RN11 | 2 h | | feature/custos-previstos | `custosPrevistos` | 13 | **Concluído** |
 | 4 | A7 Recorrência | RF13, RN14 | 2,5 h | | feature/recorrencia | `recorrencia` | 14 | **Concluído** |
 | 5 | A8 Projeção de saídas | RF19 | 1,5 h | | feature/projecao-de-saidas | `projecaoDeSaidas` | 15 | **Concluído** |
-| 6 | A10 Simulação de venda | RF28, RN29 | 2 h | | feature/simulacao-de-venda | `simuladorDeVenda` | 16 | Próximo |
-| 7 | A13 Correção justificada | RN05 | 2 h | | feature/correcao-justificada | `correcaoJustificada` | 17 | Fila |
+| 6 | A10 Simulação de venda | RF28, RN29 | 2 h | | feature/simulacao-de-venda | `simuladorDeVenda` | 16 | **Concluído** |
+| 7 | A13 Correção justificada | RN05 | 2 h | | feature/correcao-justificada | `correcaoJustificada` | 17 | Próximo |
 | 8 | P Publicação do sistema | RNF04, RNF08, pacote 10 | 7 h | | release/1.0.0 e feature/deploy | — | 1 a 17 | Fila |
-| | **Total restante** | | **11 h** | | | | | |
+| | **Total restante** | | **9 h** | | | | | |
 
 A coluna "Real" é preenchida ao fim de cada pacote, para medir a velocidade (cronograma.md, seção 8).
 
@@ -161,6 +161,17 @@ Compra e item "Pago" ou "A pagar" com vencimento (RF15), sem mudar o custo acumu
 **A decidir no início do pacote.**
 
 - Efeito da data. Recomendação: somar ao custo os previstos (A6) até a data simulada, pela mesma consulta da projeção (A8), o que liga a simulação ao planejamento preventivo.
+
+**Decidido em 04/12 (pela recomendação).**
+
+- Ao custo ainda não alocado somam-se os previstos pendentes e as ocorrências estimadas das recorrências até a data simulada, pela projeção de saídas (A8). As contas a pagar já estão no custo.
+- O custo alocado simulado é o da RN17 depois de todos os eventos reais do registro (`custo_alocado_simulado`, que usa o mesmo percurso da venda real); a venda do saldo inteiro leva todo o custo restante.
+- A data simulada vai de hoje a dois anos à frente. Só lotes ativos, com saldo e não vendidos.
+- As despesas vão em reais e em % da receita (a comissão), como na tela V2.
+- A rota segue o padrão em inglês: `POST .../records/{id}/sale-simulations`, que responde 200 e não grava nada.
+- O selo da tela diz "Estimativa — não altera os dados." (RN29). O botão "Buscar do CEPEA" e a escolha de praça saíram do simulador: não têm requisito.
+
+**Como ficou.** Regra em `domain/sales/regras.py` e caso de uso em `app/application/sales/simulacao.py`; um teste confere que nenhuma tabela muda depois de simular. Simulador em Vendas ligado à API, com o preço pela cotação de referência (ou pelo atalho de Mercado), atalhos no Resumo, em Mercado e no detalhe do lote; os previstos de demonstração do simulador saíram. Testes: 357 no back-end e 403 no front-end. Passo 16 reproduzido no navegador contra a API real.
 
 ## 8. A13 Correção justificada (RN05) — 2 h
 
