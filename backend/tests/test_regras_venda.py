@@ -11,6 +11,7 @@ from app.domain.sales.regras import (
     Tipo,
     alocar_custos,
     arrobas_do_peso_vivo,
+    custo_alocado_simulado,
     indicadores_do_saldo,
     resultado_da_venda,
 )
@@ -184,3 +185,31 @@ def test_saldo_logo_depois_de_cada_venda():
     ]
 
     assert saldos_apos_vendas(10, eventos) == {1: 7, 2: 2}
+
+
+# Simulação (RF28, RN29; A10) -------------------------------------------------------
+
+
+def test_simulacao_segue_a_rn17_depois_das_vendas_reais() -> None:
+    """Exemplo da RN17: depois da venda de 3, R$ 3.500 para 7 cabeças (R$ 500 cada)."""
+    eventos = [custo("5000", date(2026, 10, 1)), venda(1, 3, date(2026, 11, 1))]
+
+    assert custo_alocado_simulado(10, eventos, D(0), 2) == D("1000.00")
+    # A venda do saldo inteiro leva todo o custo restante.
+    assert custo_alocado_simulado(10, eventos, D(0), 7) == D("3500.00")
+
+
+def test_simulacao_soma_os_previstos_ao_custo_do_saldo() -> None:
+    eventos = [custo("5000", date(2026, 10, 1)), venda(1, 3, date(2026, 11, 1))]
+
+    # (3.500 + 700) ÷ 7 × 7 = 4.200; para 2 cabeças, 1.200.
+    assert custo_alocado_simulado(10, eventos, D("700"), 7) == D("4200.00")
+    assert custo_alocado_simulado(10, eventos, D("700"), 2) == D("1200.00")
+
+
+def test_simulacao_acima_do_saldo() -> None:
+    eventos = [custo("5000", date(2026, 10, 1)), venda(1, 3, date(2026, 11, 1))]
+
+    with pytest.raises(SaldoInsuficiente) as erro:
+        custo_alocado_simulado(10, eventos, D(0), 8)
+    assert erro.value.cabecas == 7

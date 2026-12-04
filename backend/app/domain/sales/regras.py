@@ -52,9 +52,17 @@ class SaldoInsuficiente(ValueError):
         self.cabecas = cabecas
 
 
-def _percorrer(
-    cabecas_iniciais: int, eventos: Iterable[Evento]
-) -> tuple[dict[int, Decimal], dict[int, int]]:
+@dataclass(frozen=True)
+class Percurso:
+    alocados: dict[int, Decimal]
+    saldos: dict[int, int]
+    custo_livre: Decimal
+    """Custo ainda não alocado depois de todos os eventos."""
+    cabecas: int
+    """Cabeças no saldo depois de todos os eventos."""
+
+
+def _percorrer(cabecas_iniciais: int, eventos: Iterable[Evento]) -> Percurso:
     """Custo alocado e saldo logo depois de cada venda, na ordem dos eventos."""
     cabecas = cabecas_iniciais
     custo_livre = Decimal(0)
@@ -79,7 +87,7 @@ def _percorrer(
             custo_livre -= alocado
             cabecas -= evento.cabecas
             saldos[evento.id] = cabecas
-    return alocados, saldos
+    return Percurso(alocados, saldos, custo_livre, cabecas)
 
 
 def alocar_custos(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, Decimal]:
@@ -90,12 +98,33 @@ def alocar_custos(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int,
     cabeças sem levar custo (o custo fica com quem resta). A venda que zera o saldo leva todo
     o custo restante, para os centavos não sobrarem nem faltarem.
     """
-    return _percorrer(cabecas_iniciais, eventos)[0]
+    return _percorrer(cabecas_iniciais, eventos).alocados
 
 
 def saldos_apos_vendas(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, int]:
     """Cabeças que ficaram no registro logo depois de cada venda ativa (RF22)."""
-    return _percorrer(cabecas_iniciais, eventos)[1]
+    return _percorrer(cabecas_iniciais, eventos).saldos
+
+
+def custo_alocado_simulado(
+    cabecas_iniciais: int,
+    eventos: Iterable[Evento],
+    custo_previsto: Decimal,
+    quantidade: int,
+) -> Decimal:
+    """RF28 e RN17: custo que sairia numa venda de `quantidade` cabeças depois de todos os
+    eventos do registro, com os previstos até a data somados ao custo ainda não alocado.
+
+    É a mesma conta da venda real: proporcional às cabeças, e a venda do saldo inteiro leva
+    todo o custo restante. Nada é gravado (RN29).
+    """
+    percurso = _percorrer(cabecas_iniciais, eventos)
+    if quantidade > percurso.cabecas or percurso.cabecas <= 0:
+        raise SaldoInsuficiente(0, max(percurso.cabecas, 0))
+    custo_livre = percurso.custo_livre + custo_previsto
+    if quantidade == percurso.cabecas:
+        return _centavos(custo_livre)
+    return _centavos(custo_livre * quantidade / percurso.cabecas)
 
 
 # Resultado da venda (RN19 a RN21, RN24, RN25) ----------------------------------
