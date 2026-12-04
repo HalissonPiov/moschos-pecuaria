@@ -20,11 +20,11 @@ Nenhum dos pacotes novos exige migration: as tabelas `recorrencia` e `correcao_j
 | 2 | A2 Situação de pagamento, alertas e parâmetros | RF15, RN12, RN13, RN18, RN27 | 2,5 h | | feature/pagamentos-e-parametros | — | 12 | **Concluído** |
 | 3 | A6 Custos previstos | RF14, RN11 | 2 h | | feature/custos-previstos | `custosPrevistos` | 13 | **Concluído** |
 | 4 | A7 Recorrência | RF13, RN14 | 2,5 h | | feature/recorrencia | `recorrencia` | 14 | **Concluído** |
-| 5 | A8 Projeção de saídas | RF19 | 1,5 h | | feature/projecao-de-saidas | `projecaoDeSaidas` | 15 | Próximo |
-| 6 | A10 Simulação de venda | RF28, RN29 | 2 h | | feature/simulacao-de-venda | `simuladorDeVenda` | 16 | Fila |
+| 5 | A8 Projeção de saídas | RF19 | 1,5 h | | feature/projecao-de-saidas | `projecaoDeSaidas` | 15 | **Concluído** |
+| 6 | A10 Simulação de venda | RF28, RN29 | 2 h | | feature/simulacao-de-venda | `simuladorDeVenda` | 16 | Próximo |
 | 7 | A13 Correção justificada | RN05 | 2 h | | feature/correcao-justificada | `correcaoJustificada` | 17 | Fila |
 | 8 | P Publicação do sistema | RNF04, RNF08, pacote 10 | 7 h | | release/1.0.0 e feature/deploy | — | 1 a 17 | Fila |
-| | **Total restante** | | **12,5 h** | | | | | |
+| | **Total restante** | | **11 h** | | | | | |
 
 A coluna "Real" é preenchida ao fim de cada pacote, para medir a velocidade (cronograma.md, seção 8).
 
@@ -129,6 +129,16 @@ Compra e item "Pago" ou "A pagar" com vencimento (RF15), sem mudar o custo acumu
 **A decidir no início do pacote.**
 
 - Recorrência ativa com um só previsto pendente (A7): a projeção mostra só esse previsto ou estima os meses seguintes. Recomendação: estimar os meses seguintes pela periodicidade e pelo valor da recorrência, sem gravar, identificados como estimados.
+
+**Decidido em 04/12 (pela recomendação).**
+
+- As recorrências ativas são estimadas depois do previsto pendente, pela periodicidade e pelo valor da recorrência, sem gravar. Só datas futuras: um pendente atrasado não gera estimativas no passado.
+- Atrasado é o que passou da data (antes de hoje) e continua pendente; o de antes do mês corrente entra no mês corrente.
+- A rota segue o padrão em inglês das demais: `GET .../cost-projection?meses=6&registro_id=` (de 1 a 24 meses).
+- Na tela, tocar num mês filtra as listas abaixo do gráfico; a lista "Recorrências ativas" mostra todas as recorrências, com a próxima data.
+- O "Ver todos" dos gastos previstos do Resumo passa a abrir a Projeção.
+
+**Como ficou.** Regras em `domain/costs/projecao.py` (puro, com testes) e o caso de uso em `app/application/costs/projecao.py`, que reaproveita as consultas de custos e de recorrências; nenhuma tabela nova. Aba Projeção ligada à API, com 3, 6 ou 12 meses, filtro por lote e por mês, e os atrasados destacados; as funções de demonstração que só a Projeção usava saíram. Testes: 344 no back-end e 399 no front-end. Passo 15 reproduzido no navegador contra a API real.
 
 ## 7. A10 Simulação de venda (RF28, RN29) — 2 h
 
