@@ -1,10 +1,12 @@
-"""Regras de custo do registro (RN07, RN10, RN11, RN12, RN13, RN16, RN17)."""
+"""Regras de custo do registro (RN07, RN10, RN11, RN12, RN13, RN14, RN16, RN17)."""
 
+import calendar
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
 
-from app.domain.costs.enums import SituacaoPagamento
+from app.domain.costs.enums import Periodicidade, SituacaoPagamento
 
 CENTAVO = Decimal("0.01")
 
@@ -40,6 +42,47 @@ def previsto_valido(data_prevista: date, hoje: date) -> bool:
 def chegou_a_data(data_prevista: date, hoje: date) -> bool:
     """O previsto chegou à data esperada e espera a confirmação do produtor."""
     return data_prevista <= hoje
+
+
+# Recorrência (RF13, RN14; A7) --------------------------------------------------
+
+_DIAS = {Periodicidade.SEMANAL: 7, Periodicidade.QUINZENAL: 15}
+_MESES = {
+    Periodicidade.MENSAL: 1,
+    Periodicidade.BIMESTRAL: 2,
+    Periodicidade.TRIMESTRAL: 3,
+    Periodicidade.SEMESTRAL: 6,
+    Periodicidade.ANUAL: 12,
+}
+
+
+def proxima_data(data: date, periodicidade: Periodicidade) -> date:
+    """Data da ocorrência seguinte. Sem o dia no mês de destino, vale o último dia do mês:
+    31/01 mensal vira 28/02 (ou 29/02), e a partir daí segue o dia 28 (decidido em 04/12)."""
+    if periodicidade in _DIAS:
+        return data + timedelta(days=_DIAS[periodicidade])
+    meses = data.month - 1 + _MESES[periodicidade]
+    ano, mes = data.year + meses // 12, meses % 12 + 1
+    return date(ano, mes, min(data.day, calendar.monthrange(ano, mes)[1]))
+
+
+class SituacaoDoPrevisto(StrEnum):
+    PENDENTE = "pendente"
+    PULADO = "pulado"
+    CANCELADO = "cancelado"
+    ENCERRADO = "encerrado"
+
+
+def situacao_do_previsto(
+    *, cancelado: bool, recorrente: bool, tem_seguinte: bool
+) -> SituacaoDoPrevisto:
+    """O previsto recorrente só sai de A confirmar ao ser pulado (gera o seguinte) ou com o
+    encerramento da recorrência (é o último). O avulso sai ao ser cancelado."""
+    if not cancelado:
+        return SituacaoDoPrevisto.PENDENTE
+    if not recorrente:
+        return SituacaoDoPrevisto.CANCELADO
+    return SituacaoDoPrevisto.PULADO if tem_seguinte else SituacaoDoPrevisto.ENCERRADO
 
 
 # Situação de pagamento e alertas (RF15, RN12, RN13; A2) ------------------------
