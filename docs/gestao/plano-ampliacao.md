@@ -19,12 +19,12 @@ Nenhum dos pacotes novos exige migration: as tabelas `recorrencia` e `correcao_j
 | 1 | A1 Editar e estornar vendas | RF24, RN34 (venda) | 2 h | | feature/edicao-de-vendas | — | 11 | **Concluído** |
 | 2 | A2 Situação de pagamento, alertas e parâmetros | RF15, RN12, RN13, RN18, RN27 | 2,5 h | | feature/pagamentos-e-parametros | — | 12 | **Concluído** |
 | 3 | A6 Custos previstos | RF14, RN11 | 2 h | | feature/custos-previstos | `custosPrevistos` | 13 | **Concluído** |
-| 4 | A7 Recorrência | RF13, RN14 | 2,5 h | | feature/recorrencia | `recorrencia` | 14 | Próximo |
-| 5 | A8 Projeção de saídas | RF19 | 1,5 h | | feature/projecao-de-saidas | `projecaoDeSaidas` | 15 | Depende de A2 e A6 |
+| 4 | A7 Recorrência | RF13, RN14 | 2,5 h | | feature/recorrencia | `recorrencia` | 14 | **Concluído** |
+| 5 | A8 Projeção de saídas | RF19 | 1,5 h | | feature/projecao-de-saidas | `projecaoDeSaidas` | 15 | Próximo |
 | 6 | A10 Simulação de venda | RF28, RN29 | 2 h | | feature/simulacao-de-venda | `simuladorDeVenda` | 16 | Fila |
 | 7 | A13 Correção justificada | RN05 | 2 h | | feature/correcao-justificada | `correcaoJustificada` | 17 | Fila |
 | 8 | P Publicação do sistema | RNF04, RNF08, pacote 10 | 7 h | | release/1.0.0 e feature/deploy | — | 1 a 17 | Fila |
-| | **Total restante** | | **15 h** | | | | | |
+| | **Total restante** | | **12,5 h** | | | | | |
 
 A coluna "Real" é preenchida ao fim de cada pacote, para medir a velocidade (cronograma.md, seção 8).
 
@@ -93,6 +93,19 @@ Compra e item "Pago" ou "A pagar" com vencimento (RF15), sem mudar o custo acumu
 - Fim de mês: com só `proxima_data` gravada, 31/01 → 28/02 → 28/03 (o dia "escorrega"). Recomendação: aceitar, sem mudar o modelo.
 - Previsto pendente ao encerrar. Recomendação: estornar junto.
 - Venda total do registro. Recomendação: encerrar as recorrências do registro.
+
+**Decidido em 04/12 (pelas recomendações).**
+
+- Fim de mês: o dia escorrega (31/01 → 28/02 → 28/03), sem mudar o modelo. O front calcula a próxima data igual à API.
+- Encerrar a recorrência estorna o previsto pendente, que fica no histórico como "encerrado".
+- A venda total encerra as recorrências do registro (também quando a edição da venda leva o saldo a zero). Estornar a venda depois não as reabre.
+- "Pular desta vez", que a tela V2 já tinha, entrou no pacote: o previsto pulado sai de A confirmar sem entrar no custo e o seguinte é gerado. O previsto de recorrência ativa não é cancelado; usa-se pular ou encerrar.
+- "Alterar próximas ocorrências" muda valor e periodicidade. A data do previsto pendente fica; a nova periodicidade conta a partir dela.
+- A próxima data conta da data agendada (`proxima_data`), não da data em que o previsto foi confirmado nem de uma data editada só naquela ocorrência.
+- A situação do previsto no histórico (pendente, pulado, cancelado ou encerrado) é calculada, sem coluna nova: o cancelado de recorrência com ocorrência seguinte foi pulado; sem seguinte, foi encerrado.
+- A lista das recorrências (GET recurrences) já existe na API; a tela que lista todas fica na aba Projeção, com o A8.
+
+**Como ficou.** Regras em `domain/costs/regras.py` (`proxima_data`, `situacao_do_previsto`); casos de uso em `app/application/costs/recorrencias.py`; recorrência no item da compra e no previsto; rotas `planned-costs/{id}/pulo` e `recurrences` (listar, alterar e encerrar). Em Custos, A confirmar tem pular, alterar as próximas e encerrar; Registrar compra e Lançar previsto têm a opção de repetir; o detalhe do lançamento mostra a recorrência. Testes: 330 no back-end e 396 no front-end. Passo 14 reproduzido no navegador contra a API real.
 
 ## 6. A8 Projeção de saídas (RF19) — 1,5 h
 

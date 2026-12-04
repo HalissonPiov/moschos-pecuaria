@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 03/12/2026 (fim do A6) |
+| Atualizado em | 04/12/2026 (fim do A7) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -22,7 +22,8 @@
 | A1 Editar e estornar vendas | Concluído | Passo 11 do roteiro reproduzido no navegador e integrado à develop |
 | A2 Pagamento, alertas e parâmetros | Concluído | Passo 12 do roteiro reproduzido no navegador e integrado à develop |
 | A6 Custos previstos | Concluído | Passo 13 do roteiro reproduzido no navegador contra a API real; branch feature/custos-previstos |
-| Ampliação | Em andamento | Próximo: A7 Recorrência. Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
+| A7 Recorrência | Concluído | Passo 14 do roteiro reproduzido no navegador contra a API real; branch feature/recorrencia |
+| Ampliação | Em andamento | Próximo: A8 Projeção de saídas. Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
 | 10 Encerramento | Não iniciado | Depois da fila da Ampliação |
 
 O que os pacotes 3 a 9 e a Ampliação entregam:
@@ -38,7 +39,8 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 - **Editar e estornar vendas (A1):** correção de data, quantidade, peso ou arrobas, preço, comprador e despesas, com o custo alocado e as margens recalculados (RF24); estorno com os animais de volta ao saldo e o status anterior (RN34); a venda estornada fica na lista com o selo. Vendas de lote todo vendido ficam travadas até a correção justificada (RN05, A13). O detalhe mostra o saldo logo depois de cada venda, calculado na API (antes saía errado).
 - **Pagamento, alertas e parâmetros (A2):** cada compra (e cada item, se preciso) é "Pago" ou "A pagar" com vencimento (RF15); a situação não muda o custo acumulado (RN12). Aba A pagar com vencidos e os que vencem nos dias de aviso, "Marcar como pago" na lista, no detalhe e no Resumo, que mostra os próximos vencimentos (RN13). Configurações > Parâmetros altera o rendimento de carcaça (RN18; vendas registradas guardam o rendimento usado), a praça da cotação de referência (RN27) e os dias de aviso. Custos lançados antes do A2 aparecem como "Pagamento não informado" e podem ser marcados.
 - **Custos previstos (A6):** "Lançar previsto" em Custos e no atalho de Registrar compra com data futura; o previsto exige data futura e não entra no custo acumulado (RF14, RN11). Aba A confirmar com confirmar (valor, data e pagamento efetivos; o custo passa a realizado e o custo alocado é recalculado), editar valor e data, cancelar e "Mostrar cancelados". Previsto de lote vendido por inteiro só pode ser cancelado (RN05). O Resumo mostra os gastos previstos dos próximos 30 dias e avisa os que chegaram à data.
-- **Testes:** 303 no back-end e 387 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
+- **Recorrência (A7):** em Registrar compra e em Lançar previsto, a compra pode se repetir (semanal a anual), com a próxima data calculada e editável; o próximo previsto vai para A confirmar (RF13). Ao confirmar ou pular o previsto, o seguinte é gerado; "Alterar próximas ocorrências" muda valor e periodicidade do pendente em diante, nunca os confirmados; encerrar tira o pendente e não gera mais nenhum (RN14). A venda total encerra as recorrências do lote. O histórico mostra pulados, cancelados e encerrados.
+- **Testes:** 330 no back-end e 396 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
 
 ## Decisões e mudanças de escopo aprovadas
 
@@ -55,6 +57,7 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 | 02/12 | Tela "Painel financeiro" removida | escopo.md, seção 8 |
 | 02/12 | Cotações com sub-praça, edição e exclusão; na venda, preço pela última cotação ou por outra salva (2 h da contingência, migration 0002); A10 e A11 continuam na fila | escopo.md, seção 8; requisitos RF25, RN26 e RN27 |
 | 03/12 | Próxima etapa: A6, A7, A8, A10, A13 e publicação (pacote 10 e C5), nessa ordem; os demais itens da fila ficam para depois | plano-ampliacao.md; escopo.md, seção 8 |
+| 04/12 | A7: dia de fim de mês escorrega; encerrar e venda total estornam o previsto pendente; "Pular desta vez" incluído | plano-ampliacao.md, seção 5 |
 
 ## Fora do escopo da v1.0
 
@@ -67,7 +70,7 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 
 - No Resumo, o atalho "Simular venda" (A10) fica oculto; o "Ver todos" dos gastos previstos leva a A confirmar até a Projeção (A8); a evolução do custo mensal também, por não ter requisito. "Custos do mês" soma o que entra no custo acumulado com compra do dia 1 até hoje.
 - Em Mercado, o gráfico do histórico fica oculto até o A11 e o atalho para o simulador até o A10. A praça configurada é editada em Configurações > Parâmetros. A tabela não guarda quem lançou a cotação, por isso a lista não mostra o autor.
-- No rebanho e no detalhe do lote, pastos, movimentações e pesagens ficam ocultos até o pacote de cada um; em Custos, recorrência, projeção e filtros; em Vendas, simulador, ofertas e a correção justificada (escopo.md, seção 5.5). Registros encerrados (todos baixados) só aparecem com o A4.
+- No rebanho e no detalhe do lote, pastos, movimentações e pesagens ficam ocultos até o pacote de cada um; em Custos, projeção e filtros; em Vendas, simulador, ofertas e a correção justificada (escopo.md, seção 5.5). Registros encerrados (todos baixados) só aparecem com o A4.
 - Venda parcial de um lote com dados individuais é recusada até a seleção manual (A3, RN32). No núcleo, lotes não recebem esses dados; só o animal individual, que é vendido inteiro.
 - A tela "Painel financeiro" do lote (rebanho/:id/painel) foi removida no pacote 9; o painel do lote é a aba Painel do detalhe.
 - As fotos ficam no disco do servidor (volume `fotos-notas`). Numa hospedagem sem disco persistente, será preciso outra implementação de `PhotoStorage` antes da implantação (ADR 0006).
