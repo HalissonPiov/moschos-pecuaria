@@ -55,6 +55,62 @@ async function irParaItens(user: Usuario) {
 
 const PAGO = { situacao: "pago", data_pagamento: null };
 
+describe("Registrar compra — recorrência (A7: RF13)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("a compra recorrente leva a periodicidade e a próxima data à API", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(registrosComId());
+    const { user } = await abrir();
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "400,00");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.selectOptions(screen.getByLabelText("Destino"), "Lote Safra 24");
+
+    await user.click(screen.getByRole("checkbox", { name: /compra recorrente/i }));
+    expect(screen.getByLabelText("Próxima data prevista")).toHaveValue("2026-12-20");
+    await user.selectOptions(screen.getByLabelText("Periodicidade"), "Quinzenal");
+    expect(screen.getByLabelText("Próxima data prevista")).toHaveValue("2026-12-05");
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    expect(await screen.findByText("Quinzenal · próxima 05/12/2026")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /salvar compra/i }));
+
+    expect(registrarCompra).toHaveBeenCalledWith(
+      "baixada",
+      expect.objectContaining({
+        itens: [
+          expect.objectContaining({
+            registro_id: 7,
+            recorrencia: { periodicidade: "quinzenal", proxima_data: "2026-12-05" },
+          }),
+        ],
+      }),
+    );
+    expect(await screen.findByText("Próximo previsto em 05/12/2026")).toBeInTheDocument();
+  });
+
+  it("a próxima data precisa ser depois da compra", async () => {
+    const { user } = await abrir();
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "400,00");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.click(screen.getByRole("checkbox", { name: /compra recorrente/i }));
+    fireEvent.change(screen.getByLabelText("Próxima data prevista"), { target: { value: "2026-11-20" } });
+
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+
+    expect(screen.getByLabelText("Próxima data prevista")).toHaveAccessibleDescription(
+      "A próxima data precisa ser depois da compra",
+    );
+    expect(registrarCompra).not.toHaveBeenCalled();
+  });
+});
+
 describe("Registrar compra — pagamento (A2: RF15)", () => {
   it("a compra a pagar leva o vencimento a todos os itens", async () => {
     vi.mocked(listarRegistros).mockResolvedValueOnce(registrosComId());
@@ -150,12 +206,12 @@ describe("Registrar compra — itens (RF10, RN07, RN08)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Escolha a categoria");
   });
 
-  it("sem recorrência (A7), sugestão (A12) nem boleto; o pagamento pode mudar por item (A2)", async () => {
+  it("com recorrência (A7), sem sugestão (A12) nem boleto; o pagamento pode mudar por item (A2)", async () => {
     const { user } = await abrir();
     await preencher(user, screen.getByLabelText(/fornecedor/i), "Agropecuária Ponte Nova");
     await irParaItens(user);
 
-    expect(screen.queryByText(/compra recorrente/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/compra recorrente/i)).toBeInTheDocument();
     expect(screen.queryByText(/sugerido pela última compra/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /definir por item/i })).toBeInTheDocument();
     expect(screen.queryByText(/boleto/i)).not.toBeInTheDocument();
@@ -215,7 +271,7 @@ describe("Registrar compra — salvar", () => {
     await user.click(screen.getByRole("button", { name: /revisar compra/i }));
 
     expect(await screen.findByRole("heading", { name: /revise e salve/i })).toBeInTheDocument();
-    expect(screen.queryByText(/recorrência/i)).not.toBeInTheDocument();
+    expect(screen.getAllByText("Não recorrente")).toHaveLength(3);
     await user.click(screen.getByRole("button", { name: /salvar compra/i }));
 
     expect(registrarCompra).toHaveBeenCalledWith("baixada", {
@@ -223,10 +279,10 @@ describe("Registrar compra — salvar", () => {
       data_compra: "2026-11-20",
       // RF15: sem mudar, a compra é "Pago" na data da compra (a API usa a data da compra).
       itens: [
-        { registro_id: 7, categoria_id: 3, descricao: "Sal mineral proteinado", valor: "2184.70", pagamento: PAGO },
+        { registro_id: 7, categoria_id: 3, descricao: "Sal mineral proteinado", valor: "2184.70", pagamento: PAGO, recorrencia: null },
         // Sem descrição, vale o nome da categoria; o último lote fica com o centavo que sobra.
-        { registro_id: 7, categoria_id: 2, descricao: "Sanidade", valor: "60.01", pagamento: PAGO },
-        { registro_id: 8, categoria_id: 2, descricao: "Sanidade", valor: "40.00", pagamento: PAGO },
+        { registro_id: 7, categoria_id: 2, descricao: "Sanidade", valor: "60.01", pagamento: PAGO, recorrencia: null },
+        { registro_id: 8, categoria_id: 2, descricao: "Sanidade", valor: "40.00", pagamento: PAGO, recorrencia: null },
       ],
     });
     expect(await screen.findByRole("heading", { name: /tudo certo por aqui/i })).toBeInTheDocument();
@@ -387,7 +443,7 @@ describe("Registrar compra — com a foto da nota (RF09, RNF06, RNF07)", () => {
         numero_documento: "18492",
         data_compra: "2026-11-20",
         valor_total: "2184.70",
-        itens: [{ registro_id: 7, categoria_id: 3, descricao: "Suplementos", valor: "2184.70", pagamento: PAGO }],
+        itens: [{ registro_id: 7, categoria_id: 3, descricao: "Suplementos", valor: "2184.70", pagamento: PAGO, recorrencia: null }],
       },
       reduzida,
     );

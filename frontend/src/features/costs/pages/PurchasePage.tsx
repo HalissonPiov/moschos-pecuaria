@@ -51,6 +51,7 @@ import {
   isoToBr,
   parseMoney,
   periodicities,
+  periodicityToApi,
   type Periodicity,
 } from '@/features/costs/components/PredictedCostModal'
 import { decimal, money } from '@/shared/demo/data'
@@ -247,6 +248,14 @@ export default function PurchasePage() {
           valor: posting.value.toFixed(2),
           // RF15: o pagamento do item, ou o da nota quando o item não define o seu.
           pagamento: paraPagamentoApi(item.payment ?? note.payment),
+          // RF13 (A7): a compra se repete; a próxima data é a mostrada no item.
+          recorrencia:
+            recursoLigado('recorrencia') && item.recurring
+              ? {
+                  periodicidade: periodicityToApi(item.periodicity),
+                  proxima_data: nextDateOf(item, note.date),
+                }
+              : null,
         })),
     )
     setSaving(true)
@@ -995,7 +1004,7 @@ function NoteDataStep({
 
 type ItemErrors = Record<
   number,
-  { category?: string; value?: string; split?: string; due?: string; paid?: string }
+  { category?: string; value?: string; split?: string; due?: string; paid?: string; next?: string }
 >
 
 function ItemsStep({
@@ -1054,6 +1063,8 @@ function ItemsStep({
       if (item.payment?.mode === 'payable' && !item.payment.dueDate)
         itemErrors.due = 'Informe o vencimento'
       if (item.payment && futurePayment(item.payment)) itemErrors.paid = FUTURE_PAYMENT_ERROR
+      if (recursoLigado('recorrencia') && item.recurring && nextDateOf(item, note.date) <= note.date)
+        itemErrors.next = 'A próxima data precisa ser depois da compra'
       if (Object.keys(itemErrors).length) next[item.id] = itemErrors
     })
     setErrors(next)
@@ -1423,6 +1434,7 @@ function ItemEditor({
             label="Próxima data prevista"
             type="date"
             value={nextDateOf(item, note.date)}
+            error={errors.next}
             onChange={(event) => onChange({ nextDate: event.target.value })}
           />
           <small className="field-help">

@@ -51,6 +51,8 @@ import PredictedCostModal, {
   isoToBr,
   parseMoney,
   periodicities,
+  periodicityFromApi,
+  periodicityToApi,
   shortDate,
   useActiveDestinations,
   type Periodicity,
@@ -60,14 +62,22 @@ import { SoldLockBanner } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import { TODAY, daysBetween, decimal, money, parseBrDate } from '@/shared/demo/data'
 import { ApiError } from '@/shared/api/client'
-import type { CategoriaApi, CustoApi, NotaApi, PagamentoApi } from '@/shared/api/contracts'
+import type {
+  CategoriaApi,
+  CustoApi,
+  NotaApi,
+  PagamentoApi,
+  SituacaoDoPrevisto,
+} from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import {
   alterarCategoriaAtiva,
   alterarPagamento,
+  alterarRecorrencia,
   cancelarPrevisto,
   confirmarPrevisto,
   criarCategoria,
+  encerrarRecorrencia,
   editarCusto,
   editarNota,
   editarPrevisto,
@@ -79,6 +89,7 @@ import {
   listarCustos,
   listarNotas,
   listarPrevistos,
+  pularPrevisto,
   renomearCategoria,
   trocarFotoDaNota,
 } from '@/features/costs/api'
@@ -173,14 +184,27 @@ export type PendingItem = {
   value: number
   category: string
   supplier: string
-  /** Recorrência: chega com o A7. */
+  /** Recorrência de onde o previsto veio (RF13, A7). */
+  recurrenceId: number | null
   recurrence: Periodicity | null
   status: PendingStatus
   endedOn?: string
 }
 
-/** RF14 (A6): previsto da API no formato de A confirmar. */
+const pendingStatus: Record<SituacaoDoPrevisto, PendingStatus> = {
+  pendente: 'ativo',
+  pulado: 'pulado',
+  cancelado: 'cancelado',
+  encerrado: 'encerrado',
+}
+
+/** RF14 (A6) e RF13 (A7): previsto da API no formato de A confirmar. */
 function paraPending(custo: CustoApi): PendingItem {
+  const status = custo.situacao_previsto
+    ? pendingStatus[custo.situacao_previsto]
+    : custo.estornado_em
+      ? 'cancelado'
+      : 'ativo'
   return {
     id: String(custo.id),
     costId: custo.id,
@@ -193,8 +217,13 @@ function paraPending(custo: CustoApi): PendingItem {
     value: Number(custo.valor),
     category: custo.categoria,
     supplier: custo.fornecedor ?? '',
-    recurrence: null,
-    status: custo.estornado_em ? 'cancelado' : 'ativo',
+    recurrenceId: custo.recorrencia_id,
+    recurrence: custo.periodicidade ? periodicityFromApi(custo.periodicidade) : null,
+    status,
+    endedOn:
+      status === 'encerrado' && custo.estornado_em
+        ? isoToBr(custo.estornado_em.slice(0, 10))
+        : undefined,
   }
 }
 
@@ -228,7 +257,7 @@ function paraPayment(custo: CustoApi): Payment {
   return { status: 'unknown' }
 }
 
-/** Custo da API no formato da lista. A recorrência chega com o A7. */
+/** Custo da API no formato da lista. */
 function paraEntry(custo: CustoApi): Entry {
   const date = isoToBr(custo.data_compra)
   return {
@@ -245,7 +274,7 @@ function paraEntry(custo: CustoApi): Entry {
     payment: paraPayment(custo),
     author: custo.autor ?? '—',
     noteId: custo.nota_fiscal_id === null ? null : String(custo.nota_fiscal_id),
-    recurrence: null,
+    recurrence: custo.periodicidade ? periodicityFromApi(custo.periodicidade) : null,
     reversedOn: custo.estornado_em ? isoToBr(custo.estornado_em.slice(0, 10)) : undefined,
   }
 }
@@ -500,11 +529,27 @@ export default function CostsPage() {
       valor: draft.value.toFixed(2),
       data_prevista: draft.date,
       fornecedor: draft.supplier || null,
+      periodicidade: draft.recurrence ? periodicityToApi(draft.recurrence) : null,
     })
     const item = paraPending(custo)
     setPending((rows) => [...rows, item])
     setParam('novo', null)
-    notify(`Previsto lançado para ${item.date}. Ele aparece em A confirmar e não entra no custo.`)
+    notify(
+      item.recurrence
+        ? `Previsto ${item.recurrence.toLowerCase()} lançado para ${item.date}. Ao confirmar, o próximo é gerado.`
+        : `Previsto lançado para ${item.date}. Ele aparece em A confirmar e não entra no custo.`,
+    )
+  }
+
+  /** A recorrência gera o próximo previsto na API (RN14): a lista é lida de novo. */
+  async function reloadPending() {
+    const items = (await listarPrevistos(id)).map(paraPending)
+    setPending(items)
+    return items
+  }
+
+  function nextOf(items: PendingItem[], recurrenceId: number | null) {
+    return items.find((row) => row.recurrenceId === recurrenceId && row.status === 'ativo')
   }
 
   /** RN11: o previsto passa a realizado e entra no custo do lote. */
@@ -516,7 +561,36 @@ export default function CostsPage() {
     })
     setPending((rows) => rows.filter((row) => row.id !== item.id))
     setEntries((rows) => [paraEntry(custo), ...rows])
-    notify(`Confirmado. O valor entrou no custo do ${item.destination}.`)
+    const next = item.recurrenceId ? nextOf(await reloadPending(), item.recurrenceId) : undefined
+    notify(
+      `Confirmado. O valor entrou no custo do ${item.destination}.` +
+        (next ? ` O próximo ficou previsto para ${next.date}.` : ''),
+    )
+  }
+
+  /** RN14: a ocorrência não entra no custo e a recorrência segue com a próxima. */
+  async function skipPending(item: PendingItem) {
+    const pulo = await pularPrevisto(id, item.costId)
+    const skipped = paraPending(pulo.pulado)
+    const next = paraPending(pulo.seguinte)
+    setPending((rows) => [...rows.map((row) => (row.id === skipped.id ? skipped : row)), next])
+    notify(`${item.title} de ${shortDate(item.date)} pulada. A próxima ficou prevista para ${next.date}.`)
+  }
+
+  /** RN14: muda o previsto pendente e as próximas ocorrências; os confirmados não mudam. */
+  async function changeFuture(item: PendingItem, change: { value: number; recurrence: Periodicity }) {
+    await alterarRecorrencia(id, item.recurrenceId!, {
+      valor: change.value.toFixed(2),
+      periodicidade: periodicityToApi(change.recurrence),
+    })
+    await reloadPending()
+    notify('Próximas ocorrências alteradas. O que já foi confirmado não mudou.')
+  }
+
+  async function endRecurrence(item: PendingItem) {
+    const recorrencia = await encerrarRecorrencia(id, item.recurrenceId!)
+    await reloadPending()
+    notify(`Recorrência encerrada em ${isoToBr(recorrencia.encerrada_em ?? hojeIso())}.`)
   }
 
   async function editPending(item: PendingItem, change: { value: number; date: string }) {
@@ -605,10 +679,12 @@ export default function CostsPage() {
         {tab === 'confirmar' && (
           <ConfirmTab
             items={pending}
-            setItems={setPending}
             onConfirm={confirmPending}
             onEdit={editPending}
             onCancel={cancelPending}
+            onSkip={skipPending}
+            onChangeFuture={changeFuture}
+            onEnd={endRecurrence}
             onToast={notify}
             onPredict={() => setParam('novo', 'previsto')}
           />
@@ -1626,18 +1702,25 @@ export type PendingConfirmation = { value: number; date: string; payment: Pagame
  */
 function ConfirmTab({
   items,
-  setItems,
   onConfirm,
   onEdit,
   onCancel,
+  onSkip,
+  onChangeFuture,
+  onEnd,
   onToast,
   onPredict,
 }: {
   items: PendingItem[]
-  setItems: (updater: (rows: PendingItem[]) => PendingItem[]) => void
   onConfirm: (item: PendingItem, confirmation: PendingConfirmation) => Promise<void>
   onEdit: (item: PendingItem, change: { value: number; date: string }) => Promise<void>
   onCancel: (item: PendingItem) => Promise<void>
+  onSkip: (item: PendingItem) => Promise<void>
+  onChangeFuture: (
+    item: PendingItem,
+    change: { value: number; recurrence: Periodicity },
+  ) => Promise<void>
+  onEnd: (item: PendingItem) => Promise<void>
   onToast: (message: string, action?: ToastState['action'], tone?: ToastState['tone']) => void
   onPredict: () => void
 }) {
@@ -1659,33 +1742,6 @@ function ConfirmTab({
     } finally {
       setBusy(false)
     }
-  }
-
-  function patch(id: string, change: Partial<PendingItem>) {
-    setItems((rows) => rows.map((row) => (row.id === id ? { ...row, ...change } : row)))
-  }
-
-  function nextOccurrence(item: PendingItem): PendingItem {
-    const date = addPeriod(item.date, item.recurrence ?? 'Mensal')
-    return { ...item, id: `${item.id}-${brToIso(date)}`, date, status: 'ativo' }
-  }
-
-  function skip(item: PendingItem) {
-    const next = nextOccurrence(item)
-    setItems((rows) => [
-      ...rows.map((row) => (row.id === item.id ? { ...row, status: 'pulado' as const } : row)),
-      next,
-    ])
-    setDialog(null)
-    onToast(`${item.title} de ${shortDate(item.date)} pulada. A próxima ficou prevista para ${next.date}.`, {
-      label: 'Desfazer',
-      onClick: () =>
-        setItems((rows) =>
-          rows
-            .filter((row) => row.id !== next.id)
-            .map((row) => (row.id === item.id ? { ...row, status: 'ativo' as const } : row)),
-        ),
-    })
   }
 
   const visible = items
@@ -1836,7 +1892,13 @@ function ConfirmTab({
               <Button variant="ghost" onClick={() => setDialog(null)}>
                 Voltar
               </Button>
-              <Button icon={<SkipForward aria-hidden="true" />} onClick={() => skip(dialog.item)}>
+              <Button
+                icon={<SkipForward aria-hidden="true" />}
+                disabled={busy}
+                onClick={() =>
+                  run(() => onSkip(dialog.item), 'Não foi possível pular agora. Tente de novo.')
+                }
+              >
                 Pular desta vez
               </Button>
             </div>
@@ -1863,15 +1925,13 @@ function ConfirmTab({
               <Button
                 variant="danger"
                 icon={<CalendarX aria-hidden="true" />}
-                onClick={() => {
-                  const item = dialog.item
-                  patch(item.id, { status: 'encerrado', endedOn: TODAY })
-                  setDialog(null)
-                  onToast(`Recorrência encerrada em ${TODAY}.`, {
-                    label: 'Desfazer',
-                    onClick: () => patch(item.id, { status: 'ativo', endedOn: undefined }),
-                  })
-                }}
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    () => onEnd(dialog.item),
+                    'Não foi possível encerrar agora. Tente de novo.',
+                  )
+                }
               >
                 Encerrar recorrência
               </Button>
@@ -1931,11 +1991,16 @@ function ConfirmTab({
           item={dialog.item}
           mode="future"
           onClose={() => setDialog(null)}
-          onSave={(change) => {
-            patch(dialog.item.id, change)
-            setDialog(null)
-            onToast('Próximas ocorrências alteradas. O que já foi confirmado não mudou.')
-          }}
+          onSave={(change) =>
+            run(
+              () =>
+                onChangeFuture(dialog.item, {
+                  value: change.value!,
+                  recurrence: change.recurrence!,
+                }),
+              'Não foi possível alterar agora. Tente de novo.',
+            )
+          }
         />
       )}
     </div>

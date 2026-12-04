@@ -4,6 +4,7 @@ import { ApiError } from "@/shared/api/client";
 import {
   alterarCategoriaAtiva,
   alterarPagamento,
+  alterarRecorrencia,
   baixarFotoDaNota,
   cancelarPrevisto,
   confirmarPrevisto,
@@ -11,6 +12,7 @@ import {
   editarCusto,
   editarNota,
   editarPrevisto,
+  encerrarRecorrencia,
   estornarCusto,
   excluirCategoria,
   excluirNota,
@@ -18,10 +20,11 @@ import {
   listarCustos,
   listarNotas,
   listarPrevistos,
+  pularPrevisto,
   renomearCategoria,
 } from "@/features/costs/api";
 import { listarRegistros } from "@/features/herd/api";
-import { demoParaRegistro } from "@/test/fakes";
+import { demoParaRegistro, previstosDemo } from "@/test/fakes";
 import { getRecord } from "@/shared/demo/data";
 import { renderRoute } from "@/test/renderRoute";
 
@@ -282,18 +285,19 @@ describe("Custos — previstos (A6: RF14, RN11)", () => {
   it("lista os previstos da API, sem os cancelados, com a contagem na aba", async () => {
     await abrirAConfirmar();
 
-    expect(screen.getByRole("tab", { name: /a confirmar/i })).toHaveTextContent("A confirmar2");
+    expect(screen.getByRole("tab", { name: /a confirmar/i })).toHaveTextContent("A confirmar3");
     expect(cartao("Ração mensal").getByText("Previsto avulso", { exact: false })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Manutenção do curral" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Vermífugo" })).not.toBeInTheDocument();
-    // Pular e encerrar são da recorrência (A7).
-    expect(screen.queryByRole("button", { name: /pular desta vez/i })).not.toBeInTheDocument();
+    // Pular e encerrar são só do previsto recorrente (A7).
+    expect(cartao("Ração mensal").queryByRole("button", { name: /pular desta vez/i })).not.toBeInTheDocument();
+    expect(cartao("Sal mineral").getByText(/recorrente · mensal/i)).toBeInTheDocument();
   });
 
   it("Mostrar cancelados revela o cancelado no histórico", async () => {
     const { user } = await abrirAConfirmar();
 
-    await user.click(screen.getByRole("checkbox", { name: "Mostrar cancelados" }));
+    await user.click(screen.getByRole("checkbox", { name: "Mostrar pulados, cancelados e encerrados" }));
 
     expect(cartao("Vermífugo").getByText("Cancelado")).toBeInTheDocument();
     expect(cartao("Vermífugo").queryByRole("button", { name: /confirmar/i })).not.toBeInTheDocument();
@@ -315,8 +319,8 @@ describe("Custos — previstos (A6: RF14, RN11)", () => {
     await user.type(modal.getByLabelText("Data prevista"), "2026-11-20");
     await user.selectOptions(modal.getByLabelText("Categoria"), "Suplementos");
     await user.selectOptions(modal.getByLabelText("Destino"), "Lote Bezerros Sul");
-    // Sem a recorrência (A7), o previsto é avulso.
-    expect(modal.queryByLabelText("Repetir")).not.toBeInTheDocument();
+    // Sem marcar "Repetir" (A7), o previsto é avulso.
+    expect(modal.getByLabelText("Repetir")).not.toBeChecked();
     await user.click(modal.getByRole("button", { name: "Lançar previsto" }));
 
     expect(modal.getByLabelText("Data prevista")).toHaveAccessibleDescription("A data prevista precisa ser futura");
@@ -333,6 +337,7 @@ describe("Custos — previstos (A6: RF14, RN11)", () => {
       valor: "300.00",
       data_prevista: "2026-11-30",
       fornecedor: null,
+      periodicidade: null,
     });
     expect(await screen.findByText(/previsto lançado para 30\/11\/2026/i)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -431,6 +436,146 @@ describe("Custos — previstos (A6: RF14, RN11)", () => {
     expect(racao.getByText(/lote vendido/i)).toBeInTheDocument();
     expect(racao.queryByRole("button", { name: "Confirmar" })).not.toBeInTheDocument();
     expect(racao.getByRole("button", { name: /cancelar previsto/i })).toBeInTheDocument();
+  });
+});
+
+describe("Custos — recorrência (A7: RF13, RN14)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function abrirAConfirmar() {
+    const tela = await abrir("?aba=confirmar");
+    await screen.findByText(/previstos só entram no custo depois que você confirma/i);
+    return tela;
+  }
+
+  function sal() {
+    return within(screen.getByRole("heading", { name: "Sal mineral" }).closest("article") as HTMLElement);
+  }
+
+  it("o previsto recorrente pula, altera as próximas e encerra; não se cancela", async () => {
+    await abrirAConfirmar();
+
+    expect(sal().getByRole("button", { name: /pular desta vez/i })).toBeInTheDocument();
+    expect(sal().getByRole("button", { name: /alterar próximas ocorrências/i })).toBeInTheDocument();
+    expect(sal().getByRole("button", { name: /encerrar recorrência/i })).toBeInTheDocument();
+    expect(sal().queryByRole("button", { name: /cancelar previsto/i })).not.toBeInTheDocument();
+  });
+
+  it("pular desta vez grava na API e mostra o seguinte", async () => {
+    const { user } = await abrirAConfirmar();
+
+    await user.click(sal().getByRole("button", { name: /pular desta vez/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Pular desta vez?" }));
+    expect(modal.getByText(/a próxima continua prevista para 05\/01\/2027/i)).toBeInTheDocument();
+    await user.click(modal.getByRole("button", { name: /pular desta vez/i }));
+
+    expect(pularPrevisto).toHaveBeenCalledWith("baixada", 24);
+    expect(
+      await screen.findByText("Sal mineral de 05/12 pulada. A próxima ficou prevista para 05/01/2027."),
+    ).toBeInTheDocument();
+    expect(sal().getByText("05/01")).toBeInTheDocument();
+  });
+
+  it("alterar as próximas ocorrências muda valor e periodicidade na API", async () => {
+    vi.mocked(listarPrevistos)
+      .mockImplementationOnce(async () => previstosDemo.map((custo) => ({ ...custo })))
+      .mockImplementationOnce(async () =>
+        previstosDemo.map((custo) => (custo.id === 24 ? { ...custo, valor: "450.00" } : { ...custo })),
+      );
+    const { user } = await abrirAConfirmar();
+
+    await user.click(sal().getByRole("button", { name: /alterar próximas ocorrências/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Alterar próximas ocorrências" }));
+    await user.clear(modal.getByLabelText("Novo valor"));
+    await user.type(modal.getByLabelText("Novo valor"), "450,00");
+    await user.selectOptions(modal.getByLabelText("Periodicidade"), "Bimestral");
+    await user.click(modal.getByRole("button", { name: "Salvar" }));
+
+    expect(alterarRecorrencia).toHaveBeenCalledWith("baixada", 7, {
+      valor: "450.00",
+      periodicidade: "bimestral",
+    });
+    expect(await screen.findByText(/próximas ocorrências alteradas/i)).toBeInTheDocument();
+    expect(sal().getByText("R$ 450,00")).toBeInTheDocument();
+  });
+
+  it("encerrar a recorrência tira o pendente da lista", async () => {
+    vi.mocked(listarPrevistos)
+      .mockImplementationOnce(async () => previstosDemo.map((custo) => ({ ...custo })))
+      .mockImplementationOnce(async () =>
+        previstosDemo.map((custo) =>
+          custo.id === 24
+            ? { ...custo, estornado_em: "2026-11-20T12:00:00Z", situacao_previsto: "encerrado" as const }
+            : { ...custo },
+        ),
+      );
+    const { user } = await abrirAConfirmar();
+
+    await user.click(sal().getByRole("button", { name: /encerrar recorrência/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Encerrar recorrência?" }));
+    await user.click(modal.getByRole("button", { name: /encerrar recorrência/i }));
+
+    expect(encerrarRecorrencia).toHaveBeenCalledWith("baixada", 7);
+    expect(await screen.findByText("Recorrência encerrada em 20/11/2026.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sal mineral" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /mostrar pulados/i }));
+    expect(sal().getByText("Encerrada em 20/11/2026")).toBeInTheDocument();
+  });
+
+  it("confirmar o recorrente lê a lista de novo e avisa o próximo", async () => {
+    vi.mocked(listarPrevistos)
+      .mockImplementationOnce(async () => previstosDemo.map((custo) => ({ ...custo })))
+      .mockImplementationOnce(async () => [
+        ...previstosDemo.filter((custo) => custo.id !== 24),
+        { ...previstosDemo.find((custo) => custo.id === 24)!, id: 701, data_compra: "2027-01-05" },
+      ]);
+    const { user } = await abrirAConfirmar();
+
+    await user.click(sal().getByRole("button", { name: "Confirmar" }));
+    const modal = within(await screen.findByRole("dialog", { name: "Confirmar Sal mineral" }));
+    await user.click(modal.getByRole("button", { name: "Confirmar" }));
+
+    expect(confirmarPrevisto).toHaveBeenCalledWith("baixada", 24, expect.anything());
+    expect(
+      await screen.findByText(/confirmado\. .* o próximo ficou previsto para 05\/01\/2027/i),
+    ).toBeInTheDocument();
+    expect(sal().getByText("05/01")).toBeInTheDocument();
+  });
+
+  it("Repetir lança o previsto como o primeiro de uma recorrência", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(
+      ["lote-safra-24"].map((slug) => ({ ...demoParaRegistro(getRecord(slug)!), id: "7" })),
+    );
+    const { user } = await abrir("?novo=previsto");
+    const modal = within(await screen.findByRole("dialog", { name: "Lançar previsto" }));
+    await modal.findByRole("option", { name: "Lote Safra 24" });
+
+    await user.type(modal.getByLabelText("Descrição"), "Sal mineral");
+    await user.type(modal.getByLabelText("Valor previsto"), "400,00");
+    await user.type(modal.getByLabelText("Data prevista"), "2026-12-05");
+    await user.selectOptions(modal.getByLabelText("Categoria"), "Suplementos");
+    await user.click(modal.getByLabelText("Repetir"));
+    await user.selectOptions(modal.getByLabelText("Periodicidade"), "Trimestral");
+    await user.click(modal.getByRole("button", { name: "Lançar previsto" }));
+
+    expect(lancarPrevisto).toHaveBeenCalledWith("baixada", expect.objectContaining({ periodicidade: "trimestral" }));
+  });
+
+  it("o lançamento mostra a recorrência de onde veio", async () => {
+    vi.mocked(listarCustos).mockImplementationOnce(async () => [
+      { ...(await vi.mocked(listarCustos).getMockImplementation()!("baixada"))[0], periodicidade: "mensal", recorrencia_id: 7 },
+    ]);
+    const { user } = await abrir();
+
+    await user.click(await screen.findByRole("button", { name: /sal mineral/i }));
+
+    expect(await screen.findByText("Mensal")).toBeInTheDocument();
   });
 });
 

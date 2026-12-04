@@ -9,6 +9,9 @@ import type {
   DadosDoRegistroApi,
   EdicaoDeCustoApi,
   EdicaoDePrevistoApi,
+  EdicaoDeRecorrenciaApi,
+  PuloApi,
+  RecorrenciaApi,
   EdicaoDeNotaApi,
   NotaApi,
   NotaCriadaApi,
@@ -306,7 +309,11 @@ export const categoriasDemo: CategoriaApi[] = [
 ];
 
 function custoDemo(dados: Partial<CustoApi> & Pick<CustoApi, "id" | "descricao" | "valor">): CustoApi {
+  const previsto = dados.natureza === "previsto";
   return {
+    recorrencia_id: null,
+    periodicidade: null,
+    situacao_previsto: previsto ? (dados.estornado_em ? "cancelado" : "pendente") : null,
     natureza: "realizado",
     data_compra: "2026-11-05",
     categoria_id: 1,
@@ -418,7 +425,39 @@ export const previstosDemo: CustoApi[] = [
     data_pagamento: null,
     estornado_em: "2026-11-19T12:00:00Z",
   }),
+  custoDemo({
+    id: 24,
+    natureza: "previsto",
+    descricao: "Sal mineral",
+    valor: "400.00",
+    data_compra: "2026-12-05",
+    categoria_id: 3,
+    categoria: "Suplementos",
+    situacao_pagamento: null,
+    data_pagamento: null,
+    recorrencia_id: 7,
+    periodicidade: "mensal",
+  }),
 ];
+
+/** A recorrência do sal mineral (A7): o previsto 24 é o pendente. */
+export function recorrenciaDemo(): RecorrenciaApi {
+  return {
+    id: 7,
+    descricao: "Sal mineral",
+    valor: "400.00",
+    periodicidade: "mensal",
+    proxima_data: "2026-12-05",
+    ativa: true,
+    encerrada_em: null,
+    categoria_id: 3,
+    categoria: "Suplementos",
+    fornecedor: "Agropecuária Ponte Nova",
+    registro_id: 0,
+    registro: "Lote Safra 24",
+    previsto_id: 24,
+  };
+}
 
 /** Notas da Fazenda da Baixada: uma com lançamento ativo (o sal mineral) e uma sem. */
 export const notasDemo: NotaApi[] = [
@@ -528,6 +567,7 @@ export function fakeCostsApi() {
     cancelarPrevisto: vi.fn(async (_p: string, id: number) => ({
       ...previstosDemo.find((custo) => custo.id === id)!,
       estornado_em: "2026-11-20T12:00:00Z",
+      situacao_previsto: "cancelado" as const,
     })),
     confirmarPrevisto: vi.fn(async (_p: string, id: number, dados: ConfirmacaoApi): Promise<CustoApi> => ({
       ...previstosDemo.find((custo) => custo.id === id)!,
@@ -538,6 +578,24 @@ export function fakeCostsApi() {
       data_vencimento: dados.pagamento.data_vencimento ?? null,
       data_pagamento:
         dados.pagamento.situacao === "pago" ? (dados.pagamento.data_pagamento ?? dados.data_compra) : null,
+    })),
+    pularPrevisto: vi.fn(async (_p: string, id: number): Promise<PuloApi> => {
+      const custo = previstosDemo.find((item) => item.id === id)!;
+      return {
+        pulado: { ...custo, estornado_em: "2026-11-20T12:00:00Z", situacao_previsto: "pulado" },
+        seguinte: { ...custo, id: 700, data_compra: "2027-01-05" },
+      };
+    }),
+    listarRecorrencias: vi.fn(async () => [recorrenciaDemo()]),
+    alterarRecorrencia: vi.fn(async (_p: string, _id: number, dados: EdicaoDeRecorrenciaApi) => ({
+      ...recorrenciaDemo(),
+      ...dados,
+    })),
+    encerrarRecorrencia: vi.fn(async () => ({
+      ...recorrenciaDemo(),
+      ativa: false,
+      encerrada_em: "2026-11-20",
+      previsto_id: null,
     })),
     baixarFotoDaNota: vi.fn(async () => new Blob(["foto"], { type: "image/jpeg" })),
     registrarNota: vi.fn(

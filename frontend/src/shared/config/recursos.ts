@@ -21,7 +21,7 @@ export const recursos = {
   edicaoDosAnimais: false, // A3: dados individuais na edição, em massa e seleção
   movimentacoes: false, // A4: movimentações, histórico e atividade recente do lote
   custosPrevistos: true, // A6: Lançar previsto e aba A confirmar
-  recorrencia: false, // A7
+  recorrencia: true, // A7
   projecaoDeSaidas: false, // A8
   filtrosDeCustos: false, // A9: período, fornecedor, pagamento e destino
   sugestaoPorFornecedor: false, // A12

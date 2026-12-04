@@ -6,6 +6,7 @@ import type {
   CustoApi,
   EdicaoDePrevistoApi,
   EdicaoDeCustoApi,
+  EdicaoDeRecorrenciaApi,
   EdicaoDeNotaApi,
   FornecedorApi,
   NotaApi,
@@ -13,6 +14,8 @@ import type {
   NovaNotaApi,
   NovoPrevistoApi,
   PagamentoApi,
+  PuloApi,
+  RecorrenciaApi,
 } from "@/shared/api/contracts";
 
 const base = (propriedadeId: string) => `/properties/${encodeURIComponent(propriedadeId)}`;
@@ -140,6 +143,37 @@ export function confirmarPrevisto(
   return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs/${custoId}/confirmacao`, {
     method: "POST",
     body: confirmacao,
+  });
+}
+
+/** RN14: o previsto da recorrência sai de A confirmar e o seguinte é gerado. */
+export function pularPrevisto(propriedadeId: string, custoId: number): Promise<PuloApi> {
+  return apiClient<PuloApi>(`${base(propriedadeId)}/planned-costs/${custoId}/pulo`, {
+    method: "POST",
+  });
+}
+
+// Recorrências (RF13, RN14; A7) -------------------------------------------------------
+
+export function listarRecorrencias(propriedadeId: string): Promise<RecorrenciaApi[]> {
+  return apiClient<RecorrenciaApi[]>(`${base(propriedadeId)}/recurrences?incluir_encerradas=true`);
+}
+
+/** RN14: muda o previsto pendente e as próximas ocorrências, nunca os realizados. */
+export function alterarRecorrencia(
+  propriedadeId: string,
+  recorrenciaId: number,
+  dados: EdicaoDeRecorrenciaApi,
+): Promise<RecorrenciaApi> {
+  return apiClient<RecorrenciaApi>(`${base(propriedadeId)}/recurrences/${recorrenciaId}`, {
+    method: "PATCH",
+    body: dados,
+  });
+}
+
+export function encerrarRecorrencia(propriedadeId: string, recorrenciaId: number): Promise<RecorrenciaApi> {
+  return apiClient<RecorrenciaApi>(`${base(propriedadeId)}/recurrences/${recorrenciaId}/encerramento`, {
+    method: "POST",
   });
 }
 

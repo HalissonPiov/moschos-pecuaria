@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { CalendarClock, Info } from 'lucide-react'
 import { Button, Field, Modal, StateView } from '@/shared/ui/UI'
 import { ApiError } from '@/shared/api/client'
-import type { CategoriaApi } from '@/shared/api/contracts'
+import type { CategoriaApi, PeriodicidadeApi } from '@/shared/api/contracts'
 import { listarCategorias, listarFornecedores } from '@/features/costs/api'
 import { listarRegistros } from '@/features/herd/api'
 import { hojeIso } from '@/features/herd/model'
@@ -24,6 +24,16 @@ export const periodicities = [
   'Anual',
 ] as const
 export type Periodicity = (typeof periodicities)[number]
+
+/** "mensal" → "Mensal" (RF13, A7). */
+export function periodicityFromApi(value: PeriodicidadeApi): Periodicity {
+  return (value.charAt(0).toUpperCase() + value.slice(1)) as Periodicity
+}
+
+/** "Mensal" → "mensal". */
+export function periodicityToApi(value: Periodicity): PeriodicidadeApi {
+  return value.toLowerCase() as PeriodicidadeApi
+}
 
 /** "dd/mm/aaaa" → "aaaa-mm-dd" (valor de input type=date). */
 export function brToIso(value: string) {
@@ -49,7 +59,10 @@ function formatDate(date: Date) {
   return `${day}/${month}/${date.getFullYear()}`
 }
 
-/** Próxima data de uma recorrência ("dd/mm/aaaa"). */
+/**
+ * Próxima data de uma recorrência ("dd/mm/aaaa"), como a API calcula (A7): sem o dia no mês de
+ * destino, vale o último dia do mês (31/01 mensal vira 28/02).
+ */
 export function addPeriod(value: string, periodicity: string) {
   const date = parseBrDate(value)
   const months: Record<string, number> = {
@@ -61,7 +74,13 @@ export function addPeriod(value: string, periodicity: string) {
   }
   if (periodicity === 'Semanal') date.setDate(date.getDate() + 7)
   else if (periodicity === 'Quinzenal') date.setDate(date.getDate() + 15)
-  else date.setMonth(date.getMonth() + (months[periodicity] ?? 1))
+  else {
+    const day = date.getDate()
+    date.setDate(1)
+    date.setMonth(date.getMonth() + (months[periodicity] ?? 1))
+    const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+    date.setDate(Math.min(day, lastDay))
+  }
   return formatDate(date)
 }
 
@@ -101,7 +120,7 @@ type Destination = { id: string; name: string }
 
 /**
  * RF14 (A6): lança um custo previsto. Lotes, animais, categorias e fornecedores vêm da API.
- * "Repetir" é da recorrência (A7) e fica oculto até lá.
+ * Com "Repetir" (RF13, A7), o previsto é o primeiro de uma recorrência.
  */
 export default function PredictedCostModal({
   propertyId,

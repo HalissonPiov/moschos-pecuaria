@@ -204,9 +204,25 @@ export type CustoApi = {
   criado_em: string;
   /** Lote vendido: o custo fica somente leitura (RN05). */
   bloqueado: boolean;
+  /** Recorrência de onde o custo veio (RF13, A7). */
+  recorrencia_id: number | null;
+  periodicidade: PeriodicidadeApi | null;
+  /** Só no previsto: o "encerrado" é o último de uma recorrência encerrada (A7). */
+  situacao_previsto: SituacaoDoPrevisto | null;
 };
 
 export type NaturezaCusto = "previsto" | "realizado";
+
+export type SituacaoDoPrevisto = "pendente" | "pulado" | "cancelado" | "encerrado";
+
+export type PeriodicidadeApi =
+  | "semanal"
+  | "quinzenal"
+  | "mensal"
+  | "bimestral"
+  | "trimestral"
+  | "semestral"
+  | "anual";
 
 export type SituacaoPagamento = "a_pagar" | "pago";
 
@@ -223,6 +239,8 @@ export type ItemDaCompraApi = {
   descricao: string;
   valor: string;
   pagamento?: PagamentoApi | null;
+  /** RF13 (A7): sem a próxima data, vale a da compra mais um período. */
+  recorrencia?: { periodicidade: PeriodicidadeApi; proxima_data?: string | null } | null;
 };
 
 /** RN08: uma compra com um ou mais itens; cada item vira um custo no seu registro. */
@@ -244,6 +262,8 @@ export type NovoPrevistoApi = {
   valor: string;
   data_prevista: string;
   fornecedor?: string | null;
+  /** RF13 (A7): o previsto é o primeiro de uma recorrência. */
+  periodicidade?: PeriodicidadeApi | null;
 };
 
 export type EdicaoDePrevistoApi = {
@@ -255,6 +275,30 @@ export type EdicaoDePrevistoApi = {
 
 /** Valor e data efetivos (RN11) e a situação de pagamento (RF15). */
 export type ConfirmacaoApi = { valor: string; data_compra: string; pagamento: PagamentoApi };
+
+/** O previsto pulado e o seguinte, gerado na próxima data (RN14). */
+export type PuloApi = { pulado: CustoApi; seguinte: CustoApi };
+
+// Recorrências (RF13, RN14; A7) -------------------------------------------------------
+
+export type RecorrenciaApi = {
+  id: number;
+  descricao: string;
+  valor: string;
+  periodicidade: PeriodicidadeApi;
+  /** Data do previsto pendente, ou do próximo a gerar. */
+  proxima_data: string;
+  ativa: boolean;
+  encerrada_em: string | null;
+  categoria_id: number;
+  categoria: string;
+  fornecedor: string | null;
+  registro_id: number;
+  registro: string;
+  previsto_id: number | null;
+};
+
+export type EdicaoDeRecorrenciaApi = { valor: string; periodicidade: PeriodicidadeApi };
 
 // Notas fiscais com foto (RF09, RN08, RNF06, ADR 0006) -------------------------------
 
