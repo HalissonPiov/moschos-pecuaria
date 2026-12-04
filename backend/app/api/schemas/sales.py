@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from app.application.sales.simulacao import NovaSimulacao, Simulacao
 from app.domain.sales.regras import resultado_da_venda
 from app.infrastructure.database.models import Comprador
 from app.infrastructure.repositories.vendas import VendaDetalhada
@@ -116,3 +117,91 @@ class CompradorOut(BaseModel):
     @classmethod
     def de(cls, comprador: Comprador) -> "CompradorOut":
         return cls(id=comprador.id, nome=comprador.nome)
+
+
+# Simulação de venda (RF28, RN29; A10) ------------------------------------------------
+
+
+class SimulacaoIn(BaseModel):
+    """RF28: o mesmo cenário da venda, mais a data futura e as despesas em %."""
+
+    quantidade: Annotated[int, Field(ge=1)]
+    preco_arroba: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)]
+    data_venda: date
+    peso_vivo_kg: Positivo | None = None
+    arrobas_carcaca: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)] | None = None
+    rendimento_pct: (
+        Annotated[Decimal, Field(gt=0, le=100, max_digits=5, decimal_places=2)] | None
+    ) = None
+    despesas: Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)] = Decimal(0)
+    despesas_pct: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)] = Decimal(
+        0
+    )
+
+    @model_validator(mode="after")
+    def uma_forma_de_pesar(self) -> "SimulacaoIn":
+        if (self.peso_vivo_kg is None) == (self.arrobas_carcaca is None):
+            raise ValueError("Informe o peso vivo total ou as arrobas de carcaça, um dos dois.")
+        return self
+
+    def para_dominio(self) -> NovaSimulacao:
+        return NovaSimulacao(
+            quantidade=self.quantidade,
+            preco_arroba=self.preco_arroba,
+            data_venda=self.data_venda,
+            peso_vivo_kg=self.peso_vivo_kg,
+            arrobas_carcaca=self.arrobas_carcaca,
+            rendimento_pct=self.rendimento_pct,
+            despesas=self.despesas,
+            despesas_pct=self.despesas_pct,
+        )
+
+
+class SimulacaoOut(BaseModel):
+    """RN29: estimativa; nada é gravado."""
+
+    estimativa: bool = True
+    registro_id: int
+    registro: str
+    saldo: int
+    quantidade: int
+    data_venda: date
+    arrobas: Decimal
+    rendimento_pct: Decimal | None
+    preco_arroba: Decimal
+    receita: Decimal
+    custo_previsto: Decimal = Field(
+        description="Previstos e ocorrências estimadas das recorrências até a data (A6 a A8)."
+    )
+    previstos: int = Field(description="Quantos previstos e estimados entraram no custo.")
+    custo_alocado: Decimal = Field(description="RN17, com os previstos até a data.")
+    custo_por_cabeca: Decimal
+    despesas: Decimal = Field(description="Despesas em reais mais as em % da receita.")
+    margem_bruta: Decimal
+    margem_liquida: Decimal
+    custo_por_arroba: Decimal
+    ponto_de_equilibrio: Decimal
+
+    @classmethod
+    def de(cls, s: Simulacao) -> "SimulacaoOut":
+        r = s.resultado
+        return cls(
+            registro_id=s.registro_id,
+            registro=s.registro,
+            saldo=s.saldo,
+            quantidade=s.quantidade,
+            data_venda=s.data_venda,
+            arrobas=s.arrobas,
+            rendimento_pct=s.rendimento_pct,
+            preco_arroba=s.preco_arroba,
+            receita=r.receita,
+            custo_previsto=s.custo_previsto,
+            previstos=s.previstos,
+            custo_alocado=s.custo_alocado,
+            custo_por_cabeca=r.custo_por_cabeca,
+            despesas=s.despesas,
+            margem_bruta=r.margem_bruta,
+            margem_liquida=r.margem_liquida,
+            custo_por_arroba=r.custo_por_arroba,
+            ponto_de_equilibrio=r.ponto_de_equilibrio,
+        )

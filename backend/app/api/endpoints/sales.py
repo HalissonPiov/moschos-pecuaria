@@ -7,7 +7,7 @@ from fastapi import APIRouter, Path, status
 
 from app.api.deps import CurrentMembership, DbSession
 from app.api.erros import executar
-from app.api.schemas.sales import CompradorOut, VendaIn, VendaOut
+from app.api.schemas.sales import CompradorOut, SimulacaoIn, SimulacaoOut, VendaIn, VendaOut
 from app.application.sales.casos_de_uso import (
     NovaVenda,
     editar_venda,
@@ -16,6 +16,7 @@ from app.application.sales.casos_de_uso import (
     listar_vendas,
     registrar_venda,
 )
+from app.application.sales.simulacao import simular_venda
 
 router = APIRouter(prefix="/properties/{property_id}")
 
@@ -88,3 +89,16 @@ def update_sale(sale_id: Id, dados: VendaIn, membro: CurrentMembership, db: DbSe
 )
 def reverse_sale(sale_id: Id, membro: CurrentMembership, db: DbSession) -> VendaOut:
     return VendaOut.de(executar(lambda: estornar_venda(db, membro.propriedade.id, sale_id)))
+
+
+@router.post(
+    "/records/{record_id}/sale-simulations",
+    summary="Simula uma venda e estima a margem, sem gravar nada (RF28, RN29)",
+)
+def simulate_sale(
+    record_id: Id, dados: SimulacaoIn, membro: CurrentMembership, db: DbSession
+) -> SimulacaoOut:
+    nova = dados.para_dominio()
+    return SimulacaoOut.de(
+        executar(lambda: simular_venda(db, membro.propriedade.id, record_id, nova, _hoje()))
+    )
