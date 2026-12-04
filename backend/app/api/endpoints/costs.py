@@ -1,4 +1,5 @@
-"""Custos da propriedade ativa: categorias, fornecedores, compras e lançamentos (ADR 0002)."""
+"""Custos da propriedade ativa: categorias, fornecedores, compras, lançamentos, previstos e
+recorrências (ADR 0002)."""
 
 from datetime import UTC, date, datetime
 from typing import Annotated
@@ -16,9 +17,12 @@ from app.api.schemas.costs import (
     CustoIn,
     CustoOut,
     EdicaoDePrevistoIn,
+    EdicaoDeRecorrenciaIn,
     FornecedorOut,
     PagamentoIn,
     PrevistoIn,
+    PuloOut,
+    RecorrenciaOut,
 )
 from app.application.costs.casos_de_uso import (
     DadosDoCusto,
@@ -41,6 +45,12 @@ from app.application.costs.previstos import (
     editar_previsto,
     lancar_previsto,
     listar_previstos,
+    pular_previsto,
+)
+from app.application.costs.recorrencias import (
+    alterar_recorrencia,
+    encerrar_recorrencia,
+    listar_recorrencias,
 )
 
 router = APIRouter(prefix="/properties/{property_id}")
@@ -238,4 +248,60 @@ def confirm_planned_cost(
                 db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
             )
         )
+    )
+
+
+@router.post(
+    "/planned-costs/{cost_id}/pulo",
+    summary="Pula a ocorrência de uma recorrência; o previsto seguinte é gerado (RN14)",
+)
+def skip_planned_cost(cost_id: Id, membro: CurrentMembership, db: DbSession) -> PuloOut:
+    pulado, seguinte = executar(lambda: pular_previsto(db, membro.propriedade.id, cost_id))
+    return PuloOut(pulado=CustoOut.de(pulado), seguinte=CustoOut.de(seguinte))
+
+
+# Recorrências (RF13, RN14; A7) --------------------------------------------------
+
+
+@router.get("/recurrences", summary="Lista as recorrências, de um registro ou de todos")
+def list_recurrences(
+    membro: CurrentMembership,
+    db: DbSession,
+    registro_id: int | None = None,
+    incluir_encerradas: bool = False,
+) -> list[RecorrenciaOut]:
+    return [
+        RecorrenciaOut.de(item)
+        for item in listar_recorrencias(
+            db,
+            membro.propriedade.id,
+            registro_id=registro_id,
+            incluir_encerradas=incluir_encerradas,
+        )
+    ]
+
+
+@router.patch(
+    "/recurrences/{recurrence_id}",
+    summary="Altera o valor e a periodicidade das próximas ocorrências (RN14)",
+)
+def update_recurrence(
+    recurrence_id: Id, dados: EdicaoDeRecorrenciaIn, membro: CurrentMembership, db: DbSession
+) -> RecorrenciaOut:
+    return RecorrenciaOut.de(
+        executar(
+            lambda: alterar_recorrencia(
+                db, membro.propriedade.id, recurrence_id, dados.para_dominio()
+            )
+        )
+    )
+
+
+@router.post(
+    "/recurrences/{recurrence_id}/encerramento",
+    summary="Encerra a recorrência: nenhum previsto novo é gerado",
+)
+def end_recurrence(recurrence_id: Id, membro: CurrentMembership, db: DbSession) -> RecorrenciaOut:
+    return RecorrenciaOut.de(
+        executar(lambda: encerrar_recorrencia(db, membro.propriedade.id, recurrence_id, _hoje()))
     )

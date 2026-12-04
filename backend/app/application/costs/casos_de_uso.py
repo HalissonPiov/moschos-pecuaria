@@ -1,4 +1,4 @@
-"""Categorias, compras e custos (RF10, RF11, RF16, RF18, RN05, RN07 a RN10)."""
+"""Categorias, compras e custos (RF10, RF11, RF13, RF16, RF18, RN05, RN07 a RN10)."""
 
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.application.costs.recorrencias import NovaRecorrencia, criar_recorrencia, primeira_data
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 from app.application.sales.casos_de_uso import recalcular_custo_alocado
 from app.domain.costs.enums import NaturezaCusto, SituacaoPagamento
@@ -116,6 +117,8 @@ class ItemDaCompra:
     valor: Decimal
     pagamento: Pagamento | None = None
     """RF15 (A2). Sem pagamento, a situação fica não informada."""
+    recorrencia: NovaRecorrencia | None = None
+    """RF13 (A7). Com recorrência, a compra se repete e gera o primeiro previsto."""
 
 
 @dataclass(frozen=True)
@@ -184,30 +187,35 @@ def preparar_custos(
         else None
     )
     custos = []
+    recorrencias: list[tuple[Custo, NovaRecorrencia, date]] = []
     for item in compra.itens:
         _destino(registros, propriedade_id, item.registro_id)
         categoria = _categoria_ativa(categorias, propriedade_id, item.categoria_id)
         pagamento = (
             _pagamento_valido(item.pagamento, compra.data_compra, hoje) if item.pagamento else None
         )
-        custos.append(
-            Custo(
-                registro_estoque_id=item.registro_id,
-                categoria_custo_id=categoria.id,
-                fornecedor_id=fornecedor.id if fornecedor else None,
-                nota_fiscal_id=nota_fiscal_id,
-                descricao=item.descricao,
-                valor=item.valor,
-                data_compra=compra.data_compra,
-                natureza=NaturezaCusto.REALIZADO,
-                criado_por=usuario_id,
-                situacao_pagamento=pagamento.situacao if pagamento else None,
-                data_vencimento=pagamento.data_vencimento if pagamento else None,
-                data_pagamento=pagamento.data_pagamento if pagamento else None,
-            )
+        custo = Custo(
+            registro_estoque_id=item.registro_id,
+            categoria_custo_id=categoria.id,
+            fornecedor_id=fornecedor.id if fornecedor else None,
+            nota_fiscal_id=nota_fiscal_id,
+            descricao=item.descricao,
+            valor=item.valor,
+            data_compra=compra.data_compra,
+            natureza=NaturezaCusto.REALIZADO,
+            criado_por=usuario_id,
+            situacao_pagamento=pagamento.situacao if pagamento else None,
+            data_vencimento=pagamento.data_vencimento if pagamento else None,
+            data_pagamento=pagamento.data_pagamento if pagamento else None,
         )
+        custos.append(custo)
+        if item.recorrencia is not None:
+            proxima = primeira_data(compra.data_compra, item.recorrencia)
+            recorrencias.append((custo, item.recorrencia, proxima))
     session.add_all(custos)
     session.flush()
+    for custo, nova, proxima in recorrencias:
+        criar_recorrencia(session, custo, nova.periodicidade, proxima)
     for registro_id in {custo.registro_estoque_id for custo in custos}:
         recalcular_custo_alocado(session, registro_id)  # ADR 0004
     return custos

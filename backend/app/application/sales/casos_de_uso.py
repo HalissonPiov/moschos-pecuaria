@@ -20,6 +20,7 @@ from app.domain.sales.regras import (
     venda_travada,
 )
 from app.infrastructure.database.models import Animal, Comprador, RegistroEstoque, Venda
+from app.infrastructure.repositories.custos import RecorrenciaRepository
 from app.infrastructure.repositories.registros import RegistroRepository, RegistroResumo
 from app.infrastructure.repositories.vendas import VendaDetalhada, VendaRepository
 
@@ -29,6 +30,17 @@ SELECAO_MANUAL = (
     "Este lote tem animais com dados individuais: a escolha dos animais vendidos "
     "chega com a seleção manual. Por enquanto, venda o saldo inteiro."
 )
+
+
+def _encerrar_se_vendido(
+    session: Session, propriedade_id: int, registro_id: int, hoje: date
+) -> None:
+    """Venda total (decidido em 04/12): as recorrências do registro acabam, porque ele não
+    recebe mais custos (RN05). Estornar a venda depois não as reabre."""
+    session.flush()
+    resumo = RegistroRepository(session).obter(propriedade_id, registro_id)
+    if resumo is not None and resumo.saldo == 0:
+        RecorrenciaRepository(session).encerrar_do_registro(registro_id, hoje)
 
 
 def recalcular_custo_alocado(session: Session, registro_id: int) -> None:
@@ -151,6 +163,7 @@ def registrar_venda(
         animal.venda_id = venda.id
     try:
         recalcular_custo_alocado(session, registro_id)
+        _encerrar_se_vendido(session, propriedade_id, registro_id, hoje)
         session.commit()
     except Exception:
         session.rollback()
@@ -251,6 +264,7 @@ def editar_venda(
         animal.venda_id = venda.id
     try:
         recalcular_custo_alocado(session, venda.registro_estoque_id)
+        _encerrar_se_vendido(session, propriedade_id, venda.registro_estoque_id, hoje)
         session.commit()
     except Exception:
         session.rollback()

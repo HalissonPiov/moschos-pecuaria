@@ -1,4 +1,4 @@
-"""Custos previstos: lançar, editar, cancelar e confirmar (RF14, RN11; pacote A6).
+"""Custos previstos: lançar, editar, cancelar, pular e confirmar (RF14, RN11; A6 e A7).
 
 O previsto é uma compra que ainda não ocorreu. Ele não entra no custo acumulado nem tem
 situação de pagamento. Ao ser confirmado, vira custo realizado com o valor, a data e o
@@ -18,9 +18,14 @@ from app.application.costs.casos_de_uso import (
     _pagamento_valido,
     _validar_data,
 )
+from app.application.costs.recorrencias import (
+    criar_recorrencia,
+    gerar_proximo,
+    recorrencia_ativa,
+)
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 from app.application.sales.casos_de_uso import recalcular_custo_alocado
-from app.domain.costs.enums import NaturezaCusto
+from app.domain.costs.enums import NaturezaCusto, Periodicidade
 from app.domain.costs.regras import Pagamento, previsto_valido
 from app.infrastructure.database.models import Custo
 from app.infrastructure.repositories.custos import (
@@ -33,6 +38,10 @@ from app.infrastructure.repositories.registros import RegistroRepository
 
 PREVISTO_NAO_ENCONTRADO = "Previsto não encontrado."
 PREVISTO_CANCELADO = "Este previsto foi cancelado e não pode mais mudar."
+PREVISTO_RECORRENTE = (
+    "Este previsto é de uma recorrência: use Pular desta vez ou Encerrar recorrência."
+)
+PREVISTO_AVULSO = "Só o previsto de uma recorrência ativa pode ser pulado. Cancele o avulso."
 
 
 @dataclass(frozen=True)
@@ -43,6 +52,8 @@ class NovoPrevisto:
     valor: Decimal
     data_prevista: date
     fornecedor: str | None = None
+    periodicidade: Periodicidade | None = None
+    """RF13 (A7): com periodicidade, o previsto é o primeiro de uma recorrência."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +100,10 @@ def _pendente(session: Session, propriedade_id: int, custo_id: int) -> Custo:
 def lancar_previsto(
     session: Session, propriedade_id: int, usuario_id: int, novo: NovoPrevisto, hoje: date
 ) -> CustoDetalhado:
-    """RF14: o previsto vai para A confirmar e não muda o custo acumulado (RN11)."""
+    """RF14: o previsto vai para A confirmar e não muda o custo acumulado (RN11).
+
+    Com periodicidade (RF13), ele é o primeiro previsto de uma recorrência nova.
+    """
     _validar_data_prevista(novo.data_prevista, hoje)
     _destino(RegistroRepository(session), propriedade_id, novo.registro_id)
     categoria = _categoria_ativa(CategoriaRepository(session), propriedade_id, novo.categoria_id)
@@ -109,6 +123,9 @@ def lancar_previsto(
         criado_por=usuario_id,
     )
     session.add(custo)
+    session.flush()
+    if novo.periodicidade is not None:
+        criar_recorrencia(session, custo, novo.periodicidade, novo.data_prevista)
     session.commit()
     return _obter(session, propriedade_id, custo.id)
 
@@ -150,9 +167,26 @@ def cancelar_previsto(session: Session, propriedade_id: int, custo_id: int) -> C
     custo = _obter(session, propriedade_id, custo_id).custo
     if custo.estornado_em is not None:
         raise Conflito(None, PREVISTO_CANCELADO)
+    if recorrencia_ativa(session, custo) is not None:
+        raise Conflito(None, PREVISTO_RECORRENTE)
     custo.estornado_em = datetime.now(UTC)
     session.commit()
     return _obter(session, propriedade_id, custo_id)
+
+
+def pular_previsto(
+    session: Session, propriedade_id: int, custo_id: int
+) -> tuple[CustoDetalhado, CustoDetalhado]:
+    """A ocorrência não acontece desta vez: sai de A confirmar sem entrar no custo, e a
+    recorrência continua com o previsto seguinte (RN14). Devolve o pulado e o seguinte."""
+    custo = _pendente(session, propriedade_id, custo_id)
+    recorrencia = recorrencia_ativa(session, custo)
+    if recorrencia is None:
+        raise Conflito(None, PREVISTO_AVULSO)
+    custo.estornado_em = datetime.now(UTC)
+    seguinte = gerar_proximo(session, recorrencia, custo.criado_por)
+    session.commit()
+    return _obter(session, propriedade_id, custo_id), _obter(session, propriedade_id, seguinte.id)
 
 
 def confirmar_previsto(
@@ -162,7 +196,10 @@ def confirmar_previsto(
     confirmacao: Confirmacao,
     hoje: date,
 ) -> CustoDetalhado:
-    """RN11: o previsto passa a realizado com o valor, a data e o pagamento efetivos."""
+    """RN11: o previsto passa a realizado com o valor, a data e o pagamento efetivos.
+
+    Se ele veio de uma recorrência ativa, o previsto seguinte é gerado (RN14).
+    """
     custo = _pendente(session, propriedade_id, custo_id)
     _validar_data(confirmacao.data_compra, hoje)
     pagamento = _pagamento_valido(confirmacao.pagamento, confirmacao.data_compra, hoje)
@@ -173,6 +210,9 @@ def confirmar_previsto(
     custo.data_vencimento = pagamento.data_vencimento
     custo.data_pagamento = pagamento.data_pagamento
     session.flush()
+    recorrencia = recorrencia_ativa(session, custo)
+    if recorrencia is not None:
+        gerar_proximo(session, recorrencia, custo.criado_por)
     recalcular_custo_alocado(session, custo.registro_estoque_id)  # ADR 0004
     session.commit()
     detalhado = CustoRepository(session).obter(propriedade_id, custo_id)

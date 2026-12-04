@@ -6,10 +6,15 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.application.costs.casos_de_uso import ItemDaCompra
 from app.application.costs.previstos import Confirmacao, DadosDoPrevisto, NovoPrevisto
-from app.domain.costs.enums import NaturezaCusto, SituacaoPagamento
-from app.domain.costs.regras import Pagamento
+from app.application.costs.recorrencias import DadosDaRecorrencia, NovaRecorrencia
+from app.domain.costs.enums import NaturezaCusto, Periodicidade, SituacaoPagamento
+from app.domain.costs.regras import Pagamento, SituacaoDoPrevisto, situacao_do_previsto
 from app.infrastructure.database.models import Fornecedor
-from app.infrastructure.repositories.custos import CategoriaComUso, CustoDetalhado
+from app.infrastructure.repositories.custos import (
+    CategoriaComUso,
+    CustoDetalhado,
+    RecorrenciaDetalhada,
+)
 from app.infrastructure.repositories.notas import NotaResumo
 
 
@@ -63,6 +68,16 @@ class PagamentoIn(BaseModel):
         return Pagamento(self.situacao, self.data_vencimento, self.data_pagamento)
 
 
+class RecorrenciaIn(BaseModel):
+    """RF13 (A7): a compra se repete; sem a próxima data, vale a da compra mais um período."""
+
+    periodicidade: Periodicidade
+    proxima_data: date | None = None
+
+    def para_dominio(self) -> NovaRecorrencia:
+        return NovaRecorrencia(self.periodicidade, self.proxima_data)
+
+
 class ItemDaCompraIn(BaseModel):
     registro_id: Annotated[int, Field(gt=0)]
     categoria_id: Annotated[int, Field(gt=0)]
@@ -70,6 +85,9 @@ class ItemDaCompraIn(BaseModel):
     valor: Valor
     pagamento: PagamentoIn | None = Field(
         default=None, description="Sem pagamento, a situação fica não informada."
+    )
+    recorrencia: RecorrenciaIn | None = Field(
+        default=None, description="RF13: a compra se repete e gera o primeiro previsto."
     )
 
     def para_dominio(self) -> ItemDaCompra:
@@ -79,6 +97,7 @@ class ItemDaCompraIn(BaseModel):
             descricao=self.descricao,
             valor=self.valor,
             pagamento=self.pagamento.para_dominio() if self.pagamento else None,
+            recorrencia=self.recorrencia.para_dominio() if self.recorrencia else None,
         )
 
 
@@ -109,6 +128,9 @@ class PrevistoIn(BaseModel):
     fornecedor: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None = (
         None
     )
+    periodicidade: Periodicidade | None = Field(
+        default=None, description="RF13 (A7): o previsto é o primeiro de uma recorrência."
+    )
 
     def para_dominio(self) -> NovoPrevisto:
         return NovoPrevisto(
@@ -118,6 +140,7 @@ class PrevistoIn(BaseModel):
             valor=self.valor,
             data_prevista=self.data_prevista,
             fornecedor=self.fornecedor or None,
+            periodicidade=self.periodicidade,
         )
 
 
@@ -176,6 +199,14 @@ class CustoOut(BaseModel):
             "Lote vendido: o custo fica somente leitura (RN05); o previsto só pode ser cancelado."
         )
     )
+    recorrencia_id: int | None = Field(description="Recorrência de onde o custo veio (A7).")
+    periodicidade: Periodicidade | None
+    situacao_previsto: SituacaoDoPrevisto | None = Field(
+        description=(
+            "Só no previsto: pendente, pulado, cancelado (avulso) ou encerrado (o último de "
+            "uma recorrência encerrada)."
+        )
+    )
 
     @classmethod
     def de(cls, item: CustoDetalhado) -> "CustoOut":
@@ -199,6 +230,68 @@ class CustoOut(BaseModel):
             estornado_em=c.estornado_em,
             criado_em=c.criado_em,
             bloqueado=item.bloqueado,
+            recorrencia_id=c.recorrencia_id,
+            periodicidade=item.periodicidade,
+            situacao_previsto=(
+                situacao_do_previsto(
+                    cancelado=c.estornado_em is not None,
+                    recorrente=c.recorrencia_id is not None,
+                    tem_seguinte=item.tem_seguinte,
+                )
+                if c.natureza is NaturezaCusto.PREVISTO
+                else None
+            ),
+        )
+
+
+class PuloOut(BaseModel):
+    pulado: CustoOut
+    seguinte: CustoOut = Field(description="O previsto seguinte da recorrência (RN14).")
+
+
+# Recorrências (RF13, RN14; A7) --------------------------------------------------
+
+
+class EdicaoDeRecorrenciaIn(BaseModel):
+    valor: Valor
+    periodicidade: Periodicidade
+
+    def para_dominio(self) -> DadosDaRecorrencia:
+        return DadosDaRecorrencia(self.valor, self.periodicidade)
+
+
+class RecorrenciaOut(BaseModel):
+    id: int
+    descricao: str
+    valor: Decimal
+    periodicidade: Periodicidade
+    proxima_data: date = Field(description="Data do previsto pendente, ou do próximo a gerar.")
+    ativa: bool
+    encerrada_em: date | None
+    categoria_id: int
+    categoria: str
+    fornecedor: str | None
+    registro_id: int
+    registro: str
+    previsto_id: int | None = Field(description="Previsto pendente em A confirmar.")
+
+    @classmethod
+    def de(cls, item: RecorrenciaDetalhada) -> "RecorrenciaOut":
+        r = item.recorrencia
+        return cls(
+            id=r.id,
+            descricao=r.descricao,
+            valor=r.valor,
+            periodicidade=r.periodicidade,
+            proxima_data=r.proxima_data,
+            ativa=r.ativa,
+            encerrada_em=r.encerrada_em,
+            categoria_id=r.categoria_custo_id,
+            categoria=item.categoria,
+            fornecedor=item.fornecedor,
+            registro_id=r.registro_estoque_id,
+            registro=item.registro,
+            previsto_id=item.previsto_id,
         )
 
 
