@@ -1,5 +1,11 @@
 import { apiClient } from "@/shared/api/client";
-import type { CompradorApi, NovaVendaApi, VendaApi } from "@/shared/api/contracts";
+import type {
+  CompradorApi,
+  NovaSimulacaoApi,
+  NovaVendaApi,
+  SimulacaoApi,
+  VendaApi,
+} from "@/shared/api/contracts";
 
 const base = (propriedadeId: string) => `/properties/${encodeURIComponent(propriedadeId)}`;
 
@@ -11,6 +17,18 @@ export function registrarVenda(
 ): Promise<VendaApi> {
   return apiClient<VendaApi>(
     `${base(propriedadeId)}/records/${encodeURIComponent(registroId)}/sales`,
+    { method: "POST", body: dados },
+  );
+}
+
+/** RF28 e RN29: estima a margem de uma venda; nada é gravado. */
+export function simularVenda(
+  propriedadeId: string,
+  registroId: string,
+  dados: NovaSimulacaoApi,
+): Promise<SimulacaoApi> {
+  return apiClient<SimulacaoApi>(
+    `${base(propriedadeId)}/records/${encodeURIComponent(registroId)}/sale-simulations`,
     { method: "POST", body: dados },
   );
 }

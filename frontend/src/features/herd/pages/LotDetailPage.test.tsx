@@ -141,8 +141,8 @@ describe("Detalhe do lote: vendas e margens (pacote 7)", () => {
     expect(within(venda).getByText(/custo alocado/i)).toBeInTheDocument();
     expect(within(venda).getByText("Margem líquida")).toBeInTheDocument();
     expect(within(venda).getByText(/animais #32/)).toBeInTheDocument();
-    // Simulador (A10) e ofertas (C2) ficam de fora.
-    expect(screen.queryByRole("button", { name: /simular venda/i })).not.toBeInTheDocument();
+    // O simulador (A10) tem atalho; ofertas (C2) ficam de fora.
+    expect(screen.getByRole("button", { name: /simular venda/i })).toBeInTheDocument();
     expect(screen.queryByText(/oferta de comprador/i)).not.toBeInTheDocument();
   });
 

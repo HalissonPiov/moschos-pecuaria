@@ -146,11 +146,11 @@ describe("Resumo: cotação de referência (pacote 8)", () => {
 });
 
 describe("Resumo: partes de outros pacotes ficam ocultas", () => {
-  it("sem evolução mensal nem simulador (A10)", async () => {
+  it("sem evolução mensal; o atalho do simulador (A10) aparece", async () => {
     await abrirResumo();
 
     expect(screen.queryByRole("heading", { name: "Evolução do custo mensal" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /simular venda/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /simular venda/i })).toBeInTheDocument();
   });
 
   it("“Como calculamos” explica o custo por cabeça com o exemplo de 10 animais", async () => {

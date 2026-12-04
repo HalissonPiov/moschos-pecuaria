@@ -20,7 +20,9 @@ import type {
   NovaNotaApi,
   NovoPrevistoApi,
   NovaPropriedadeApi,
+  NovaSimulacaoApi,
   NovaVendaApi,
+  SimulacaoApi,
   VendaApi,
   CotacaoApi,
   CotacaoRegistradaApi,
@@ -694,6 +696,37 @@ export function demoParaVenda(venda: (typeof sales)[number]): VendaApi {
   };
 }
 
+/** A10: a conta da API em versão simples, para as telas (custo do saldo: R$ 600 por cabeça). */
+export function simulacaoDemo(registroId: string, dados: NovaSimulacaoApi): SimulacaoApi {
+  const rendimento = Number(dados.rendimento_pct ?? 50);
+  const arrobas = dados.arrobas_carcaca ? Number(dados.arrobas_carcaca) : (Number(dados.peso_vivo_kg) * rendimento) / 100 / 15;
+  const receita = arrobas * Number(dados.preco_arroba);
+  const custo = 600 * dados.quantidade;
+  const despesas = Number(dados.despesas) + (receita * Number(dados.despesas_pct)) / 100;
+  const dinheiro = (valor: number) => valor.toFixed(2);
+  return {
+    estimativa: true,
+    registro_id: Number(registroId),
+    registro: "Lote Safra 24",
+    saldo: 7,
+    quantidade: dados.quantidade,
+    data_venda: dados.data_venda,
+    arrobas: dinheiro(arrobas),
+    rendimento_pct: dados.arrobas_carcaca ? null : dinheiro(rendimento),
+    preco_arroba: dados.preco_arroba,
+    receita: dinheiro(receita),
+    custo_previsto: "0.00",
+    previstos: 0,
+    custo_alocado: dinheiro(custo),
+    custo_por_cabeca: "600.00",
+    despesas: dinheiro(despesas),
+    margem_bruta: dinheiro(receita - custo),
+    margem_liquida: dinheiro(receita - custo - despesas),
+    custo_por_arroba: dinheiro(custo / arrobas),
+    ponto_de_equilibrio: dinheiro((custo + despesas) / arrobas),
+  };
+}
+
 export function fakeSalesApi() {
   return {
     listarVendas: vi.fn(async (propriedadeId: string, registroId?: string) => {
@@ -706,6 +739,7 @@ export function fakeSalesApi() {
       { id: 1, nome: "Frigorífico União" },
       { id: 2, nome: "José Carlos" },
     ]),
+    simularVenda: vi.fn(async (_p: string, registroId: string, dados: NovaSimulacaoApi) => simulacaoDemo(registroId, dados)),
     editarVenda: vi.fn(async (_p: string, vendaId: string, dados: NovaVendaApi): Promise<VendaApi> => {
       const venda = sales.map(demoParaVenda).find((item) => String(item.id) === vendaId) ?? demoParaVenda(sales[0]);
       return { ...venda, quantidade: dados.quantidade, preco_arroba: dados.preco_arroba, comprador: dados.comprador };

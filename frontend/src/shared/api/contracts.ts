@@ -412,6 +412,45 @@ export type NovaVendaApi = {
 
 export type CompradorApi = { id: number; nome: string };
 
+// Simulação de venda (RF28, RN29; A10) ------------------------------------------------
+
+export type NovaSimulacaoApi = {
+  quantidade: number;
+  preco_arroba: string;
+  data_venda: string;
+  peso_vivo_kg: string | null;
+  arrobas_carcaca?: string | null;
+  rendimento_pct: string | null;
+  /** Despesas em reais (frete, taxas). */
+  despesas: string;
+  /** Despesas em % da receita (comissão). */
+  despesas_pct: string;
+};
+
+/** RN29: estimativa; nada é gravado. */
+export type SimulacaoApi = {
+  estimativa: true;
+  registro_id: number;
+  registro: string;
+  saldo: number;
+  quantidade: number;
+  data_venda: string;
+  arrobas: string;
+  rendimento_pct: string | null;
+  preco_arroba: string;
+  receita: string;
+  /** Previstos e ocorrências estimadas das recorrências até a data (A6 a A8). */
+  custo_previsto: string;
+  previstos: number;
+  custo_alocado: string;
+  custo_por_cabeca: string;
+  despesas: string;
+  margem_bruta: string;
+  margem_liquida: string;
+  custo_por_arroba: string;
+  ponto_de_equilibrio: string;
+};
+
 // Mercado (RF25, RF27, RN26, RN27) -------------------------------------------
 
 export type CotacaoApi = {

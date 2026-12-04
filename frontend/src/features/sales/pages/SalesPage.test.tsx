@@ -1,7 +1,7 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
-import { editarVenda, estornarVenda, listarVendas, registrarVenda } from "@/features/sales/api";
+import { editarVenda, estornarVenda, listarVendas, registrarVenda, simularVenda } from "@/features/sales/api";
 import { listarCotacoes } from "@/features/market/api";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
@@ -42,7 +42,7 @@ describe("Vendas · registradas (RF22)", () => {
     const venda = await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i });
     expect(listarVendas).toHaveBeenCalledWith("baixada");
     expect(venda).toHaveTextContent("Frigorífico União");
-    expect(screen.getAllByRole("tab").map((aba) => aba.textContent)).toEqual(["Registradas"]);
+    expect(screen.getAllByRole("tab").map((aba) => aba.textContent)).toEqual(["Registradas", "Simulador"]);
     // RN27: a cotação de referência da praça configurada, com a data.
     expect(screen.getByText(/Minas Gerais · R\$ 318,00 \/ @ · registrada em 06\/11\/2026/)).toBeInTheDocument();
   });
@@ -76,11 +76,11 @@ describe("Vendas · registradas (RF22)", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma venda registrada" })).toBeInTheDocument();
   });
 
-  it("simulador (A10) e ofertas (C2) ficam ocultos", async () => {
-    await abrir("?aba=simulador");
+  it("ofertas (C2) ficam ocultas", async () => {
+    await abrir("?aba=ofertas");
 
     expect(screen.getByRole("tab", { name: "Registradas" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByText("Simulação: não altera nenhum dado.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Ofertas" })).not.toBeInTheDocument();
   });
 });
 
@@ -351,13 +351,66 @@ describe("Vendas · preço pelas cotações salvas em Mercado", () => {
   });
 });
 
+describe("Vendas · simulador (A10: RF28, RN29)", () => {
+  async function abrirSimulador(query = "") {
+    const tela = await abrir(`?aba=simulador${query}`);
+    await screen.findByText("Estimativa — não altera os dados.");
+    return tela;
+  }
+
+  it("simula na API com o saldo, o peso, o rendimento e a cotação de referência", async () => {
+    await abrirSimulador();
+
+    await waitFor(() => expect(simularVenda).toHaveBeenCalled());
+    const [propriedade, registro, dados] = vi.mocked(simularVenda).mock.calls[0];
+    expect(propriedade).toBe("baixada");
+    expect(dados).toMatchObject({ preco_arroba: "318.00", data_venda: "2026-12-20", despesas: "0.00", despesas_pct: "0.00" });
+    expect(Number(dados.quantidade)).toBeGreaterThan(0);
+    expect(registro).toBeTruthy();
+    expect(await screen.findByText("Margem líquida · sobre custos diretos")).toBeInTheDocument();
+  });
+
+  it("o preço do atalho de Mercado e a mudança de preço refazem a simulação", async () => {
+    const { user } = await abrirSimulador("&preco=300");
+
+    await waitFor(() =>
+      expect(simularVenda).toHaveBeenLastCalledWith("baixada", expect.anything(), expect.objectContaining({ preco_arroba: "300.00" })),
+    );
+    const preco = screen.getByLabelText("Preço da @");
+    await user.clear(preco);
+    await user.type(preco, "280");
+
+    await waitFor(() =>
+      expect(simularVenda).toHaveBeenLastCalledWith("baixada", expect.anything(), expect.objectContaining({ preco_arroba: "280.00" })),
+    );
+  });
+
+  it("a recusa da API aparece no resultado", async () => {
+    vi.mocked(simularVenda).mockRejectedValue(new ApiError("O saldo do Lote Safra 24 é de 7 animais.", 422));
+    await abrirSimulador();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("O saldo do Lote Safra 24 é de 7 animais.");
+  });
+
+  it("Transformar em venda abre o registro preenchido", async () => {
+    const { user, router } = await abrirSimulador("&preco=300");
+    await waitFor(() => expect(simularVenda).toHaveBeenCalled());
+
+    await user.click(screen.getByRole("button", { name: /transformar em venda/i }));
+
+    const busca = new URLSearchParams(router.state.location.search);
+    expect(busca.get("acao")).toBe("registrar");
+    expect(busca.get("preco")).toBe("300");
+  });
+});
+
 describe("Vendas · simulador e ofertas (A10 e C2, quando ligados)", () => {
   comRecursos("simuladorDeVenda", "ofertasDeCompradores");
 
   it("simulador não salva nada", async () => {
     await abrir("?aba=simulador");
 
-    expect(await screen.findByText("Simulação: não altera nenhum dado.")).toBeInTheDocument();
+    expect(await screen.findByText("Estimativa — não altera os dados.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /salvar simulação/i })).not.toBeInTheDocument();
   });
 

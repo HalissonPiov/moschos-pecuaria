@@ -40,7 +40,7 @@ import {
 import { motion } from 'motion/react'
 import AppShell from '@/shared/layout/AppShell'
 import { ApiError } from '@/shared/api/client'
-import type { VendaApi } from '@/shared/api/contracts'
+import type { SimulacaoApi, VendaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import { listarRegistros, type Registro } from '@/features/herd/api'
 import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
@@ -50,6 +50,7 @@ import {
   listarCompradores,
   listarVendas,
   registrarVenda,
+  simularVenda,
 } from '@/features/sales/api'
 import { SavedQuotePicker } from '@/features/sales/components/SavedQuotePicker'
 import { cotacaoDeReferencia, listarCotacoes } from '@/features/market/api'
@@ -102,31 +103,6 @@ export function toBr(iso: string) {
   return `${day}/${month}/${year}`
 }
 export const TODAY_ISO = toIso(TODAY)
-
-/**
- * Gastos previstos por registro (não entram no custo até serem confirmados).
- * TODO(integração): virão de custo_previsto na API. Usados pelo Simulador, pelo Painel
- * financeiro e pelo Resumo, para que os três mostrem os mesmos valores.
- */
-export const forecastItems = [
-  { slug: 'lote-safra-24', date: '2026-12-05', category: 'Ração', value: 3460 },
-  { slug: 'lote-safra-24', date: '2026-12-12', category: 'Suplemento', value: 2460 },
-  { slug: 'lote-safra-24', date: '2027-01-05', category: 'Ração', value: 3460 },
-  { slug: 'lote-safra-24', date: '2027-02-05', category: 'Ração', value: 3460 },
-  { slug: 'lote-bezerros-sul', date: '2026-12-15', category: 'Medicamento', value: 412.3 },
-  { slug: 'lote-bezerros-sul', date: '2027-01-15', category: 'Ração', value: 1980 },
-  { slug: 'boi-047', date: '2026-12-10', category: 'Suplemento', value: 96.5 },
-] as const
-
-/** Soma dos previstos de um registro entre amanhã e a data informada (ISO). */
-export function forecastUntil(slug: string, isoDate: string) {
-  return round2(
-    forecastItems
-      .filter((item) => item.slug === slug && item.date > TODAY_ISO && item.date <= isoDate)
-      .reduce((total, item) => total + item.value, 0),
-  )
-}
-
 
 function sumFees(fees: Fee[], revenue: number) {
   return round2(
@@ -370,7 +346,8 @@ export default function SalesPage() {
             {tab === 'simulador' && (
               <Simulator
                 propertyId={id}
-                forceEmpty={false}
+                registros={registros}
+                referencia={referencia}
                 onRegister={openRegister}
                 onHelp={() => setHelpOpen(true)}
               />
@@ -1544,33 +1521,108 @@ function range(length: number) {
 // Simulador
 // ---------------------------------------------------------------------------
 
+/** Dias até a data simulada padrão: um mês à frente. */
+const DIAS_DA_SIMULACAO = 30
+
+function addDays(iso: string, days: number) {
+  const [year, month, day] = iso.split('-').map(Number)
+  const date = new Date(year, month - 1, day + days, 12)
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * RF28 e RN29 (A10): a API calcula a simulação com as regras da venda real e os previstos até
+ * a data; nada é gravado. O preço começa pela cotação de referência (ou pelo ?preco= do atalho).
+ */
 function Simulator({
   propertyId,
-  forceEmpty,
+  registros,
+  referencia,
   onRegister,
   onHelp,
 }: {
   propertyId: string
-  forceEmpty: boolean
+  registros: Registro[]
+  referencia: Referencia | undefined
   onRegister: (prefill: SalePrefill) => void
   onHelp: () => void
 }) {
   const navigate = useNavigate()
   const { base } = useActiveProperty()
   const [params, setParams] = useSearchParams()
-  const options = forceEmpty
-    ? []
-    : recordsForProperty(propertyId).filter((record) => record.balance > 0 && !record.locked)
-  const record = options.find((r) => r.slug === params.get('lote')) ?? options[0]
-  const [quantity, setQuantity] = useState(Math.min(7, record?.balance ?? 1))
-  const [weight, setWeight] = useState(record?.avgWeightKg ?? 0)
-  const [yieldRate, setYieldRate] = useState(DEFAULT_YIELD)
-  const [quote, setQuote] = useState(referenceQuote.value)
-  const [date, setDate] = useState('2027-01-15')
+  const options = registros.filter(
+    (registro) => registro.ativo && registro.saldo > 0 && registro.status !== 'vendido',
+  )
+  const record = options.find((r) => r.id === params.get('lote')) ?? options[0]
+  const today = hojeIso()
+  const referenceValue = referencia?.cotacao?.value ?? 0
+  const [quantity, setQuantity] = useState(record?.saldo ?? 1)
+  const [weight, setWeight] = useState(Number(record?.peso_medio_kg ?? 0))
+  const [yieldRate, setYieldRate] = useState(Number(record?.rendimento_pct ?? DEFAULT_YIELD))
+  const [quote, setQuote] = useState(Number(params.get('preco')) || referenceValue)
+  const [date, setDate] = useState(addDays(today, DIAS_DA_SIMULACAO))
   const [fees, setFees] = useState<Fee[]>([
-    { name: 'Frete', value: 850, mode: 'R$' },
-    { name: 'Comissão', value: 1.5, mode: '%' },
+    { name: 'Frete', value: 0, mode: 'R$' },
+    { name: 'Comissão', value: 0, mode: '%' },
   ])
+  const [result, setResult] = useState<SimulacaoApi | null>(null)
+  const [failure, setFailure] = useState('')
+
+  const quantityError = !record
+    ? undefined
+    : quantity < 1 || !Number.isInteger(quantity)
+      ? 'Informe pelo menos 1 animal'
+      : quantity > record.saldo
+        ? `O saldo do ${record.identificacao} é de ${record.saldo} ${record.saldo === 1 ? 'animal' : 'animais'}`
+        : undefined
+  const dateError = !date
+    ? 'Informe a data prevista'
+    : date < today
+      ? 'A data prevista não pode ser passada'
+      : undefined
+  const weightError = weight > 0 ? undefined : 'Informe o peso vivo médio'
+  const yieldError = yieldRate >= 1 && yieldRate <= 100 ? undefined : 'Entre 1% e 100%'
+  const invalid = Boolean(
+    !record || quantityError || dateError || weightError || yieldError || !(quote > 0),
+  )
+  const fixedFees = fees.filter((fee) => fee.mode !== '%').reduce((sum, fee) => sum + (fee.value || 0), 0)
+  const percentFees = fees.filter((fee) => fee.mode === '%').reduce((sum, fee) => sum + (fee.value || 0), 0)
+  const request = invalid
+    ? null
+    : JSON.stringify({
+        quantidade: quantity,
+        preco_arroba: quote.toFixed(2),
+        data_venda: date,
+        peso_vivo_kg: (quantity * weight).toFixed(2),
+        rendimento_pct: yieldRate.toFixed(2),
+        despesas: fixedFees.toFixed(2),
+        despesas_pct: percentFees.toFixed(2),
+      })
+
+  useEffect(() => {
+    if (!record || !request) return
+    let active = true
+    const timer = window.setTimeout(() => {
+      simularVenda(propertyId, record.id, JSON.parse(request))
+        .then((simulacao) => {
+          if (!active) return
+          setResult(simulacao)
+          setFailure('')
+        })
+        .catch((erro) => {
+          if (!active) return
+          setFailure(
+            erro instanceof ApiError && erro.status !== 500
+              ? erro.message
+              : 'Não foi possível simular agora. Tente de novo.',
+          )
+        })
+    }, 300)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [propertyId, record, request])
 
   if (!record) {
     return (
@@ -1584,45 +1636,22 @@ function Simulator({
     )
   }
 
-  function changeLot(slug: string) {
-    const next = getRecord(slug)
+  function changeLot(id: string) {
+    const next = options.find((option) => option.id === id)
     const nextParams = new URLSearchParams(params)
-    nextParams.set('lote', slug)
+    nextParams.set('lote', id)
     setParams(nextParams, { replace: true })
     if (next) {
-      setQuantity((q) => Math.min(q, next.balance))
-      setWeight(next.avgWeightKg ?? 0)
+      setQuantity(next.saldo)
+      setWeight(Number(next.peso_medio_kg ?? 0))
+      setYieldRate(Number(next.rendimento_pct ?? DEFAULT_YIELD))
+      setResult(null)
     }
   }
 
-  const quantityError =
-    quantity < 1 || !Number.isInteger(quantity)
-      ? 'Informe pelo menos 1 animal'
-      : quantity > record.balance
-        ? `O saldo do ${record.name} é de ${record.balance} ${record.balance === 1 ? 'animal' : 'animais'}`
-        : undefined
-  const dateError = !date
-    ? 'Informe a data prevista'
-    : date < TODAY_ISO
-      ? 'A data prevista não pode ser passada'
-      : undefined
-  const weightError = weight > 0 ? undefined : 'Informe o peso vivo médio'
-  const yieldError = yieldRate >= 1 && yieldRate <= 100 ? undefined : 'Entre 1% e 100%'
-  const invalid = Boolean(quantityError || dateError || weightError || yieldError || !(quote > 0))
-
-  const forecast = date && !dateError ? forecastUntil(record.slug, date) : 0
-  const arrobas = round2(arrobasFromLiveWeight(quantity * weight, yieldRate))
-  const revenue = round2(arrobas * quote)
-  const expense = sumFees(fees, revenue)
-  const result = computeSale({
-    unallocatedCostAtDate: record.balanceCost + forecast,
-    headsBeforeSale: record.balance,
-    headsSold: Math.max(1, Math.min(quantity, record.balance)),
-    arrobas,
-    pricePerArroba: quote,
-    expenses: expense,
-  })
   const dateLabel = date ? toBr(date) : '—'
+  const forecast = result ? Number(result.custo_previsto) : 0
+  const shown = result && !invalid ? result : null
 
   return (
     <div className="simulator-layout">
@@ -1637,10 +1666,10 @@ function Simulator({
           </div>
           <label className="select-field">
             <span>Lote</span>
-            <select value={record.slug} onChange={(e) => changeLot(e.target.value)}>
+            <select value={record.id} onChange={(e) => changeLot(e.target.value)}>
               {options.map((option) => (
-                <option key={option.slug} value={option.slug}>
-                  {option.name} — {option.balance} {option.balance === 1 ? 'animal' : 'animais'}
+                <option key={option.id} value={option.id}>
+                  {option.identificacao} — {option.saldo} {option.saldo === 1 ? 'animal' : 'animais'}
                 </option>
               ))}
             </select>
@@ -1651,7 +1680,7 @@ function Simulator({
               type="number"
               inputMode="numeric"
               min="1"
-              max={record.balance}
+              max={record.saldo}
               value={quantity}
               error={quantityError}
               onChange={(e) => setQuantity(Number(e.target.value))}
@@ -1660,7 +1689,7 @@ function Simulator({
               label="Peso vivo médio estimado"
               type="number"
               inputMode="decimal"
-              value={weight}
+              value={weight || ''}
               error={weightError}
               onChange={(e) => setWeight(Number(e.target.value))}
               suffix={<span className="field-suffix">kg</span>}
@@ -1677,7 +1706,7 @@ function Simulator({
             <Field
               label="Data prevista da venda"
               type="date"
-              min={TODAY_ISO}
+              min={today}
               value={date}
               error={dateError}
               onChange={(e) => setDate(e.target.value)}
@@ -1691,7 +1720,7 @@ function Simulator({
                   ? `Até ${dateLabel}, o lote deve somar mais ${money(forecast)} de previstos.`
                   : `Até ${dateLabel}, não há gastos previstos lançados para este lote.`}
               </strong>
-              <small>estimado · previstos não entram no custo confirmado</small>
+              <small>estimado · previstos e recorrências até a data entram no custo simulado</small>
             </p>
           </aside>
         </section>
@@ -1701,8 +1730,9 @@ function Simulator({
             <div>
               <h2>Preço e despesas</h2>
               <p>
-                Cotação de referência: {money(referenceQuote.value)} / @ em {referenceQuote.date} ·{' '}
-                {referenceQuote.source}.
+                {referencia?.cotacao
+                  ? `Cotação de referência: ${money(referencia.cotacao.value)} / @ em ${referencia.cotacao.date} · ${referencia.cotacao.market}.`
+                  : 'Sem cotação de referência: registre uma em Mercado ou informe o preço.'}
               </p>
             </div>
           </div>
@@ -1711,65 +1741,65 @@ function Simulator({
               label="Preço da @"
               type="number"
               inputMode="decimal"
-              value={quote}
+              value={quote || ''}
               error={quote > 0 ? undefined : 'Informe o preço da @'}
               onChange={(e) => setQuote(Number(e.target.value))}
               suffix={<span className="field-suffix">R$ / @</span>}
             />
-            <label className="select-field">
-              <span>Praça</span>
-              <select>
-                <option>{referenceQuote.market}</option>
-              </select>
-            </label>
-            <Button variant="secondary" disabled icon={<Search aria-hidden="true" />}>
-              Buscar do CEPEA · Em breve
-            </Button>
           </div>
           <FeeLines fees={fees} setFees={setFees} errors={[]} />
         </section>
       </div>
       <aside className="simulation-output">
-        <b className="simulation-seal">Simulação: não altera nenhum dado.</b>
-        <span className="eyebrow">CENÁRIO EM {decimal(result.arrobas)} @ · {dateLabel}</span>
+        <b className="simulation-seal">Estimativa — não altera os dados.</b>
+        <span className="eyebrow">
+          CENÁRIO EM {shown ? decimal(Number(shown.arrobas)) : '—'} @ · {dateLabel}
+        </span>
         <h2>Venda prevista</h2>
+        {failure && (
+          <p className="field__error" role="alert">
+            {failure}
+          </p>
+        )}
         <div className="simulation-primary">
           <small>Margem líquida</small>
-          <strong>{signed(result.netMargin)}</strong>
+          <strong>{shown ? signed(Number(shown.margem_liquida)) : '—'}</strong>
           <span>sobre custos diretos · estimado</span>
         </div>
-        <div className="simulation-numbers">
-          <Result label="Receita" value={money(result.revenue)} source="calculado" />
-          <Result
-            label="Custo alocado estimado"
-            value={`− ${money(result.allocatedCost)}`}
-            source="estimado"
-            detail={
-              forecast > 0 ? `inclui ${money(forecast)} de previstos até ${dateLabel}` : undefined
-            }
-          />
-          <Result label="Despesas" value={`− ${money(expense)}`} source="digitado" />
-          <Result
-            label="Margem bruta · sobre custos diretos"
-            value={signed(result.grossMargin)}
-            source="estimado"
-          />
-          <Result
-            label="Margem líquida · sobre custos diretos"
-            value={signed(result.netMargin)}
-            source="estimado"
-          />
-          <Result
-            label="Custo por @"
-            value={`${money(result.costPerArroba)} / @`}
-            source="estimado"
-          />
-          <Result
-            label="Ponto de equilíbrio"
-            value={`${money(result.breakEven)} / @`}
-            source="estimado"
-          />
-        </div>
+        {shown && (
+          <div className="simulation-numbers">
+            <Result label="Receita" value={money(Number(shown.receita))} source="calculado" />
+            <Result
+              label="Custo alocado estimado"
+              value={`− ${money(Number(shown.custo_alocado))}`}
+              source="estimado"
+              detail={
+                forecast > 0 ? `inclui ${money(forecast)} de previstos até ${dateLabel}` : undefined
+              }
+            />
+            <Result label="Despesas" value={`− ${money(Number(shown.despesas))}`} source="digitado" />
+            <Result
+              label="Margem bruta · sobre custos diretos"
+              value={signed(Number(shown.margem_bruta))}
+              source="estimado"
+            />
+            <Result
+              label="Margem líquida · sobre custos diretos"
+              value={signed(Number(shown.margem_liquida))}
+              source="estimado"
+            />
+            <Result
+              label="Custo por @"
+              value={`${money(Number(shown.custo_por_arroba))} / @`}
+              source="estimado"
+            />
+            <Result
+              label="Ponto de equilíbrio"
+              value={`${money(Number(shown.ponto_de_equilibrio))} / @`}
+              source="estimado"
+            />
+          </div>
+        )}
         <button type="button" className="text-link" onClick={onHelp}>
           Como calculamos
         </button>
@@ -1798,7 +1828,7 @@ function Simulator({
             disabled={invalid}
             onClick={() =>
               onRegister({
-                slug: record.slug,
+                slug: record.id,
                 price: quote,
                 heads: quantity,
                 liveWeight: Math.round(quantity * weight),

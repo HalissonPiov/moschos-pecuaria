@@ -287,8 +287,8 @@ describe("Mercado · mapa ilustrativo", () => {
       screen.getByRole("img", { name: "Mapa do Brasil com cotações ilustrativas por praça" }),
     ).toBeInTheDocument();
     expect(screen.getByText("BRASIL · DADOS ILUSTRATIVOS")).toBeInTheDocument();
-    // O atalho para o simulador chega com o A10.
-    expect(screen.queryByRole("button", { name: /no simulador/i })).not.toBeInTheDocument();
+    // A10: o atalho leva a cotação de referência ao simulador.
+    expect(screen.getByRole("button", { name: /no simulador/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^São Paulo, referência ilustrativa/ }));
 
