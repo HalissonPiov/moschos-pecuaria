@@ -1,5 +1,6 @@
 import { apiClient } from "@/shared/api/client";
 import type {
+  CorrecaoApi,
   CompradorApi,
   NovaSimulacaoApi,
   NovaVendaApi,
@@ -46,10 +47,22 @@ export function editarVenda(
 }
 
 /** RF24 e RN34: os animais voltam ao saldo; a venda fica no histórico como estornada. */
-export function estornarVenda(propriedadeId: string, vendaId: string): Promise<VendaApi> {
+/** RN34; em registro vendido por inteiro, só com a justificativa (RN05, A13). */
+export function estornarVenda(
+  propriedadeId: string,
+  vendaId: string,
+  justificativa?: string,
+): Promise<VendaApi> {
   return apiClient<VendaApi>(
     `${base(propriedadeId)}/sales/${encodeURIComponent(vendaId)}/estorno`,
-    { method: "POST" },
+    { method: "POST", ...(justificativa ? { body: { justificativa } } : {}) },
+  );
+}
+
+/** RN05 (A13): correções dos custos e das vendas do registro, da mais recente à mais antiga. */
+export function listarCorrecoes(propriedadeId: string, registroId: string): Promise<CorrecaoApi[]> {
+  return apiClient<CorrecaoApi[]>(
+    `${base(propriedadeId)}/records/${encodeURIComponent(registroId)}/corrections`,
   );
 }
 

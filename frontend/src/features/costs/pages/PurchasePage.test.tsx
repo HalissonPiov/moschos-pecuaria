@@ -175,14 +175,20 @@ describe("Registrar compra — sem nota", () => {
 });
 
 describe("Registrar compra — itens (RF10, RN07, RN08)", () => {
-  it("o destino lista só lotes e animais ativos, com animais e não vendidos", async () => {
+  it("o destino lista os ativos; o vendido aparece marcado, para a correção (A13)", async () => {
     const { user } = await abrir();
     await irParaItens(user);
 
     const destinos = within(screen.getByLabelText("Destino"))
       .getAllByRole("option")
       .map((opcao) => opcao.textContent);
-    expect(destinos.sort()).toEqual(["Boi 047", "Lote Bezerros Sul", "Lote Safra 24"]);
+    expect(destinos.sort()).toEqual([
+      "Boi 047",
+      "Lote Bezerros Sul",
+      "Lote Recria 23 (vendido)",
+      "Lote Safra 24",
+    ]);
+    expect(destinos[destinos.length - 1]).toBe("Lote Safra 24");
     expect(screen.getByText(/o custo fica no lote/i)).toBeInTheDocument();
   });
 
@@ -250,6 +256,37 @@ describe("Registrar compra — itens (RF10, RN07, RN08)", () => {
   });
 });
 
+describe("Registrar compra — lote vendido (A13: RN05)", () => {
+  it("custo em lote vendido pede a justificativa na revisão e a envia", async () => {
+    vi.mocked(listarRegistros).mockResolvedValueOnce(
+      ["lote-safra-24", "lote-recria-23"].map((slug, indice) => ({
+        ...demoParaRegistro(getRecord(slug)!),
+        id: String(indice + 7),
+      })),
+    );
+    const { user } = await abrir();
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "300,00");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.selectOptions(screen.getByLabelText("Destino"), "Lote Recria 23");
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+
+    expect(await screen.findByText(/lote recria 23 já foi vendido por inteiro/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /salvar compra/i }));
+    expect(registrarCompra).not.toHaveBeenCalled();
+    await preencher(user, screen.getByLabelText("Por que esta correção?"), "Nota fiscal lançada com o valor errado");
+    await user.click(screen.getByRole("button", { name: /salvar compra/i }));
+
+    expect(registrarCompra).toHaveBeenCalledWith(
+      "baixada",
+      expect.objectContaining({
+        itens: [expect.objectContaining({ registro_id: 8, valor: "300.00" })],
+        justificativa: "Nota fiscal lançada com o valor errado",
+      }),
+    );
+  });
+});
+
 describe("Registrar compra — salvar", () => {
   it("cria um custo por item e por lote dividido, na API, e confirma", async () => {
     vi.mocked(listarRegistros).mockResolvedValueOnce(registrosComId());
@@ -284,6 +321,7 @@ describe("Registrar compra — salvar", () => {
         { registro_id: 7, categoria_id: 2, descricao: "Sanidade", valor: "60.01", pagamento: PAGO, recorrencia: null },
         { registro_id: 8, categoria_id: 2, descricao: "Sanidade", valor: "40.00", pagamento: PAGO, recorrencia: null },
       ],
+      justificativa: null,
     });
     expect(await screen.findByRole("heading", { name: /tudo certo por aqui/i })).toBeInTheDocument();
     expect(screen.queryByText(/a nota está guardada/i)).not.toBeInTheDocument();
@@ -444,6 +482,7 @@ describe("Registrar compra — com a foto da nota (RF09, RNF06, RNF07)", () => {
         data_compra: "2026-11-20",
         valor_total: "2184.70",
         itens: [{ registro_id: 7, categoria_id: 3, descricao: "Suplementos", valor: "2184.70", pagamento: PAGO, recorrencia: null }],
+        justificativa: null,
       },
       reduzida,
     );

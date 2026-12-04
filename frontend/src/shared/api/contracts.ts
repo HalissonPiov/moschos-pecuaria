@@ -248,9 +248,17 @@ export type CompraApi = {
   fornecedor: string | null;
   data_compra: string;
   itens: ItemDaCompraApi[];
+  /** RN05 (A13): item para registro vendido por inteiro. */
+  justificativa?: string | null;
 };
 
-export type EdicaoDeCustoApi = { descricao: string; valor: string; categoria_id: number };
+export type EdicaoDeCustoApi = {
+  descricao: string;
+  valor: string;
+  categoria_id: number;
+  /** RN05 (A13): obrigatória em registro vendido por inteiro. */
+  justificativa?: string | null;
+};
 
 // Custos previstos (RF14, RN11; A6) ---------------------------------------------------
 
@@ -359,6 +367,8 @@ export type NovaNotaApi = {
   data_compra: string;
   valor_total: string;
   itens: ItemDaCompraApi[];
+  /** RN05 (A13): item para registro vendido por inteiro. */
+  justificativa?: string | null;
 };
 
 export type EdicaoDeNotaApi = { fornecedor: string; numero_documento: string | null };
@@ -408,9 +418,25 @@ export type NovaVendaApi = {
   despesas: string;
   despesas_descricao: string | null;
   observacao: string | null;
+  /** RN05 (A13): obrigatória para corrigir a venda de registro todo vendido. */
+  justificativa?: string | null;
 };
 
 export type CompradorApi = { id: number; nome: string };
+
+// Correção justificada (RN05; A13) ----------------------------------------------------
+
+export type CorrecaoApi = {
+  id: number;
+  entidade: "custo" | "venda";
+  entidade_id: number;
+  acao: "lancamento" | "edicao" | "estorno";
+  justificativa: string;
+  autor: string | null;
+  criado_em: string;
+  /** Valores de antes da correção; null no lançamento de um custo novo. */
+  valores_anteriores: Record<string, string | number | null> | null;
+};
 
 // Simulação de venda (RF28, RN29; A10) ------------------------------------------------
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
   AlertTriangle,
@@ -14,7 +14,6 @@ import {
 } from 'lucide-react'
 import type { LivestockRecord, RecordStatus } from '@/shared/demo/data'
 import { isQuoteStale, money, QUOTE_STALE_DAYS, referenceQuote, round2 } from '@/shared/demo/data'
-import { addCorrection } from '@/shared/demo/corrections'
 import { useActiveProperty } from '@/shared/routing/navigation'
 import { Button, Field, Modal, Toast } from '@/shared/ui/UI'
 
@@ -328,107 +327,95 @@ export function QuoteComparison({
   )
 }
 
+/** RN05 (A13): a justificativa precisa explicar a correção. */
+export const JUSTIFICATION_MIN = 10
+
+export function justificationError(text: string) {
+  return text.trim().length < JUSTIFICATION_MIN
+    ? `Escreva pelo menos ${JUSTIFICATION_MIN} caracteres para justificar.`
+    : undefined
+}
+
+/** Campo "Por que esta correção?" dos formulários de correção justificada (RN05, A13). */
+export function JustificationField({
+  value,
+  onChange,
+  error,
+  name = 'justificativa',
+}: {
+  value: string
+  onChange: (value: string) => void
+  error?: string
+  name?: string
+}) {
+  const fieldId = useId()
+  const errorId = `${fieldId}-erro`
+  const helpId = `${fieldId}-ajuda`
+  return (
+    <div className="textarea-field">
+      <label htmlFor={fieldId}>
+        <span>Por que esta correção?</span>
+      </label>
+      <textarea
+        id={fieldId}
+        name={name}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        rows={3}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? errorId : helpId}
+        placeholder={`Explique o motivo em pelo menos ${JUSTIFICATION_MIN} caracteres.`}
+      />
+      {error && (
+        <small className="field__error" id={errorId}>
+          {error}
+        </small>
+      )}
+      <small className="support-copy" id={helpId}>
+        A correção fica registrada com autor, data, justificativa e os valores de antes.
+      </small>
+    </div>
+  )
+}
+
+/**
+ * RN05: faixa do registro vendido por inteiro. Com a correção justificada (A13), oferece
+ * corrigir e estornar; os formulários pedem a justificativa.
+ */
 export function SoldLockBanner({
   item = 'Lote',
-  recordSlug = 'lote-recria-23',
-  target = 'Venda total do lote',
-  before = '19 animais · 03/06/2026',
-  canCorrect = true,
+  onCorrect,
+  onReverse,
+  hint,
 }: {
-  /** false enquanto a correção justificada (A13) não estiver integrada. */
-  canCorrect?: boolean
   item?: string
-  /** Registro que recebe a correção no Histórico. */
-  recordSlug?: string
-  target?: string
-  before?: string
+  onCorrect?: () => void
+  onReverse?: () => void
+  hint?: string
 }) {
-  const [open, setOpen] = useState(false)
-  const [reason, setReason] = useState('')
-  const [newValue, setNewValue] = useState('')
-  const [submitted, setSubmitted] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
-  const reasonInvalid = reason.trim().length < 10
-  const valueInvalid = newValue.trim().length === 0
-  const reasonErrorId = `correcao-motivo-erro-${recordSlug}`
+  const actions = Boolean(onCorrect || onReverse)
   return (
-    <>
-      <section className="sold-lock">
-        <LockKeyhole aria-hidden="true" />
-        <div>
-          <strong>{item} vendido. Os dados estão travados para manter o resultado correto.</strong>
-          <small>Custos e vendas ficam somente leitura.</small>
-        </div>
-        {canCorrect && (
-          <Button variant="secondary" onClick={() => setOpen(true)}>
-            Corrigir com justificativa
-          </Button>
-        )}
-      </section>
-      <Modal open={open} onClose={() => setOpen(false)} title="Corrigir com justificativa">
-        <form
-          className="form-stack"
-          noValidate
-          onSubmit={(event) => {
-            event.preventDefault()
-            setSubmitted(true)
-            if (reasonInvalid || valueInvalid) return
-            addCorrection({ recordSlug, target, before, after: newValue.trim(), reason: reason.trim() })
-            setOpen(false)
-            setReason('')
-            setNewValue('')
-            setSubmitted(false)
-            setToast('Correção salva no Histórico do lote.')
-          }}
-        >
-          <p className="modal-copy">
-            A correção ficará registrada com autor, data, justificativa e valores anteriores.
-          </p>
-          <div className="correction-values">
-            <div>
-              <span>O que será corrigido</span>
-              <strong>{target}</strong>
-            </div>
-            <div>
-              <span>Antes</span>
-              <strong>{before}</strong>
-            </div>
-          </div>
-          <Field
-            label="Novo valor"
-            name={`correcao-novo-valor-${recordSlug}`}
-            value={newValue}
-            onChange={(event) => setNewValue(event.target.value)}
-            placeholder={before}
-            error={submitted && valueInvalid ? 'Informe o novo valor.' : undefined}
-          />
-          <label className="textarea-field">
-            <span>Por que esta correção?</span>
-            <textarea
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              rows={4}
-              aria-invalid={submitted && reasonInvalid}
-              aria-describedby={submitted && reasonInvalid ? reasonErrorId : undefined}
-              placeholder="Explique o motivo em pelo menos 10 caracteres."
-            />
-            {submitted && reasonInvalid && (
-              <small className="field__error" id={reasonErrorId}>
-                Escreva pelo menos 10 caracteres para justificar.
-              </small>
-            )}
-          </label>
-          <div className="modal__actions">
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-              Cancelar
-            </Button>
-            <Button type="submit" icon={<RotateCcw aria-hidden="true" />}>
-              Salvar correção
-            </Button>
-          </div>
-        </form>
-      </Modal>
-      <Toast message={toast} onClose={() => setToast(null)} />
-    </>
+    <section className="sold-lock">
+      <LockKeyhole aria-hidden="true" />
+      <div>
+        <strong>{item} vendido. Os dados estão travados para manter o resultado correto.</strong>
+        <small>
+          {hint ??
+            (actions
+              ? 'Para mudar, use a correção com justificativa: ela fica registrada com os valores de antes.'
+              : 'Custos e vendas ficam somente leitura.')}
+        </small>
+      </div>
+      {onCorrect && (
+        <Button variant="secondary" onClick={onCorrect}>
+          Corrigir com justificativa
+        </Button>
+      )}
+      {onReverse && (
+        <Button variant="ghost" icon={<RotateCcw aria-hidden="true" />} onClick={onReverse}>
+          Estornar com justificativa
+        </Button>
+      )}
+    </section>
   )
 }

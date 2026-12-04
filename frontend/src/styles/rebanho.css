@@ -572,3 +572,64 @@
     grid-template-columns: 88px 1.4fr 0.7fr 0.9fr 0.8fr 1fr;
   }
 }
+
+/* ---- Correções com justificativa (RN05, A13) ---------------------------- */
+@media (min-width: 761px) {
+  .sold-lock:has(.button + .button) {
+    grid-template-columns: auto 1fr auto auto;
+  }
+}
+.lot-corrections {
+  background: var(--surface, #fffdf8);
+  border: 1px solid var(--line, #e6e0d4);
+  border-radius: 16px;
+  margin-top: 24px;
+  padding: 20px;
+}
+.lot-corrections ul {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.lot-corrections li {
+  border-top: 1px solid var(--line, #e6e0d4);
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 20px 1fr;
+  padding-top: 12px;
+}
+.lot-corrections li > svg {
+  height: 18px;
+  margin-top: 2px;
+  width: 18px;
+}
+.lot-corrections small {
+  color: var(--muted, #6b665c);
+  display: block;
+}
+.lot-corrections p {
+  margin: 6px 0;
+}
+.lot-corrections dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+}
+.lot-corrections dt {
+  color: var(--muted, #6b665c);
+  font-size: 12px;
+}
+.lot-corrections dd {
+  font-weight: 600;
+  margin: 0;
+}
+.review-correction {
+  margin-top: 16px;
+}
+.textarea-field > label > span {
+  font-size: 13px;
+  font-weight: 700;
+}

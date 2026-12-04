@@ -89,7 +89,7 @@ describe("Custos — Lançamentos (RF10, RF16)", () => {
     expect(confirmar.getByText(/continua no histórico/i)).toBeInTheDocument();
     await user.click(confirmar.getByRole("button", { name: /^estornar$/i }));
 
-    expect(estornarCusto).toHaveBeenCalledWith("baixada", 13);
+    expect(estornarCusto).toHaveBeenCalledWith("baixada", 13, undefined);
     expect(await screen.findByText(/lançamento estornado/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /vacina contra clostridiose/i })).not.toBeInTheDocument();
   });
@@ -129,11 +129,12 @@ describe("Custos — Lançamentos (RF10, RF16)", () => {
       descricao: "Sal mineral proteinado",
       valor: "2200.00",
       categoria_id: 1,
+      justificativa: null,
     });
     expect(await screen.findByText(/lançamento atualizado/i)).toBeInTheDocument();
   });
 
-  it("lançamento de lote vendido fica somente leitura, sem correção justificada (A13)", async () => {
+  it("lançamento de lote vendido só muda com correção justificada (A13)", async () => {
     const { user } = await abrir();
 
     const recria = await linha(/ração de recria/i);
@@ -141,7 +142,47 @@ describe("Custos — Lançamentos (RF10, RF16)", () => {
     await user.click(recria);
     const detalhe = within(await screen.findByRole("dialog", { name: /detalhe do lançamento/i }));
     expect(detalhe.getByText(/lote vendido\. os dados estão travados/i)).toBeInTheDocument();
-    expect(detalhe.queryByRole("button", { name: /estornar|editar|corrigir/i })).not.toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: /^editar$|^estornar$/i })).not.toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: "Corrigir com justificativa" })).toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: /estornar com justificativa/i })).toBeInTheDocument();
+  });
+
+  it("corrigir o custo de lote vendido exige a justificativa e a envia à API (A13)", async () => {
+    const { user } = await abrir();
+    await user.click(await linha(/ração de recria/i));
+    await user.click(screen.getByRole("button", { name: "Corrigir com justificativa" }));
+    const modal = within(await screen.findByRole("dialog", { name: "Corrigir com justificativa" }));
+    await user.clear(modal.getByLabelText("Valor"));
+    await user.type(modal.getByLabelText("Valor"), "1200,00");
+
+    await user.click(modal.getByRole("button", { name: "Salvar correção" }));
+    expect(modal.getByLabelText("Por que esta correção?")).toHaveAccessibleDescription(
+      /pelo menos 10 caracteres/i,
+    );
+    expect(editarCusto).not.toHaveBeenCalled();
+
+    await user.type(modal.getByLabelText("Por que esta correção?"), "Nota fiscal lançada com o valor errado");
+    await user.click(modal.getByRole("button", { name: "Salvar correção" }));
+
+    expect(editarCusto).toHaveBeenCalledWith("baixada", 14, {
+      descricao: "Ração de recria",
+      valor: "1200.00",
+      categoria_id: 1,
+      justificativa: "Nota fiscal lançada com o valor errado",
+    });
+    expect(await screen.findByText(/correção salva com a justificativa/i)).toBeInTheDocument();
+  });
+
+  it("estornar o custo de lote vendido envia a justificativa (A13)", async () => {
+    const { user } = await abrir();
+    await user.click(await linha(/ração de recria/i));
+    await user.click(screen.getByRole("button", { name: /estornar com justificativa/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Estornar este lançamento?" }));
+
+    await user.type(modal.getByLabelText("Por que esta correção?"), "Nota fiscal lançada com o valor errado");
+    await user.click(modal.getByRole("button", { name: /estornar com justificativa/i }));
+
+    expect(estornarCusto).toHaveBeenCalledWith("baixada", 14, "Nota fiscal lançada com o valor errado");
   });
 
   it("busca e filtro de categoria rodam sobre os lançamentos da API", async () => {

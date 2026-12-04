@@ -67,9 +67,13 @@ import {
 } from '@/features/costs/api'
 import { listarRegistros } from '@/features/herd/api'
 import { hojeIso } from '@/features/herd/model'
+import { JustificationField, justificationError } from '@/shared/ui/BusinessRules'
 
-/** Lote ou animal que pode receber custo: ativo, com animais e não vendido (RN05). */
-type Destination = { id: string; name: string; kind: 'Lote' | 'Individual' }
+/**
+ * Lote ou animal que pode receber custo: ativo e não encerrado. O vendido por inteiro só
+ * recebe com a correção justificada (RN05, A13; decidido em 04/12).
+ */
+type Destination = { id: string; name: string; kind: 'Lote' | 'Individual'; sold: boolean }
 
 type Source = 'camera' | 'galeria' | 'sem-nota'
 type PaymentMode = 'paid' | 'payable'
@@ -200,6 +204,7 @@ export default function PurchasePage() {
 
   const [note, setNote] = useState<NoteState>(initialNote)
   const [items, setItems] = useState<Item[]>([newItem(1, '')])
+  const [justification, setJustification] = useState('')
 
   useEffect(() => {
     if (!found) return
@@ -207,20 +212,28 @@ export default function PurchasePage() {
     Promise.all([listarRegistros(propertyId), listarCategorias(propertyId), listarFornecedores(propertyId)])
       .then(([registros, categorias, fornecedores]) => {
         if (!active) return
+        const correction = recursoLigado('correcaoJustificada')
         const open = registros
           .filter(
             (registro) =>
-              registro.ativo && registro.status !== 'vendido' && registro.status !== 'encerrado',
+              registro.ativo &&
+              registro.status !== 'encerrado' &&
+              (registro.status !== 'vendido' || correction),
           )
           .map((registro) => ({
             id: registro.id,
             name: registro.identificacao,
             kind: registro.modo_registro === 'lote' ? ('Lote' as const) : ('Individual' as const),
+            sold: registro.status === 'vendido',
           }))
+          // Os vendidos ficam no fim da lista: lançar neles é exceção.
+          .sort((a, b) => Number(a.sold) - Number(b.sold))
         setDestinations(open)
         setCategories(categorias)
         setSuppliers(fornecedores.map((fornecedor) => fornecedor.nome))
-        const preferred = open.find((registro) => registro.id === params.get('lote')) ?? open[0]
+        const preferred =
+          open.find((registro) => registro.id === params.get('lote')) ??
+          open.find((registro) => !registro.sold)
         setItems((rows) =>
           rows.map((row) => (row.destination ? row : { ...row, destination: preferred?.name ?? '' })),
         )
@@ -248,6 +261,7 @@ export default function PurchasePage() {
           // RF15: o pagamento do item, ou o da nota quando o item não define o seu.
           pagamento: paraPagamentoApi(item.payment ?? note.payment),
           // RF13 (A7): a compra se repete; a próxima data é a mostrada no item.
+          // Lote vendido não recebe compra recorrente (o item valida antes).
           recorrencia:
             recursoLigado('recorrencia') && item.recurring
               ? {
@@ -257,6 +271,11 @@ export default function PurchasePage() {
               : null,
         })),
     )
+    // RN05 (A13): custo em lote vendido por inteiro vai com a justificativa da revisão.
+    const soldIds = new Set(destinations.filter((d) => d.sold).map((d) => Number(d.id)))
+    const justificativa = itens.some((item) => soldIds.has(item.registro_id))
+      ? justification.trim()
+      : null
     setSaving(true)
     try {
       if (hasPhoto && photo) {
@@ -268,6 +287,7 @@ export default function PurchasePage() {
             data_compra: note.date,
             valor_total: (parseMoney(note.total) || 0).toFixed(2),
             itens,
+            justificativa,
           },
           photo,
         )
@@ -276,6 +296,7 @@ export default function PurchasePage() {
           fornecedor: note.supplier.trim() || null,
           data_compra: note.date,
           itens,
+          justificativa,
         })
       }
       go({ etapa: 'concluida' })
@@ -523,6 +544,9 @@ export default function PurchasePage() {
                       photoUrl={photoUrl}
                       note={note}
                       items={items}
+                      soldNames={(destinations ?? []).filter((d) => d.sold).map((d) => d.name)}
+                      justification={justification}
+                      onJustification={setJustification}
                       saving={saving}
                       onBack={() => go({ etapa: '3' })}
                       onSave={() => {
@@ -1064,6 +1088,11 @@ function ItemsStep({
       if (item.payment && futurePayment(item.payment)) itemErrors.paid = FUTURE_PAYMENT_ERROR
       if (recursoLigado('recorrencia') && item.recurring && nextDateOf(item, note.date) <= note.date)
         itemErrors.next = 'A próxima data precisa ser depois da compra'
+      if (
+        item.recurring &&
+        destinations.some((d) => d.sold && (d.name === item.destination || item.shares[d.name]))
+      )
+        itemErrors.next = 'Lote vendido não recebe compra recorrente'
       if (Object.keys(itemErrors).length) next[item.id] = itemErrors
     })
     setErrors(next)
@@ -1189,7 +1218,8 @@ function ItemEditor({
   const supplierKey = note.supplier.replace(' (locação)', '').trim()
   const suggestion = lastPurchase[supplierKey]
   const showSuggestion = suggestionsOn && suggestion && !item.category
-  const lots = destinations.filter((record) => record.kind === 'Lote')
+  // A divisão entre lotes é só entre os que não foram vendidos.
+  const lots = destinations.filter((record) => record.kind === 'Lote' && !record.sold)
   const recurringOn = recursoLigado('recorrencia')
   const label = `ITEM ${String(index + 1).padStart(2, '0')}`
 
@@ -1264,7 +1294,9 @@ function ItemEditor({
               onChange={(event) => onChange({ destination: event.target.value })}
             >
               {destinations.map((record) => (
-                <option key={record.name}>{record.name}</option>
+                <option key={record.name} value={record.name}>
+                  {record.sold ? `${record.name} (vendido)` : record.name}
+                </option>
               ))}
             </select>
           </label>
@@ -1480,6 +1512,9 @@ function ReviewStep({
   photoUrl,
   note,
   items,
+  soldNames,
+  justification,
+  onJustification,
   saving,
   onBack,
   onSave,
@@ -1488,6 +1523,10 @@ function ReviewStep({
   photoUrl: string | null
   note: NoteState
   items: Item[]
+  /** Destinos vendidos por inteiro: o custo neles pede a justificativa (RN05, A13). */
+  soldNames: string[]
+  justification: string
+  onJustification: (value: string) => void
   saving: boolean
   onBack: () => void
   onSave: () => void
@@ -1503,8 +1542,15 @@ function ReviewStep({
   const totalLabel = hasPhoto ? 'total da nota' : 'valor total informado'
   // RN08: a diferença não bloqueia, mas o usuário confirma antes de salvar.
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
+  const soldHere = Array.from(
+    new Set(rows.map((row) => row.destination).filter((name) => soldNames.includes(name))),
+  )
+  const justificationProblem = soldHere.length ? justificationError(justification) : undefined
 
   function requestSave() {
+    setSubmitted(true)
+    if (justificationProblem) return
     if (difference) {
       setConfirmOpen(true)
       return
@@ -1601,6 +1647,20 @@ function ReviewStep({
         <p className="integration-note">
           Se a conexão cair, manteremos o rascunho neste aparelho para você tentar novamente.
         </p>
+      )}
+      {soldHere.length > 0 && (
+        <section className="review-correction">
+          <p className="modal-copy">
+            {soldHere.join(' e ')} {soldHere.length === 1 ? 'já foi vendido' : 'já foram vendidos'}{' '}
+            por inteiro. O custo só entra como correção com justificativa e muda o resultado da
+            venda.
+          </p>
+          <JustificationField
+            value={justification}
+            onChange={onJustification}
+            error={submitted ? justificationProblem : undefined}
+          />
+        </section>
       )}
       <div className="form-footer">
         <Button variant="ghost" onClick={onBack}>

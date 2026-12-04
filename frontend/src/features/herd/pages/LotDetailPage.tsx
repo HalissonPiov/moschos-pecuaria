@@ -68,6 +68,7 @@ import {
 } from '@/shared/ui/BusinessRules'
 import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
+import LotCorrections from '@/features/herd/components/LotCorrections'
 import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } from '@/features/herd/api'
 import { useRegistro } from '@/features/herd/hooks'
 import { listarCustos } from '@/features/costs/api'
@@ -292,14 +293,11 @@ function LotDetail({
         </button>
         {record.locked && (
           <SoldLockBanner
-            canCorrect={recursoLigado('correcaoJustificada')}
-            item="Lote"
-            recordSlug={record.slug}
-            target={sales[0] ? `Venda de ${sales[0].date}` : 'Dados do lote'}
-            before={
-              sales[0]
-                ? `${sales[0].heads} animais · ${money(sales[0].revenue)} · ${sales[0].date}`
-                : record.name
+            item={individual ? 'Animal' : 'Lote'}
+            hint={
+              recursoLigado('correcaoJustificada')
+                ? 'Para corrigir, abra o custo ou a venda e use Corrigir com justificativa. As correções ficam listadas no fim desta página.'
+                : undefined
             }
           />
         )}
@@ -554,6 +552,9 @@ function LotDetail({
               </Button>
             )}
           </div>
+        )}
+        {recursoLigado('correcaoJustificada') && (
+          <LotCorrections propertyId={propertyId} registroId={registro.id} locked={record.locked} />
         )}
       </div>
 

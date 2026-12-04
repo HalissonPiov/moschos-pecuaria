@@ -100,8 +100,16 @@ export function alterarPagamento(
   });
 }
 
-export function estornarCusto(propriedadeId: string, custoId: number): Promise<CustoApi> {
-  return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}/estorno`, { method: "POST" });
+/** RF16; em registro vendido por inteiro, só com a justificativa (RN05, A13). */
+export function estornarCusto(
+  propriedadeId: string,
+  custoId: number,
+  justificativa?: string,
+): Promise<CustoApi> {
+  return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}/estorno`, {
+    method: "POST",
+    ...(justificativa ? { body: { justificativa } } : {}),
+  });
 }
 
 // Custos previstos (RF14, RN11; A6) ---------------------------------------------------

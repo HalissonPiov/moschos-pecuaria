@@ -4,6 +4,7 @@ import type {
   AnimalApi,
   CategoriaApi,
   CompraApi,
+  CorrecaoApi,
   ConfirmacaoApi,
   CustoApi,
   DadosDoRegistroApi,
@@ -739,6 +740,7 @@ export function fakeSalesApi() {
       { id: 1, nome: "Frigorífico União" },
       { id: 2, nome: "José Carlos" },
     ]),
+    listarCorrecoes: vi.fn(async (): Promise<CorrecaoApi[]> => []),
     simularVenda: vi.fn(async (_p: string, registroId: string, dados: NovaSimulacaoApi) => simulacaoDemo(registroId, dados)),
     editarVenda: vi.fn(async (_p: string, vendaId: string, dados: NovaVendaApi): Promise<VendaApi> => {
       const venda = sales.map(demoParaVenda).find((item) => String(item.id) === vendaId) ?? demoParaVenda(sales[0]);

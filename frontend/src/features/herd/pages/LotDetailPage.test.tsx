@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { alterarAtivo, alterarSituacao, obterRegistro } from "@/features/herd/api";
 import { listarCustos } from "@/features/costs/api";
-import { listarVendas } from "@/features/sales/api";
+import { listarCorrecoes, listarVendas } from "@/features/sales/api";
 import { cotacaoDeReferencia } from "@/features/market/api";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
@@ -103,8 +103,9 @@ describe("Detalhe do lote: custos (pacote 5, RF18)", () => {
     const tabela = within(screen.getByRole("table", { name: "Custos por categoria" }));
     expect(tabela.getByText("Aquisição dos animais")).toBeInTheDocument();
     expect(tabela.getByText("R$ 84.251,84")).toBeInTheDocument();
-    expect(listarCustos).toHaveBeenCalledWith("baixada", "lote-safra-24");
     expect(await screen.findByText("Últimos lançamentos")).toBeInTheDocument();
+    // Só depois da lista: a chamada sai de um efeito e podia ainda não ter acontecido.
+    expect(listarCustos).toHaveBeenCalledWith("baixada", "lote-safra-24");
     expect(screen.getByText(/sal mineral proteinado · lançado por joão batista/i)).toBeInTheDocument();
     // Lançamento estornado não aparece; o lançamento com nota leva à nota (pacote 6).
     expect(screen.queryByText(/locação de pasto · lançado/i)).not.toBeInTheDocument();
@@ -413,5 +414,43 @@ describe("Detalhe do lote: abas de outros pacotes (quando ligadas)", () => {
     await user.type(quantidade, "23");
 
     expect(quantidade).toHaveAccessibleDescription("O saldo é de 22 animais.");
+  });
+});
+
+
+describe("Detalhe do lote: correções com justificativa (A13: RN05)", () => {
+  it("lote vendido lista as correções da API com os valores de antes", async () => {
+    vi.mocked(listarCorrecoes).mockResolvedValueOnce([
+      {
+        id: 1,
+        entidade: "venda",
+        entidade_id: 2320260603,
+        acao: "edicao",
+        justificativa: "Preço do romaneio lançado errado",
+        autor: "João Batista",
+        criado_em: "2026-11-19T12:00:00Z",
+        valores_anteriores: { preco_arroba: "298.00", quantidade: 19 },
+      },
+    ]);
+    await abrir("lote-recria-23", "Lote Recria 23");
+
+    expect(listarCorrecoes).toHaveBeenCalledWith("baixada", "lote-recria-23");
+    const secao = within(
+      (await screen.findByRole("heading", { name: "Correções com justificativa" })).closest(
+        "section",
+      ) as HTMLElement,
+    );
+    expect(secao.getByText("Venda · Edição")).toBeInTheDocument();
+    expect(secao.getByText(/19\/11\/2026 · por joão batista/i)).toBeInTheDocument();
+    expect(secao.getByText("“Preço do romaneio lançado errado”")).toBeInTheDocument();
+    expect(secao.getByText("Preço da @ antes").nextSibling).toHaveTextContent("R$ 298,00");
+    expect(screen.getByText(/abra o custo ou a venda e use corrigir com justificativa/i)).toBeInTheDocument();
+  });
+
+  it("lote com saldo e sem correções não mostra a seção", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    await vi.waitFor(() => expect(listarCorrecoes).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Correções com justificativa" })).not.toBeInTheDocument();
   });
 });

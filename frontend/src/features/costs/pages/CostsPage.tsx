@@ -56,7 +56,7 @@ import PredictedCostModal, {
   type Periodicity,
   type PredictedDraft,
 } from '@/features/costs/components/PredictedCostModal'
-import { SoldLockBanner } from '@/shared/ui/BusinessRules'
+import { JustificationField, SoldLockBanner, justificationError } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import { daysBetween, decimal, money, parseBrDate } from '@/shared/demo/data'
 import { ApiError } from '@/shared/api/client'
@@ -452,10 +452,10 @@ export default function CostsPage() {
     setEntries((rows) => rows.map((row) => (row.id === entryId ? { ...row, ...patch } : row)))
   }
 
-  async function reverse(target: Entry) {
+  async function reverse(target: Entry, justification?: string) {
     setBusy(true)
     try {
-      replaceEntry(await estornarCusto(id, target.costId))
+      replaceEntry(await estornarCusto(id, target.costId, justification))
       if (target.noteId) {
         listarNotas(id)
           .then((notas) => setReceipts(notas.map(paraReceipt)))
@@ -503,17 +503,25 @@ export default function CostsPage() {
     }
   }
 
-  async function saveEdit(target: Entry, patch: { description: string; value: number; categoryId: number }) {
+  async function saveEdit(
+    target: Entry,
+    patch: { description: string; value: number; categoryId: number; justification?: string },
+  ) {
     try {
       replaceEntry(
         await editarCusto(id, target.costId, {
           descricao: patch.description,
           valor: patch.value.toFixed(2),
           categoria_id: patch.categoryId,
+          justificativa: patch.justification ?? null,
         }),
       )
       setEditingId(null)
-      notify('Lançamento atualizado. Os totais do lote foram recalculados.')
+      notify(
+        patch.justification
+          ? 'Correção salva com a justificativa. Os totais e as margens do lote foram recalculados.'
+          : 'Lançamento atualizado. Os totais do lote foram recalculados.',
+      )
       // As contagens de uso das categorias mudam com a troca de categoria.
       listarCategorias(id)
         .then((categorias) => setCategories(categorias.map(paraCategory)))
@@ -780,33 +788,18 @@ export default function CostsPage() {
         title="Estornar este lançamento?"
       >
         {reversing && (
-          <>
-            <p className="modal-copy">
-              O valor sai do custo do {reversing.destination} e as margens são recalculadas.
-            </p>
-            <p className="support-copy">
-              {reversing.description} · {money(reversing.value)}. O lançamento continua no
-              histórico, marcado como estornado.
-            </p>
-            <div className="modal__actions">
-              <Button variant="ghost" onClick={() => setReversingId(null)}>
-                Cancelar
-              </Button>
-              <Button
-                variant="danger"
-                icon={<Undo2 aria-hidden="true" />}
-                disabled={busy}
-                onClick={() => reverse(reversing)}
-              >
-                Estornar
-              </Button>
-            </div>
-          </>
+          <ReverseEntryForm
+            entry={reversing}
+            busy={busy}
+            onClose={() => setReversingId(null)}
+            onConfirm={(justification) => reverse(reversing, justification)}
+          />
         )}
       </Modal>
 
       {editing && (
         <EditEntryModal
+          key={editing.id}
           entry={editing}
           categories={categories.filter(
             (category) => category.active || category.id === editing.categoryId,
@@ -1170,13 +1163,13 @@ function EntryDetail({
             Lançado por {entry.author}.
             {entry.reversedOn ? ` Estornado em ${entry.reversedOn}.` : ''}
           </p>
-          {locked ? (
+          {locked && !entry.reversedOn ? (
             <SoldLockBanner
-              canCorrect={recursoLigado('correcaoJustificada')}
               item="Lote"
-              recordSlug={String(entry.costId)}
-              target={`${entry.description} (${entry.date})`}
-              before={money(entry.value)}
+              onCorrect={recursoLigado('correcaoJustificada') ? () => onEdit(entry.id) : undefined}
+              onReverse={
+                recursoLigado('correcaoJustificada') ? () => onReverse(entry.id) : undefined
+              }
             />
           ) : entry.reversedOn ? (
             <p className="support-copy">
@@ -1269,6 +1262,56 @@ function PayModal({
   )
 }
 
+/**
+ * RF16: estorno. Em lote vendido por inteiro, pede a justificativa (RN05, A13).
+ */
+function ReverseEntryForm({
+  entry,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  entry: Entry
+  busy: boolean
+  onClose: () => void
+  onConfirm: (justification?: string) => void
+}) {
+  const [justification, setJustification] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  const error = entry.locked && submitted ? justificationError(justification) : undefined
+  return (
+    <form
+      className="form-stack"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        setSubmitted(true)
+        if (entry.locked && justificationError(justification)) return
+        onConfirm(entry.locked ? justification.trim() : undefined)
+      }}
+    >
+      <p className="modal-copy">
+        O valor sai do custo do {entry.destination} e as margens são recalculadas.
+      </p>
+      <p className="support-copy">
+        {entry.description} · {money(entry.value)}. O lançamento continua no histórico, marcado
+        como estornado.
+      </p>
+      {entry.locked && (
+        <JustificationField value={justification} onChange={setJustification} error={error} />
+      )}
+      <div className="modal__actions">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button type="submit" variant="danger" icon={<Undo2 aria-hidden="true" />} disabled={busy}>
+          {entry.locked ? 'Estornar com justificativa' : 'Estornar'}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 function EditEntryModal({
   entry,
   categories,
@@ -1278,14 +1321,28 @@ function EditEntryModal({
   entry: Entry
   categories: Category[]
   onClose: () => void
-  onSave: (patch: { description: string; value: number; categoryId: number }) => void
+  onSave: (patch: {
+    description: string
+    value: number
+    categoryId: number
+    justification?: string
+  }) => void
 }) {
   const [description, setDescription] = useState(entry.description)
   const [value, setValue] = useState(decimal(entry.value))
   const [category, setCategory] = useState(entry.categoryId)
-  const [errors, setErrors] = useState<{ description?: string; value?: string }>({})
+  const [justification, setJustification] = useState('')
+  const [errors, setErrors] = useState<{
+    description?: string
+    value?: string
+    justification?: string
+  }>({})
   return (
-    <Modal open onClose={onClose} title="Editar lançamento">
+    <Modal
+      open
+      onClose={onClose}
+      title={entry.locked ? 'Corrigir com justificativa' : 'Editar lançamento'}
+    >
       <form
         className="form-stack"
         noValidate
@@ -1295,10 +1352,16 @@ function EditEntryModal({
           const next = {
             description: description.trim() ? undefined : 'Informe a descrição',
             value: amount > 0 ? undefined : 'Informe o valor',
+            justification: entry.locked ? justificationError(justification) : undefined,
           }
           setErrors(next)
-          if (next.description || next.value) return
-          onSave({ description: description.trim(), value: amount, categoryId: category })
+          if (next.description || next.value || next.justification) return
+          onSave({
+            description: description.trim(),
+            value: amount,
+            categoryId: category,
+            justification: entry.locked ? justification.trim() : undefined,
+          })
         }}
       >
         <Field
@@ -1326,11 +1389,18 @@ function EditEntryModal({
             ))}
           </select>
         </label>
+        {entry.locked && (
+          <JustificationField
+            value={justification}
+            onChange={setJustification}
+            error={errors.justification}
+          />
+        )}
         <div className="modal__actions">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit">Salvar alterações</Button>
+          <Button type="submit">{entry.locked ? 'Salvar correção' : 'Salvar alterações'}</Button>
         </div>
       </form>
     </Modal>

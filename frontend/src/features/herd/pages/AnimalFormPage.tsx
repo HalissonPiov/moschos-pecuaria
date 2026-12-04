@@ -338,13 +338,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
         </header>
 
         {record?.status === 'vendido' ? (
-          <SoldLockBanner
-            canCorrect={recursoLigado('correcaoJustificada')}
-            item="Lote"
-            recordSlug={record.id}
-            target="Dados do lote"
-            before={`${record.identificacao} · formado em ${isoParaBr(record.data_formacao)}`}
-          />
+          <SoldLockBanner item={record.modo_registro === 'individual' ? 'Animal' : 'Lote'} />
         ) : record && !record.ativo ? (
           <StateView
             type="empty"

@@ -83,9 +83,11 @@ import {
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import {
   CalculationHelp,
+  JustificationField,
   MarginLabel,
   ReferenceQuote,
   SoldLockBanner,
+  justificationError,
 } from '@/shared/ui/BusinessRules'
 
 // ---------------------------------------------------------------------------
@@ -226,8 +228,8 @@ export default function SalesPage() {
     }
   }, [id, found, attempt])
 
-  // A1: ?acao=editar&venda=<id> abre a venda no mesmo formulário. Só vendas ativas de
-  // registros que ainda têm saldo podem mudar (RN05); a API confere de novo.
+  // A1: ?acao=editar&venda=<id> abre a venda no mesmo formulário. Venda de registro todo
+  // vendido só muda com a correção justificada (RN05, A13); a API confere de novo.
   const vendaEditada =
     action === 'editar'
       ? vendas.find((venda) => String(venda.id) === params.get('venda') && !venda.estornada_em)
@@ -235,8 +237,9 @@ export default function SalesPage() {
   const registroEditado = vendaEditada
     ? registros.find((registro) => registro.id === String(vendaEditada.registro_id))
     : undefined
+  const correcting = registroEditado?.status === 'vendido'
   const editingSale =
-    vendaEditada && registroEditado && registroEditado.status !== 'vendido'
+    vendaEditada && registroEditado && (!correcting || recursoLigado('correcaoJustificada'))
       ? {
           ...paraSaleRecord(vendaEditada, registroEditado.saldo),
           // Máximo da edição: as cabeças desta venda mais o saldo de hoje.
@@ -371,6 +374,7 @@ export default function SalesPage() {
           base={base}
           prefill={prefill}
           editing={editingSale}
+          correcting={Boolean(editingSale && correcting)}
           editingAnimals={vendaEditada ? ordensDosAnimais(vendaEditada) : ''}
           editingNote={vendaEditada?.observacao ?? ''}
           registros={registros}
@@ -496,10 +500,10 @@ function RegisteredSales({
     next.set('venda', sale.id)
     setParams(next)
   }
-  async function confirmReverse(sale: SaleRecord) {
+  async function confirmReverse(sale: SaleRecord, justification?: string) {
     setReversing(true)
     try {
-      await estornarVenda(propertyId, sale.id)
+      await estornarVenda(propertyId, sale.id, justification)
       setReverseTarget(null)
       onToast({
         message: `Venda estornada. ${sale.heads === 1 ? 'O animal voltou' : `Os ${sale.heads} animais voltaram`} ao saldo do ${sale.lot}.`,
@@ -677,19 +681,21 @@ function RegisteredSales({
             <p className="authorship">
               Registrada por {detail.author} em {detail.date}.
             </p>
-            {detailRecord.locked ? (
-              <SoldLockBanner
-                canCorrect={recursoLigado('correcaoJustificada')}
-                item="Lote"
-                recordSlug={detailRecord.slug}
-                target={`Venda de ${detail.date}`}
-                before={`${detail.heads} animais · ${decimal(detail.arrobas)} @ · ${money(detail.price)} / @`}
-              />
-            ) : isReversed(detail) ? (
+            {isReversed(detail) ? (
               <p className="modal-copy">
                 Esta venda foi estornada: os animais voltaram ao saldo e as margens foram
                 recalculadas.
               </p>
+            ) : detailRecord.locked ? (
+              <SoldLockBanner
+                item="Lote"
+                onCorrect={
+                  recursoLigado('correcaoJustificada') ? () => editSale(detail) : undefined
+                }
+                onReverse={
+                  recursoLigado('correcaoJustificada') ? () => setReverseTarget(detail) : undefined
+                }
+              />
             ) : (
               <div className="modal__actions">
                 <Button
@@ -713,28 +719,66 @@ function RegisteredSales({
         title="Estornar venda?"
       >
         {reverseTarget && (
-          <>
-            <p className="modal-copy">
-              Os {reverseTarget.heads} animais voltam ao saldo do {reverseTarget.lot}, o status
-              volta a ser o anterior e as margens são recalculadas. A venda continua visível com o
-              selo “Estornada”.
-            </p>
-            <div className="modal__actions">
-              <Button variant="ghost" onClick={() => setReverseTarget(null)}>
-                Cancelar
-              </Button>
-              <Button
-                variant="danger"
-                disabled={reversing}
-                onClick={() => void confirmReverse(reverseTarget)}
-              >
-                {reversing ? 'Estornando…' : 'Estornar venda'}
-              </Button>
-            </div>
-          </>
+          <ReverseSaleForm
+            sale={reverseTarget}
+            locked={Boolean(recordOf(reverseTarget.recordSlug)?.locked)}
+            busy={reversing}
+            onClose={() => setReverseTarget(null)}
+            onConfirm={(justification) => void confirmReverse(reverseTarget, justification)}
+          />
         )}
       </Modal>
     </>
+  )
+}
+
+/** RN34; em registro todo vendido, o estorno pede a justificativa (RN05, A13). */
+function ReverseSaleForm({
+  sale,
+  locked,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  sale: SaleRecord
+  locked: boolean
+  busy: boolean
+  onClose: () => void
+  onConfirm: (justification?: string) => void
+}) {
+  const [justification, setJustification] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  return (
+    <form
+      className="form-stack"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault()
+        setSubmitted(true)
+        if (locked && justificationError(justification)) return
+        onConfirm(locked ? justification.trim() : undefined)
+      }}
+    >
+      <p className="modal-copy">
+        Os {sale.heads} animais voltam ao saldo do {sale.lot}, o status volta a ser o anterior e
+        as margens são recalculadas. A venda continua visível com o selo “Estornada”.
+      </p>
+      {locked && (
+        <JustificationField
+          value={justification}
+          onChange={setJustification}
+          error={submitted ? justificationError(justification) : undefined}
+        />
+      )}
+      <div className="modal__actions">
+        <Button type="button" variant="ghost" onClick={onClose}>
+          Cancelar
+        </Button>
+        <Button type="submit" variant="danger" disabled={busy}>
+          {busy ? 'Estornando…' : locked ? 'Estornar com justificativa' : 'Estornar venda'}
+        </Button>
+      </div>
+    </form>
   )
 }
 
@@ -839,6 +883,7 @@ function RegisterSale({
   base,
   prefill,
   editing,
+  correcting = false,
   editingAnimals = '',
   editingNote = '',
   registros,
@@ -853,6 +898,8 @@ function RegisterSale({
   base: string
   prefill: SalePrefill
   editing?: SaleRecord
+  /** RN05 (A13): a venda é de registro todo vendido; salvar pede a justificativa. */
+  correcting?: boolean
   /** Animais da venda editada ("#01, #02"), pela ordem no registro. */
   editingAnimals?: string
   /** Observação da venda editada, para não se perder ao salvar. */
@@ -870,9 +917,12 @@ function RegisterSale({
   onSaved: (message: string) => void
 }) {
   const navigate = useNavigate()
-  // Só registros ativos, com saldo e não vendidos podem vender (RN03, RN05).
+  // Só registros ativos, com saldo e não vendidos podem vender (RN03, RN05). Na correção
+  // justificada (A13), o registro da venda editada entra mesmo vendido.
   const vendaveis = registros.filter(
-    (registro) => registro.ativo && registro.saldo > 0 && registro.status !== 'vendido',
+    (registro) =>
+      (registro.ativo && registro.saldo > 0 && registro.status !== 'vendido') ||
+      (correcting && registro.id === editing?.recordSlug),
   )
   const options = vendaveis.map((registro) => paraLivestockRecord(registro, propertyId))
   const getRecord = (slug: string | undefined) => options.find((option) => option.slug === slug)
@@ -905,6 +955,7 @@ function RegisterSale({
     editing?.price ?? prefill.price ? '' : (quotes[0]?.id ?? ''),
   )
   const [buyer, setBuyer] = useState(editing?.buyer ?? prefill.buyer ?? '')
+  const [justification, setJustification] = useState('')
   const [fees, setFees] = useState<Fee[]>(
     editing?.expenseLines.map((line) => ({ ...line })) ?? [{ name: 'Frete', value: 0 }],
   )
@@ -1040,8 +1091,14 @@ function RegisterSale({
         ? 'Dê um nome à despesa'
         : undefined,
   )
+  const justificationProblem = correcting ? justificationError(justification) : undefined
   const step2Invalid = Boolean(
-    weightError || yieldError || carcassError || priceError || feeErrors.some(Boolean),
+    weightError ||
+      yieldError ||
+      carcassError ||
+      priceError ||
+      feeErrors.some(Boolean) ||
+      justificationProblem,
   )
   const show = (error?: string) => (submitted ? error : undefined)
 
@@ -1078,12 +1135,13 @@ function RegisterSale({
         despesas: expenses.toFixed(2),
         despesas_descricao: describedFees.map((fee) => fee.name.trim()).filter(Boolean).join(', ') || null,
         observacao: note.trim() || null,
+        justificativa: correcting ? justification.trim() : null,
       }
       const venda = editing
         ? await editarVenda(propertyId, editing.id, dados)
         : await registrarVenda(propertyId, record!.slug, dados)
       onSaved(
-        `${editing ? 'Venda atualizada' : 'Venda registrada'}: ${venda.quantidade} ${venda.quantidade === 1 ? 'animal' : 'animais'} do ${venda.registro}, ${decimal(Number(venda.arrobas))} @ por ${money(Number(venda.receita))}.`,
+        `${correcting ? 'Correção salva com a justificativa' : editing ? 'Venda atualizada' : 'Venda registrada'}: ${venda.quantidade} ${venda.quantidade === 1 ? 'animal' : 'animais'} do ${venda.registro}, ${decimal(Number(venda.arrobas))} @ por ${money(Number(venda.receita))}.`,
       )
     } catch (erro) {
       setSaving(false)
@@ -1112,7 +1170,11 @@ function RegisterSale({
     persist()
   }
 
-  const title = editing ? `Editar venda de ${editing.date}` : 'Registrar venda'
+  const title = correcting
+    ? `Corrigir venda de ${editing?.date}`
+    : editing
+      ? `Editar venda de ${editing.date}`
+      : 'Registrar venda'
 
   return (
     <RegisterShell panelRef={panelRef} title={title} step={step} onClose={requestClose}>
@@ -1391,6 +1453,13 @@ function RegisterSale({
                 source="do sistema"
               />
             </div>
+            {correcting && (
+              <JustificationField
+                value={justification}
+                onChange={setJustification}
+                error={show(justificationProblem)}
+              />
+            )}
             {saveError && (
               <div className="register-error" role="alert">
                 <AlertCircle aria-hidden="true" />
@@ -1416,7 +1485,15 @@ function RegisterSale({
                 )
               }
             >
-              {saving ? 'Salvando…' : saveError ? 'Tentar de novo' : editing ? 'Salvar alterações' : 'Salvar venda'}
+              {saving
+                ? 'Salvando…'
+                : saveError
+                  ? 'Tentar de novo'
+                  : correcting
+                    ? 'Salvar correção'
+                    : editing
+                      ? 'Salvar alterações'
+                      : 'Salvar venda'}
             </Button>
           </aside>
         </form>

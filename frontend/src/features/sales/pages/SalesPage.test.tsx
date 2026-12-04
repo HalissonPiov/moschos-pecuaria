@@ -60,13 +60,47 @@ describe("Vendas · registradas (RF22)", () => {
     expect(detalhe.getByRole("button", { name: "Estornar" })).toBeInTheDocument();
   });
 
-  it("venda de lote vendido fica travada, sem a correção justificada (A13)", async () => {
+  it("venda de lote vendido só muda com correção justificada (A13)", async () => {
     const { user } = await abrir();
 
     await user.click(await screen.findByRole("button", { name: /lote recria 23\s*03\/06\/2026/i }));
     const detalhe = within(await screen.findByRole("dialog", { name: "Venda de 03/06/2026" }));
     expect(detalhe.getByText(/lote vendido\. os dados estão travados/i)).toBeInTheDocument();
-    expect(detalhe.queryByRole("button", { name: /corrigir com justificativa/i })).not.toBeInTheDocument();
+    expect(detalhe.queryByRole("button", { name: "Editar" })).not.toBeInTheDocument();
+    expect(detalhe.getByRole("button", { name: /corrigir com justificativa/i })).toBeInTheDocument();
+  });
+
+  it("corrigir a venda de lote vendido pede a justificativa e a envia (A13)", async () => {
+    const { user } = await abrir();
+    await user.click(await screen.findByRole("button", { name: /lote recria 23\s*03\/06\/2026/i }));
+    await user.click(screen.getByRole("button", { name: /corrigir com justificativa/i }));
+    const painel = within(await screen.findByRole("dialog", { name: "Corrigir venda de 03/06/2026" }));
+    await user.click(painel.getByRole("button", { name: /continuar/i }));
+
+    await user.click(await painel.findByRole("button", { name: "Salvar correção" }));
+    expect(editarVenda).not.toHaveBeenCalled();
+    await user.type(painel.getByLabelText("Por que esta correção?"), "Nota fiscal lançada com o valor errado");
+    await user.click(painel.getByRole("button", { name: "Salvar correção" }));
+
+    expect(editarVenda).toHaveBeenCalledWith(
+      "baixada",
+      "2320260603",
+      expect.objectContaining({ quantidade: 19, justificativa: "Nota fiscal lançada com o valor errado" }),
+    );
+  });
+
+  it("estornar a venda de lote vendido envia a justificativa (A13)", async () => {
+    const { user } = await abrir();
+    await user.click(await screen.findByRole("button", { name: /lote recria 23\s*03\/06\/2026/i }));
+    await user.click(screen.getByRole("button", { name: /estornar com justificativa/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Estornar venda?" }));
+
+    await user.click(modal.getByRole("button", { name: /estornar com justificativa/i }));
+    expect(estornarVenda).not.toHaveBeenCalled();
+    await user.type(modal.getByLabelText("Por que esta correção?"), "Nota fiscal lançada com o valor errado");
+    await user.click(modal.getByRole("button", { name: /estornar com justificativa/i }));
+
+    expect(estornarVenda).toHaveBeenCalledWith("baixada", "2320260603", "Nota fiscal lançada com o valor errado");
   });
 
   it("sem vendas, convida a registrar a primeira", async () => {
@@ -99,7 +133,7 @@ describe("Vendas · editar e estornar (A1: RF24, RN05, RN34)", () => {
     expect(confirmar.getByText(/voltam ao saldo do lote safra 24/i)).toBeInTheDocument();
     await user.click(confirmar.getByRole("button", { name: "Estornar venda" }));
 
-    expect(estornarVenda).toHaveBeenCalledWith("baixada", "2420261028");
+    expect(estornarVenda).toHaveBeenCalledWith("baixada", "2420261028", undefined);
     expect(await screen.findByText(/venda estornada\. os \d+ animais voltaram ao saldo do lote safra 24/i)).toBeInTheDocument();
     expect(listarVendas).toHaveBeenCalledTimes(2);
   });
@@ -240,6 +274,7 @@ describe("Vendas · registrar venda (RF20, RF21, RN32)", () => {
       despesas: "300.00",
       despesas_descricao: "Frete",
       observacao: null,
+      justificativa: null,
     });
     expect(await screen.findByText(/venda registrada: 5 animais do lote bezerros sul/i)).toBeInTheDocument();
   });
