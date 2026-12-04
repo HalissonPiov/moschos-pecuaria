@@ -354,7 +354,7 @@ def test_estorno_tira_do_acumulado_e_mantem_no_historico(fazenda: Fazenda) -> No
 
 
 def test_lote_vendido_trava_os_custos(fazenda: Fazenda, session: Session) -> None:
-    """RN05: depois da venda total, não se lança, edita nem estorna custo do registro."""
+    """RN05: depois da venda total, lançar, editar ou estornar custo exige justificativa (A13)."""
     lote = fazenda.registro(quantidade=2)
     custo = fazenda.comprar((lote["id"], "Alimentação", "100")).json()[0]
     _vender(session, lote["id"], 2, "100")
@@ -366,9 +366,10 @@ def test_lote_vendido_trava_os_custos(fazenda: Fazenda, session: Session) -> Non
     )
     estornar = fazenda.post(f"/costs/{custo['id']}/estorno")
 
-    assert nova.status_code == editar.status_code == estornar.status_code == 409
+    for resposta in (nova, editar, estornar):
+        assert (resposta.status_code, resposta.json()["campo"]) == (409, "justificativa")
+        assert "RN05" in resposta.json()["detail"]
     assert fazenda.get("/costs").json()[0]["bloqueado"] is True
-    assert "travados" in estornar.json()["detail"]
 
 
 def test_custos_filtrados_por_registro(fazenda: Fazenda) -> None:

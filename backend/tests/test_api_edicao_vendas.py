@@ -146,7 +146,7 @@ def test_lote_todo_vendido_fica_travado(fazenda: Fazenda) -> None:
     assert fazenda.detalhe(lote["id"])["status"] == "vendido"
 
     for resposta in (editar(fazenda, venda["id"], quantidade=10), estornar(fazenda, venda["id"])):
-        assert resposta.status_code == 409
+        assert (resposta.status_code, resposta.json()["campo"]) == (409, "justificativa")
         assert "RN05" in resposta.json()["detail"]
 
 

@@ -32,6 +32,10 @@ class VendaIn(BaseModel):
     despesas: Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)] = Decimal(0)
     despesas_descricao: Annotated[str, _opcional(200)] | None = None
     observacao: Annotated[str, _opcional(200)] | None = None
+    justificativa: Annotated[str | None, Field(max_length=1000)] = Field(
+        default=None,
+        description="RN05 (A13): obrigatória para corrigir a venda de registro todo vendido.",
+    )
 
     @model_validator(mode="after")
     def uma_forma_de_pesar(self) -> "VendaIn":

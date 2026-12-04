@@ -7,9 +7,11 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.application.correcoes import exigir_justificativa, registrar_correcao
 from app.application.costs.recorrencias import NovaRecorrencia, criar_recorrencia, primeira_data
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 from app.application.sales.casos_de_uso import recalcular_custo_alocado
+from app.domain.correcoes.regras import Acao, Entidade
 from app.domain.costs.enums import NaturezaCusto, SituacaoPagamento
 from app.domain.costs.regras import (
     Pagamento,
@@ -143,19 +145,29 @@ def _validar_data(data_compra: date, hoje: date) -> None:
 
 
 def _registro_aberto(resumo: RegistroResumo) -> None:
-    """RN05: depois da venda total, os custos do registro não mudam (correção: A13)."""
+    """RN05: depois da venda total, os custos do registro não mudam sem correção justificada."""
     if resumo.status is StatusRegistro.VENDIDO:
         raise Conflito(None, REGISTRO_VENDIDO)
 
 
-def _destino(registros: RegistroRepository, propriedade_id: int, registro_id: int):
+def _destino(
+    registros: RegistroRepository,
+    propriedade_id: int,
+    registro_id: int,
+    *,
+    corrigivel: bool = False,
+    justificativa: str | None = None,
+):
+    """Registro desta propriedade, ativo e não vendido por inteiro. Com `corrigivel`, o
+    vendido aceita o custo se vier a justificativa (RN05; A13), que é devolvida validada."""
     resumo = registros.obter(propriedade_id, registro_id)
     if resumo is None:
         raise DadosInvalidos("registro_id", "Escolha um lote ou animal desta propriedade.")
     if not resumo.registro.ativo:
         raise Conflito("registro_id", f"{resumo.registro.identificacao} está inativo.")
-    _registro_aberto(resumo)
-    return resumo
+    if not corrigivel:
+        _registro_aberto(resumo)
+    return resumo, exigir_justificativa(resumo, justificativa) if corrigivel else None
 
 
 def _categoria_ativa(categorias: CategoriaRepository, propriedade_id: int, categoria_id: int):
@@ -174,8 +186,13 @@ def preparar_custos(
     compra: NovaCompra,
     hoje: date,
     nota_fiscal_id: int | None = None,
+    justificativa: str | None = None,
 ) -> list[Custo]:
-    """Valida a compra e cria os custos na sessão, sem gravar (a compra com nota usa também)."""
+    """Valida a compra e cria os custos na sessão, sem gravar (a compra com nota usa também).
+
+    Item para registro vendido por inteiro só entra com a justificativa, e cada um vira uma
+    correção (RN05; decidido em 04/12).
+    """
     if not compra.itens:
         raise DadosInvalidos("itens", "Informe pelo menos um item da compra.")
     _validar_data(compra.data_compra, hoje)
@@ -188,8 +205,15 @@ def preparar_custos(
     )
     custos = []
     recorrencias: list[tuple[Custo, NovaRecorrencia, date]] = []
+    corrigidos: list[tuple[Custo, str]] = []
     for item in compra.itens:
-        _destino(registros, propriedade_id, item.registro_id)
+        _, motivo = _destino(
+            registros,
+            propriedade_id,
+            item.registro_id,
+            corrigivel=True,
+            justificativa=justificativa,
+        )
         categoria = _categoria_ativa(categorias, propriedade_id, item.categoria_id)
         pagamento = (
             _pagamento_valido(item.pagamento, compra.data_compra, hoje) if item.pagamento else None
@@ -209,6 +233,12 @@ def preparar_custos(
             data_pagamento=pagamento.data_pagamento if pagamento else None,
         )
         custos.append(custo)
+        if motivo is not None:
+            if item.recorrencia is not None:
+                raise Conflito(
+                    "recorrencia", "Lote vendido por inteiro não recebe compra recorrente."
+                )
+            corrigidos.append((custo, motivo))
         if item.recorrencia is not None:
             proxima = primeira_data(compra.data_compra, item.recorrencia)
             recorrencias.append((custo, item.recorrencia, proxima))
@@ -216,6 +246,17 @@ def preparar_custos(
     session.flush()
     for custo, nova, proxima in recorrencias:
         criar_recorrencia(session, custo, nova.periodicidade, proxima)
+    for custo, motivo in corrigidos:
+        registrar_correcao(
+            session,
+            propriedade_id=propriedade_id,
+            usuario_id=usuario_id,
+            entidade=Entidade.CUSTO,
+            entidade_id=custo.id,
+            acao=Acao.LANCAMENTO,
+            justificativa=motivo,
+            anteriores=None,
+        )
     for registro_id in {custo.registro_estoque_id for custo in custos}:
         recalcular_custo_alocado(session, registro_id)  # ADR 0004
     return custos
@@ -258,10 +299,17 @@ def detalhar(session: Session, propriedade_id: int, custos: list[Custo]) -> list
 
 
 def registrar_compra(
-    session: Session, propriedade_id: int, usuario_id: int, compra: NovaCompra, hoje: date
+    session: Session,
+    propriedade_id: int,
+    usuario_id: int,
+    compra: NovaCompra,
+    hoje: date,
+    justificativa: str | None = None,
 ) -> list[CustoDetalhado]:
     """RF10 e RN08: cada item vira um custo no seu registro, todos na mesma transação."""
-    custos = preparar_custos(session, propriedade_id, usuario_id, compra, hoje)
+    custos = preparar_custos(
+        session, propriedade_id, usuario_id, compra, hoje, justificativa=justificativa
+    )
     session.commit()
     return detalhar(session, propriedade_id, custos)
 
@@ -278,7 +326,10 @@ def listar_custos(
     )
 
 
-def _custo_editavel(session: Session, propriedade_id: int, custo_id: int) -> CustoDetalhado:
+def _custo_editavel(
+    session: Session, propriedade_id: int, custo_id: int, justificativa: str | None
+) -> tuple[CustoDetalhado, str | None]:
+    """O custo, se pode mudar, e a justificativa quando o registro foi todo vendido (RN05)."""
     detalhado = CustoRepository(session).obter(propriedade_id, custo_id)
     if detalhado is None:
         raise NaoEncontrado(CUSTO_NAO_ENCONTRADO)
@@ -286,17 +337,50 @@ def _custo_editavel(session: Session, propriedade_id: int, custo_id: int) -> Cus
         raise Conflito(None, "Este lançamento foi estornado e não pode mais mudar.")
     resumo = RegistroRepository(session).obter(propriedade_id, detalhado.registro_id)
     assert resumo is not None
-    _registro_aberto(resumo)
-    return detalhado
+    return detalhado, exigir_justificativa(resumo, justificativa)
+
+
+def _corrigir_custo(
+    session: Session,
+    propriedade_id: int,
+    usuario_id: int | None,
+    detalhado: CustoDetalhado,
+    acao: Acao,
+    justificativa: str,
+) -> None:
+    custo = detalhado.custo
+    registrar_correcao(
+        session,
+        propriedade_id=propriedade_id,
+        usuario_id=usuario_id,  # type: ignore[arg-type]
+        entidade=Entidade.CUSTO,
+        entidade_id=custo.id,
+        acao=acao,
+        justificativa=justificativa,
+        anteriores={
+            "descricao": custo.descricao,
+            "valor": custo.valor,
+            "categoria": detalhado.categoria,
+            "data_compra": custo.data_compra,
+        },
+    )
 
 
 def editar_custo(
-    session: Session, propriedade_id: int, custo_id: int, dados: DadosDoCusto
+    session: Session,
+    propriedade_id: int,
+    custo_id: int,
+    dados: DadosDoCusto,
+    *,
+    usuario_id: int | None = None,
+    justificativa: str | None = None,
 ) -> CustoDetalhado:
-    detalhado = _custo_editavel(session, propriedade_id, custo_id)
+    detalhado, motivo = _custo_editavel(session, propriedade_id, custo_id, justificativa)
     custo = detalhado.custo
     if dados.categoria_id != custo.categoria_custo_id:
         _categoria_ativa(CategoriaRepository(session), propriedade_id, dados.categoria_id)
+    if motivo is not None:
+        _corrigir_custo(session, propriedade_id, usuario_id, detalhado, Acao.EDICAO, motivo)
     custo.descricao = dados.descricao
     custo.valor = dados.valor
     custo.categoria_custo_id = dados.categoria_id
@@ -305,9 +389,18 @@ def editar_custo(
     return CustoRepository(session).obter(propriedade_id, custo_id)  # type: ignore[return-value]
 
 
-def estornar_custo(session: Session, propriedade_id: int, custo_id: int) -> CustoDetalhado:
+def estornar_custo(
+    session: Session,
+    propriedade_id: int,
+    custo_id: int,
+    *,
+    usuario_id: int | None = None,
+    justificativa: str | None = None,
+) -> CustoDetalhado:
     """RF16: o estorno tira o valor do custo do registro e mantém o lançamento no histórico."""
-    detalhado = _custo_editavel(session, propriedade_id, custo_id)
+    detalhado, motivo = _custo_editavel(session, propriedade_id, custo_id, justificativa)
+    if motivo is not None:
+        _corrigir_custo(session, propriedade_id, usuario_id, detalhado, Acao.ESTORNO, motivo)
     detalhado.custo.estornado_em = datetime.now(UTC)
     recalcular_custo_alocado(session, detalhado.registro_id)  # ADR 0004
     session.commit()

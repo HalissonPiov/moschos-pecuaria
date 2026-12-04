@@ -1,16 +1,18 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, StringConstraints
 
 from app.application.costs.casos_de_uso import ItemDaCompra
 from app.application.costs.previstos import Confirmacao, DadosDoPrevisto, NovoPrevisto
 from app.application.costs.recorrencias import DadosDaRecorrencia, NovaRecorrencia
+from app.domain.correcoes.regras import Acao, Entidade
 from app.domain.costs.enums import NaturezaCusto, Periodicidade, SituacaoPagamento
 from app.domain.costs.projecao import Mes, Projecao, Saida, TipoDeSaida
 from app.domain.costs.regras import Pagamento, SituacaoDoPrevisto, situacao_do_previsto
 from app.infrastructure.database.models import Fornecedor
+from app.infrastructure.repositories.correcoes import CorrecaoDetalhada
 from app.infrastructure.repositories.custos import (
     CategoriaComUso,
     CustoDetalhado,
@@ -24,6 +26,14 @@ def _texto(tamanho: int) -> StringConstraints:
 
 
 Valor = Annotated[Decimal, Field(gt=0, max_digits=12, decimal_places=2)]
+
+Justificativa = Annotated[
+    str | None,
+    Field(
+        max_length=1000,
+        description="RN05 (A13): obrigatória quando o registro foi todo vendido.",
+    ),
+]
 
 
 class CategoriaIn(BaseModel):
@@ -110,12 +120,20 @@ class CompraIn(BaseModel):
     )
     data_compra: date
     itens: Annotated[list[ItemDaCompraIn], Field(min_length=1, max_length=50)]
+    justificativa: Justificativa = None
 
 
 class CustoIn(BaseModel):
     descricao: Annotated[str, _texto(200)]
     valor: Valor
     categoria_id: Annotated[int, Field(gt=0)]
+    justificativa: Justificativa = None
+
+
+class JustificativaIn(BaseModel):
+    """Estorno em registro vendido por inteiro (RN05; A13)."""
+
+    justificativa: Justificativa = None
 
 
 class PrevistoIn(BaseModel):
@@ -170,6 +188,34 @@ class ConfirmacaoIn(BaseModel):
     def para_dominio(self) -> Confirmacao:
         return Confirmacao(
             valor=self.valor, data_compra=self.data_compra, pagamento=self.pagamento.para_dominio()
+        )
+
+
+class CorrecaoOut(BaseModel):
+    """RN05 (A13): quem corrigiu, quando, o quê, por quê e os valores de antes."""
+
+    id: int
+    entidade: Entidade
+    entidade_id: int
+    acao: Acao
+    justificativa: str
+    autor: str | None
+    criado_em: datetime
+    valores_anteriores: dict[str, Any] | None
+
+    @classmethod
+    def de(cls, item: CorrecaoDetalhada) -> "CorrecaoOut":
+        c = item.correcao
+        dados = c.dados_anteriores or {}
+        return cls(
+            id=c.id,
+            entidade=Entidade(c.entidade),
+            entidade_id=c.entidade_id,
+            acao=Acao(dados.get("acao", Acao.EDICAO.value)),
+            justificativa=c.justificativa,
+            autor=item.autor,
+            criado_em=c.criado_em,
+            valores_anteriores=dados.get("valores"),
         )
 
 
@@ -309,6 +355,7 @@ class NotaIn(BaseModel):
     data_compra: date
     valor_total: Valor
     itens: Annotated[list[ItemDaCompraIn], Field(min_length=1, max_length=50)]
+    justificativa: Justificativa = None
 
 
 class EdicaoDeNotaIn(BaseModel):

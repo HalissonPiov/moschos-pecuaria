@@ -59,6 +59,7 @@ async def create_invoice(
         data_compra=entrada.data_compra,
         valor_total=entrada.valor_total,
         itens=[item.para_dominio() for item in entrada.itens],
+        justificativa=entrada.justificativa,
     )
     conteudo = await _ler_foto(foto)
     criada = executar(

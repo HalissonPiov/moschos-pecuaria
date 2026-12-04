@@ -19,6 +19,7 @@ from app.api.schemas.costs import (
     EdicaoDePrevistoIn,
     EdicaoDeRecorrenciaIn,
     FornecedorOut,
+    JustificativaIn,
     PagamentoIn,
     PrevistoIn,
     ProjecaoOut,
@@ -128,7 +129,12 @@ def create_purchase(dados: CompraIn, membro: CurrentMembership, db: DbSession) -
     )
     criados = executar(
         lambda: registrar_compra(
-            db, membro.propriedade.id, membro.vinculo.usuario_id, compra, _hoje()
+            db,
+            membro.propriedade.id,
+            membro.vinculo.usuario_id,
+            compra,
+            _hoje(),
+            justificativa=dados.justificativa,
         )
     )
     return [CustoOut.de(item) for item in criados]
@@ -152,17 +158,49 @@ def list_costs(
     ]
 
 
-@router.patch("/costs/{cost_id}", summary="Edita descrição, valor e categoria de um custo")
+@router.patch(
+    "/costs/{cost_id}",
+    summary="Edita descrição, valor e categoria de um custo; em lote vendido, com justificativa",
+)
 def update_cost(cost_id: Id, dados: CustoIn, membro: CurrentMembership, db: DbSession) -> CustoOut:
     novos = DadosDoCusto(
         descricao=dados.descricao, valor=dados.valor, categoria_id=dados.categoria_id
     )
-    return CustoOut.de(executar(lambda: editar_custo(db, membro.propriedade.id, cost_id, novos)))
+    return CustoOut.de(
+        executar(
+            lambda: editar_custo(
+                db,
+                membro.propriedade.id,
+                cost_id,
+                novos,
+                usuario_id=membro.vinculo.usuario_id,
+                justificativa=dados.justificativa,
+            )
+        )
+    )
 
 
-@router.post("/costs/{cost_id}/estorno", summary="Estorna um custo (RF16)")
-def reverse_cost(cost_id: Id, membro: CurrentMembership, db: DbSession) -> CustoOut:
-    return CustoOut.de(executar(lambda: estornar_custo(db, membro.propriedade.id, cost_id)))
+@router.post(
+    "/costs/{cost_id}/estorno",
+    summary="Estorna um custo (RF16); em lote vendido, com justificativa (RN05)",
+)
+def reverse_cost(
+    cost_id: Id,
+    membro: CurrentMembership,
+    db: DbSession,
+    dados: JustificativaIn | None = None,
+) -> CustoOut:
+    return CustoOut.de(
+        executar(
+            lambda: estornar_custo(
+                db,
+                membro.propriedade.id,
+                cost_id,
+                usuario_id=membro.vinculo.usuario_id,
+                justificativa=dados.justificativa if dados else None,
+            )
+        )
+    )
 
 
 @router.put(

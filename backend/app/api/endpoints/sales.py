@@ -7,7 +7,9 @@ from fastapi import APIRouter, Path, status
 
 from app.api.deps import CurrentMembership, DbSession
 from app.api.erros import executar
+from app.api.schemas.costs import CorrecaoOut, JustificativaIn
 from app.api.schemas.sales import CompradorOut, SimulacaoIn, SimulacaoOut, VendaIn, VendaOut
+from app.application.correcoes import listar_correcoes
 from app.application.sales.casos_de_uso import (
     NovaVenda,
     editar_venda,
@@ -74,12 +76,22 @@ def list_buyers(membro: CurrentMembership, db: DbSession) -> list[CompradorOut]:
 
 @router.put(
     "/sales/{sale_id}",
-    summary="Corrige a venda e recalcula o custo alocado e as margens (RF24); travada após a "
-    "venda total (RN05)",
+    summary="Corrige a venda e recalcula o custo alocado e as margens (RF24); após a venda "
+    "total, só com justificativa (RN05)",
 )
 def update_sale(sale_id: Id, dados: VendaIn, membro: CurrentMembership, db: DbSession) -> VendaOut:
     return VendaOut.de(
-        executar(lambda: editar_venda(db, membro.propriedade.id, sale_id, _nova(dados), _hoje()))
+        executar(
+            lambda: editar_venda(
+                db,
+                membro.propriedade.id,
+                sale_id,
+                _nova(dados),
+                _hoje(),
+                usuario_id=membro.vinculo.usuario_id,
+                justificativa=dados.justificativa,
+            )
+        )
     )
 
 
@@ -87,8 +99,34 @@ def update_sale(sale_id: Id, dados: VendaIn, membro: CurrentMembership, db: DbSe
     "/sales/{sale_id}/estorno",
     summary="Estorna a venda: os animais voltam ao saldo e as margens são recalculadas (RN34)",
 )
-def reverse_sale(sale_id: Id, membro: CurrentMembership, db: DbSession) -> VendaOut:
-    return VendaOut.de(executar(lambda: estornar_venda(db, membro.propriedade.id, sale_id)))
+def reverse_sale(
+    sale_id: Id,
+    membro: CurrentMembership,
+    db: DbSession,
+    dados: JustificativaIn | None = None,
+) -> VendaOut:
+    return VendaOut.de(
+        executar(
+            lambda: estornar_venda(
+                db,
+                membro.propriedade.id,
+                sale_id,
+                usuario_id=membro.vinculo.usuario_id,
+                justificativa=dados.justificativa if dados else None,
+            )
+        )
+    )
+
+
+@router.get(
+    "/records/{record_id}/corrections",
+    summary="Lista as correções justificadas dos custos e das vendas do registro (RN05)",
+)
+def list_corrections(record_id: Id, membro: CurrentMembership, db: DbSession) -> list[CorrecaoOut]:
+    return [
+        CorrecaoOut.de(item)
+        for item in executar(lambda: listar_correcoes(db, membro.propriedade.id, record_id))
+    ]
 
 
 @router.post(

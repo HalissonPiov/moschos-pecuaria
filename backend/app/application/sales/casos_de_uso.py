@@ -9,7 +9,9 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.application.correcoes import exigir_justificativa, registrar_correcao
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
+from app.domain.correcoes.regras import Acao, Entidade
 from app.domain.sales.regras import (
     AcimaDoSaldo,
     SaldoInsuficiente,
@@ -17,7 +19,6 @@ from app.domain.sales.regras import (
     alocar_custos,
     arrobas_do_peso_vivo,
     saldos_apos_vendas,
-    venda_travada,
 )
 from app.infrastructure.database.models import Animal, Comprador, RegistroEstoque, Venda
 from app.infrastructure.repositories.custos import RecorrenciaRepository
@@ -193,9 +194,9 @@ def _arrobas(dados: NovaVenda, rendimento_padrao: Decimal) -> tuple[Decimal, Dec
 
 
 def _venda_alteravel(
-    session: Session, propriedade_id: int, venda_id: int
-) -> tuple[Venda, RegistroResumo]:
-    """A venda e o registro dela, se ainda podem mudar (RF24, RN05)."""
+    session: Session, propriedade_id: int, venda_id: int, justificativa: str | None
+) -> tuple[Venda, RegistroResumo, str | None]:
+    """A venda, o registro dela e, se ele foi todo vendido, a justificativa (RF24, RN05)."""
     detalhes = VendaRepository(session).listar(propriedade_id, venda_id=venda_id)
     if not detalhes:
         raise NaoEncontrado(VENDA_NAO_ENCONTRADA)
@@ -209,20 +210,51 @@ def _venda_alteravel(
         raise Conflito(
             None, f"{resumo.registro.identificacao} está inativo. Reative para corrigir."
         )
-    if venda_travada(resumo.status):
-        raise Conflito(
-            None,
-            f"{resumo.registro.identificacao} foi todo vendido: os dados de venda ficam travados "
-            "(RN05). A correção com justificativa ainda não está disponível.",
-        )
-    return venda, resumo
+    return venda, resumo, exigir_justificativa(resumo, justificativa)
+
+
+def _corrigir_venda(
+    session: Session,
+    propriedade_id: int,
+    usuario_id: int | None,
+    venda: Venda,
+    acao: Acao,
+    justificativa: str,
+) -> None:
+    registrar_correcao(
+        session,
+        propriedade_id=propriedade_id,
+        usuario_id=usuario_id,  # type: ignore[arg-type]
+        entidade=Entidade.VENDA,
+        entidade_id=venda.id,
+        acao=acao,
+        justificativa=justificativa,
+        anteriores={
+            "data_venda": venda.data_venda,
+            "quantidade": venda.quantidade_cabecas,
+            "arrobas": venda.arrobas_vendidas,
+            "preco_arroba": venda.preco_arroba,
+            "despesas": venda.despesas_venda,
+            "custo_alocado": venda.custo_alocado,
+        },
+    )
 
 
 def editar_venda(
-    session: Session, propriedade_id: int, venda_id: int, dados: NovaVenda, hoje: date
+    session: Session,
+    propriedade_id: int,
+    venda_id: int,
+    dados: NovaVenda,
+    hoje: date,
+    *,
+    usuario_id: int | None = None,
+    justificativa: str | None = None,
 ) -> VendaDetalhada:
-    """RF24: corrige a venda e recalcula o custo alocado e as margens do registro."""
-    venda, resumo = _venda_alteravel(session, propriedade_id, venda_id)
+    """RF24: corrige a venda e recalcula o custo alocado e as margens do registro.
+
+    Em registro todo vendido, só com justificativa, gravada com os valores de antes (RN05).
+    """
+    venda, resumo, motivo = _venda_alteravel(session, propriedade_id, venda_id, justificativa)
     _validar_data(dados.data_venda, resumo.registro.data_formacao, hoje)
     arrobas, rendimento = _arrobas(dados, resumo.rendimento_pct)
 
@@ -245,6 +277,8 @@ def editar_venda(
     ):
         raise Conflito("quantidade", SELECAO_MANUAL)
 
+    if motivo is not None:
+        _corrigir_venda(session, propriedade_id, usuario_id, venda, Acao.EDICAO, motivo)
     comprador = repositorio.comprador(propriedade_id, dados.comprador) if dados.comprador else None
     venda.comprador_id = comprador.id if comprador else None
     venda.data_venda = dados.data_venda
@@ -272,9 +306,18 @@ def editar_venda(
     return _detalhe(session, propriedade_id, venda.id)
 
 
-def estornar_venda(session: Session, propriedade_id: int, venda_id: int) -> VendaDetalhada:
+def estornar_venda(
+    session: Session,
+    propriedade_id: int,
+    venda_id: int,
+    *,
+    usuario_id: int | None = None,
+    justificativa: str | None = None,
+) -> VendaDetalhada:
     """RF24 e RN34: os animais voltam ao saldo; a venda fica no histórico como estornada."""
-    venda, _ = _venda_alteravel(session, propriedade_id, venda_id)
+    venda, _, motivo = _venda_alteravel(session, propriedade_id, venda_id, justificativa)
+    if motivo is not None:
+        _corrigir_venda(session, propriedade_id, usuario_id, venda, Acao.ESTORNO, motivo)
     for animal in VendaRepository(session).animais_da_venda(venda.id):
         animal.venda_id = None
     agora = datetime.now(UTC)

@@ -30,6 +30,8 @@ class NovaNota:
     data_compra: date
     valor_total: Decimal
     itens: list[ItemDaCompra]
+    justificativa: str | None = None
+    """RN05 (A13): item para registro vendido por inteiro."""
 
 
 @dataclass(frozen=True)
@@ -89,7 +91,15 @@ def registrar_nota(
         )
         session.add(nota)
         session.flush()
-        custos = preparar_custos(session, propriedade_id, usuario_id, compra, hoje, nota.id)
+        custos = preparar_custos(
+            session,
+            propriedade_id,
+            usuario_id,
+            compra,
+            hoje,
+            nota.id,
+            justificativa=dados.justificativa,
+        )
         session.commit()
     except Exception:
         session.rollback()
