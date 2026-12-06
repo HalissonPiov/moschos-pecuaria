@@ -38,3 +38,48 @@
   line-height: 1.45;
   margin: 2px 0 0;
 }
+
+/* ---- Seletor de propriedade: hover como no restante da interface ------------- */
+.property-switch {
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.property-switch:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.property-switch > svg {
+  transform: translateY(3px);
+}
+.property-switcher > button,
+.property-switcher .property-switcher__all {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.property-switcher > button:hover,
+.property-switcher .property-switcher__all:hover {
+  background: var(--green-soft);
+}
+.property-switcher .property-switcher__all {
+  border-radius: var(--radius-md);
+  padding: 12px 8px;
+  text-decoration: none;
+}
+
+/* ---- Painel de mercado: estado vazio de "Cotações registradas" --------------- */
+.manual-history > div.state-view:not(.finance-panel__heading) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  justify-content: center;
+  min-height: 260px;
+  padding: 28px 20px;
+  text-align: center;
+}
+.manual-history > div.state-view h2 {
+  font-size: 24px;
+}
+.manual-history > div.state-view p {
+  font-size: 12px;
+  margin: 0 0 18px;
+}
