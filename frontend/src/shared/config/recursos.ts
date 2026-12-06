@@ -35,7 +35,7 @@ export const recursos = {
   recuperacaoDeSenha: false, // C4
   cadastrosDaPropriedade: false, // categorias (5), pastos (A3), fornecedores e compradores
   edicaoDoPerfil: false, // sem requisito
-  edicaoDaPropriedade: false, // sem requisito
+  edicaoDaPropriedade: true, // pedido de 05/12 (sem requisito no documento)
   trocaDeSenha: false, // sem requisito
   evolucaoDoCustoMensal: false, // sem requisito: gráfico do Resumo
 }

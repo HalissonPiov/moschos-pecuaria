@@ -2,7 +2,8 @@
  * Minhas propriedades (RF01, RF32, RF33, RN36).
  * Parâmetros na URL:
  *   ?cadastro=1                        abre o cadastro de propriedade; ?passo=1|2|3 abre no passo
- *   ?acao=editar|titular|inativar&id=  ações do menu do cartão (ocultas até o A5)
+ *   ?acao=editar|titular|inativar&id=  ações do menu do cartão ("editar" com a API;
+ *                                       titular e inativar ocultos até o A5)
  */
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
@@ -26,7 +27,17 @@ import { motion } from 'motion/react'
 import type { PropertyInfo } from '@/shared/demo/data'
 import { recursos } from '@/shared/config/recursos'
 import { iniciais, useSair, useSessao } from '@/features/auth/session'
-import { listarPropriedades, type PropriedadeCriada } from '@/features/properties/api'
+import {
+  editarPropriedade,
+  enviarCapa,
+  listarPropriedades,
+  removerCapa,
+  type Propriedade,
+  type PropriedadeCriada,
+} from '@/features/properties/api'
+import CapaDaPropriedade from '@/features/properties/components/CapaDaPropriedade'
+import { ApiError } from '@/shared/api/client'
+import { comprimirImagem } from '@/shared/media/comprimirImagem'
 import { lerUltimaPropriedade, paraPropertyInfo } from '@/features/properties/model'
 import PropertyRegistration, {
   canManageOwner,
@@ -37,7 +48,16 @@ import { Brand, Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 
 type PropertyCardData = Pick<
   PropertyInfo,
-  'name' | 'place' | 'area' | 'role' | 'owner' | 'confirmed' | 'logo' | 'cover' | 'lastUsed'
+  | 'name'
+  | 'place'
+  | 'area'
+  | 'role'
+  | 'owner'
+  | 'confirmed'
+  | 'logo'
+  | 'cover'
+  | 'hasCover'
+  | 'lastUsed'
 > & {
   id: string
   municipality: string
@@ -76,6 +96,8 @@ export default function PropertiesPage() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [showInactive, setShowInactive] = useState(true)
+  /** Sobe a cada troca de capa, para o cartão baixar a nova. */
+  const [coverVersion, setCoverVersion] = useState(0)
   const navigate = useNavigate()
   const menuRef = useRef<HTMLDivElement>(null)
   const sessao = useSessao()
@@ -238,7 +260,7 @@ export default function PropertiesPage() {
               const content = (
                 <>
                   <div
-                    className={`property-cover ${property.cover ? 'property-cover--photo' : ''}`}
+                    className={`property-cover ${property.cover || property.hasCover ? 'property-cover--photo' : ''}`}
                   >
                     {property.cover ? (
                       <img
@@ -248,9 +270,12 @@ export default function PropertiesPage() {
                         alt={`Capa da ${property.name}`}
                       />
                     ) : (
-                      <div className="cover-placeholder organic-placeholder" aria-hidden="true">
-                        <Building2 />
-                      </div>
+                      <CapaDaPropriedade
+                        propriedadeId={property.id}
+                        temCapa={Boolean(property.hasCover)}
+                        alt={`Capa da ${property.name}`}
+                        versao={coverVersion}
+                      />
                     )}
                     <div className="property-logo">
                       {property.logo ? (
@@ -448,11 +473,18 @@ export default function PropertiesPage() {
       {selected && (
         <>
           <EditPropertyModal
+            key={`edit-${selected.id}-${action === 'edit'}`}
             property={selected}
             open={action === 'edit'}
+            coverVersion={coverVersion}
             onClose={closeAction}
-            onSave={(changes) => {
-              updateProperty(selected.id, changes)
+            onCoverChanged={(propriedade) => {
+              updateProperty(selected.id, { hasCover: propriedade.tem_capa })
+              setCoverVersion((value) => value + 1)
+            }}
+            onSaved={(propriedade) => {
+              const { lastUsed } = selected
+              updateProperty(selected.id, { ...paraPropertyInfo(propriedade), lastUsed })
               closeAction()
               setToast('Dados da propriedade atualizados.')
             }}
@@ -495,25 +527,73 @@ export default function PropertiesPage() {
   )
 }
 
-/** Editar dados: nome, município, UF e área (proprietário e gestor). */
+/** "70 ha" → "70"; "42,5 ha" → "42,5"; "Área não informada" → "". */
+function areaDoCartao(area: string) {
+  return /^\d/.test(area) ? area.replace(/\s*ha$/, '') : ''
+}
+
+/**
+ * Editar dados da propriedade: nome, município, UF, área e a foto de capa. Qualquer membro
+ * edita (como os parâmetros, A2); o titular muda com a gestão de membros (A5).
+ * A capa é gravada na hora, à parte dos dados.
+ */
 export function EditPropertyModal({
   property,
   open,
+  coverVersion = 0,
   onClose,
-  onSave,
+  onSaved,
+  onCoverChanged,
 }: {
-  property: Pick<PropertyCardData, 'name' | 'municipality' | 'uf' | 'area'>
+  property: Pick<PropertyCardData, 'name' | 'area' | 'hasCover'> & {
+    id: string
+    municipality: string
+    uf: string
+  }
   open: boolean
+  coverVersion?: number
   onClose: () => void
-  onSave: (changes: Pick<PropertyCardData, 'name' | 'municipality' | 'uf' | 'area' | 'place'>) => void
+  onSaved: (propriedade: Propriedade) => void
+  onCoverChanged: (propriedade: Propriedade) => void
 }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState('')
+  const [hasCover, setHasCover] = useState(Boolean(property.hasCover))
+  const [coverBusy, setCoverBusy] = useState(false)
+  const [coverMessage, setCoverMessage] = useState<{ text: string; error?: boolean } | null>(null)
+  const [localVersion, setLocalVersion] = useState(0)
+
+  async function changeCover(action: () => Promise<Propriedade>, done: string) {
+    setCoverBusy(true)
+    setCoverMessage(null)
+    try {
+      const propriedade = await action()
+      setHasCover(propriedade.tem_capa)
+      setLocalVersion((value) => value + 1)
+      onCoverChanged(propriedade)
+      setCoverMessage({ text: done })
+    } catch (erro) {
+      setCoverMessage({
+        text:
+          erro instanceof ApiError && erro.status !== 500
+            ? erro.message
+            : erro instanceof Error && !(erro instanceof ApiError)
+              ? erro.message
+              : 'Não foi possível salvar a capa agora. Tente de novo.',
+        error: true,
+      })
+    } finally {
+      setCoverBusy(false)
+    }
+  }
+
   return (
     <Modal open={open} onClose={onClose} title="Editar dados da propriedade">
       <form
         className="form-stack"
         noValidate
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
           const data = new FormData(event.currentTarget)
           const name = String(data.get('edit-name') || '').trim()
@@ -528,15 +608,82 @@ export function EditPropertyModal({
             next.area = 'Informe a área em hectares, por exemplo 42,5.'
           setErrors(next)
           if (Object.keys(next).length) return
-          onSave({
-            name,
-            municipality,
-            uf,
-            area: areaRaw ? `${areaRaw} ha` : 'Área não informada',
-            place: `${municipality}/${uf}`,
-          })
+          setSaving(true)
+          setFailure('')
+          try {
+            onSaved(
+              await editarPropriedade(property.id, {
+                nome: name,
+                municipio: municipality,
+                uf,
+                area_hectares: areaRaw ? areaNumber.toFixed(2) : null,
+              }),
+            )
+          } catch (erro) {
+            setFailure(
+              erro instanceof ApiError && erro.status !== 500
+                ? erro.message
+                : 'Não foi possível salvar agora. Tente de novo.',
+            )
+          } finally {
+            setSaving(false)
+          }
         }}
       >
+        <section className="cover-editor" aria-label="Foto de capa">
+          <div className={`property-cover ${hasCover ? 'property-cover--photo' : ''}`}>
+            <CapaDaPropriedade
+              propriedadeId={property.id}
+              temCapa={hasCover}
+              alt={`Capa da ${property.name}`}
+              versao={coverVersion + localVersion}
+            />
+          </div>
+          <div className="cover-editor__actions">
+            <label className={`button button--secondary ${coverBusy ? 'is-disabled' : ''}`}>
+              {hasCover ? 'Trocar foto de capa' : 'Adicionar foto de capa'}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="sr-only"
+                disabled={coverBusy}
+                onChange={(event) => {
+                  const arquivo = event.target.files?.[0]
+                  event.target.value = ''
+                  if (!arquivo) return
+                  void changeCover(
+                    async () => enviarCapa(property.id, await comprimirImagem(arquivo)),
+                    'Foto de capa salva.',
+                  )
+                }}
+              />
+            </label>
+            {hasCover && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={coverBusy}
+                onClick={() => void changeCover(() => removerCapa(property.id), 'Foto de capa removida.')}
+              >
+                Remover capa
+              </Button>
+            )}
+          </div>
+          <p
+            className={coverMessage?.error ? 'field__error' : 'field-help'}
+            role={coverMessage?.error ? 'alert' : 'status'}
+          >
+            {coverBusy
+              ? 'Salvando a foto…'
+              : (coverMessage?.text ??
+                'JPEG, PNG ou WebP. A foto é reduzida no aparelho antes de enviar e só os membros veem.')}
+          </p>
+        </section>
+        {failure && (
+          <p className="field__error" role="alert">
+            {failure}
+          </p>
+        )}
         <Field
           label="Nome"
           name="edit-name"
@@ -565,16 +712,18 @@ export function EditPropertyModal({
           label="Área em hectares (opcional)"
           name="edit-area"
           inputMode="decimal"
-          defaultValue={property.area.replace(/\s*ha$/, '').replace(/^Área não informada$/, '')}
+          defaultValue={areaDoCartao(property.area)}
           error={errors.area}
           suffix={<span className="field-suffix">ha</span>}
         />
-        <p className="field-help">Logo e capa são trocadas no cadastro da propriedade.</p>
+        <p className="field-help">O titular muda pela gestão de membros.</p>
         <div className="modal__actions">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit">Salvar alterações</Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? 'Salvando…' : 'Salvar alterações'}
+          </Button>
         </div>
       </form>
     </Modal>

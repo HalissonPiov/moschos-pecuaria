@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 04/12/2026 (fim do A13) |
+| Atualizado em | 05/12/2026 (edição da propriedade) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -26,6 +26,7 @@
 | A8 Projeção de saídas | Concluído | Passo 15 do roteiro reproduzido no navegador contra a API real; branch feature/projecao-de-saidas, criada a partir da feature/recorrencia |
 | A10 Simulação de venda | Concluído | Passo 16 do roteiro reproduzido no navegador contra a API real; branch feature/simulacao-de-venda, criada a partir da feature/projecao-de-saidas |
 | A13 Correção justificada | Concluído | Passo 17 do roteiro reproduzido no navegador contra a API real; branch feature/correcao-justificada, criada a partir da feature/simulacao-de-venda |
+| Edição da propriedade e capa | Concluído | Pedido de 05/12, fora da fila; reproduzido no navegador contra a API real; branch feature/edicao-da-propriedade |
 | Ampliação | Em andamento | Próximo: P Publicação do sistema (pacote 10 e C5). Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
 | 10 Encerramento | Não iniciado | Depois da fila da Ampliação |
 
@@ -46,7 +47,8 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 - **Projeção de saídas (A8):** aba Projeção em Custos com o total dos próximos 3, 6 ou 12 meses e o gráfico por mês, separando contas a pagar (pelo vencimento) e previstos (pela data esperada); as próximas ocorrências das recorrências ativas entram como estimadas, sem gravar (RF19). O que passou da data e segue pendente entra no mês corrente, destacado como atrasado. Pagos, estornados, pulados, cancelados e custos sem situação de pagamento ficam fora. Filtro por lote e, ao tocar num mês, só os lançamentos dele. O "Ver todos" dos gastos previstos do Resumo abre a Projeção.
 - **Simulação de venda (A10):** sub-aba Simulador em Vendas, com atalhos no Resumo, em Mercado (leva a cotação de referência) e no detalhe do lote. Lote, quantidade, peso, rendimento, data, preço e despesas (em reais ou em % da receita) dão receita, custo alocado estimado, margens, custo por arroba e ponto de equilíbrio pelas mesmas regras da venda real (RF28, RN17 a RN25). O custo soma os previstos e as recorrências estimadas até a data. Nada é gravado e a tela diz "Estimativa — não altera os dados." (RN29). "Transformar em venda" abre o registro já preenchido.
 - **Correção justificada (A13):** depois da venda total, custos e vendas do lote só mudam com uma justificativa de pelo menos 10 caracteres (RN05). "Corrigir com justificativa" e "Estornar com justificativa" no detalhe do lançamento e da venda; custo novo em lote vendido entra por Registrar compra, com a justificativa na revisão. Cada correção grava o autor, a data, o motivo e os valores de antes, e aparece no fim do detalhe do lote. O custo alocado e as margens são recalculados como em qualquer edição.
-- **Testes:** 372 no back-end e 410 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
+- **Edição da propriedade e capa (05/12):** em Minhas propriedades (menu do cartão, "Editar dados") e em Configurações > Propriedade ativa, qualquer membro edita nome, município, UF e área e envia, troca ou remove a foto de capa. A foto é reduzida no aparelho, guardada como as fotos das notas e só aparece para os membros (RNF06); o cartão da propriedade passa a mostrá-la. O titular continua mudando só com o A5, e o logo com o M2.
+- **Testes:** 383 no back-end e 417 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
 
 ## Decisões e mudanças de escopo aprovadas
 
@@ -67,6 +69,8 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 | 04/12 | A8: recorrências estimadas nos meses seguintes, sem gravar; atrasados no mês corrente | plano-ampliacao.md, seção 6 |
 | 04/12 | A10: a simulação soma ao custo os previstos e as recorrências estimadas até a data | plano-ampliacao.md, seção 7 |
 | 04/12 | A13: qualquer membro corrige; custo novo em lote vendido também por correção; correções no detalhe do lote | plano-ampliacao.md, seção 8 |
+| 05/12 | Editar dados e foto de capa da propriedade, fora da fila (migration 0003) | escopo.md, seção 8 |
+| 06/12 | "Hoje" das regras de negócio no fuso America/Sao_Paulo (`FUSO_HORARIO`), numa função só (`app/core/datas.py`); timestamps continuam em UTC | docs/arquitetura.md, Regras e integridade |
 
 ## Fora do escopo da v1.0
 

@@ -37,6 +37,15 @@ class NovaPropriedadeIn(BaseModel):
     versao_termo: Annotated[str, _texto(20)]
 
 
+class DadosDaPropriedadeIn(BaseModel):
+    """Nome, município, UF e área; o titular muda com a gestão de membros (A5)."""
+
+    nome: Annotated[str, _texto(120)]
+    municipio: Annotated[str, _texto(80)]
+    uf: UF
+    area_hectares: Annotated[Decimal, Field(gt=0, max_digits=10, decimal_places=2)] | None = None
+
+
 class PropriedadeOut(BaseModel):
     id: int
     nome: str
@@ -51,6 +60,9 @@ class PropriedadeOut(BaseModel):
     rendimento_carcaca_pct: Decimal
     praca_padrao: str
     dias_alerta_vencimento: int
+    tem_capa: bool = Field(
+        description="Há foto de capa; ela é baixada em GET /properties/{id}/cover (RNF06)."
+    )
 
     @classmethod
     def de(cls, membro: PropriedadeDoUsuario) -> "PropriedadeOut":
@@ -69,6 +81,7 @@ class PropriedadeOut(BaseModel):
             rendimento_carcaca_pct=p.rendimento_carcaca_pct,
             praca_padrao=p.praca_padrao,
             dias_alerta_vencimento=p.dias_alerta_vencimento,
+            tem_capa=p.capa_caminho is not None,
         )
 
 

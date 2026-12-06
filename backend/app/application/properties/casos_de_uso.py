@@ -1,4 +1,4 @@
-"""Cadastro, lista e acesso às propriedades do usuário (RF32, RF33, RN31, RN35, RN36)."""
+"""Cadastro, lista, edição e acesso às propriedades do usuário (RF32, RF33, RN31, RN35, RN36)."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -6,11 +6,16 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app.application.costs.notas import validar_foto
+from app.application.erros import NaoEncontrado
 from app.domain.costs.categorias import CATEGORIAS_SUGERIDAS
 from app.domain.properties.enums import PapelPropriedade
 from app.domain.properties.regras import VERSAO_TERMO_ATUAL, Titularidade, titularidade
 from app.infrastructure.database.models import Propriedade, UsuarioPropriedade
 from app.infrastructure.repositories.propriedades import PropriedadeRepository
+from app.infrastructure.storage.fotos import PhotoStorage
+
+SEM_CAPA = "Esta propriedade não tem foto de capa."
 
 
 class TermoDesatualizado(Exception):
@@ -105,3 +110,84 @@ def alterar_parametros(
     session.commit()
     session.refresh(propriedade)
     return membro
+
+
+# Dados e capa da propriedade (pedido de 05/12/2026) ----------------------------------
+
+
+@dataclass(frozen=True)
+class DadosDaPropriedade:
+    """Nome, município, UF e área. O titular muda com a gestão de membros (A5)."""
+
+    nome: str
+    municipio: str
+    uf: str
+    area_hectares: Decimal | None
+
+
+def _salvar(session: Session, membro: PropriedadeDoUsuario) -> PropriedadeDoUsuario:
+    session.commit()
+    session.refresh(membro.propriedade)
+    return membro
+
+
+def editar_propriedade(
+    session: Session, membro: PropriedadeDoUsuario, dados: DadosDaPropriedade
+) -> PropriedadeDoUsuario:
+    """Qualquer membro edita, como os parâmetros (A2): os dados não mudam cálculo nenhum."""
+    propriedade = membro.propriedade
+    propriedade.nome = dados.nome
+    propriedade.municipio = dados.municipio
+    propriedade.uf = dados.uf
+    propriedade.area_hectares = dados.area_hectares
+    return _salvar(session, membro)
+
+
+def trocar_capa(
+    session: Session,
+    storage: PhotoStorage,
+    membro: PropriedadeDoUsuario,
+    conteudo: bytes,
+    limite: int,
+) -> PropriedadeDoUsuario:
+    """Grava a nova capa e só então apaga a antiga, para não ficar sem nenhuma se algo falhar."""
+    tipo = validar_foto(conteudo, limite, "a foto de capa")
+    propriedade = membro.propriedade
+    anterior = propriedade.capa_caminho
+    chave = storage.save(propriedade.id, conteudo, tipo)
+    try:
+        propriedade.capa_caminho = chave
+        propriedade.capa_mime = tipo
+        _salvar(session, membro)
+    except Exception:
+        session.rollback()
+        storage.delete(chave)
+        raise
+    if anterior:
+        storage.delete(anterior)
+    return membro
+
+
+def remover_capa(
+    session: Session, storage: PhotoStorage, membro: PropriedadeDoUsuario
+) -> PropriedadeDoUsuario:
+    propriedade = membro.propriedade
+    anterior = propriedade.capa_caminho
+    propriedade.capa_caminho = None
+    propriedade.capa_mime = None
+    _salvar(session, membro)
+    if anterior:
+        storage.delete(anterior)
+    return membro
+
+
+def abrir_capa(storage: PhotoStorage, membro: PropriedadeDoUsuario) -> tuple[bytes, str]:
+    """Só membros da propriedade veem a capa (RNF06, ADR 0002)."""
+    propriedade = membro.propriedade
+    if not propriedade.capa_caminho:
+        raise NaoEncontrado(SEM_CAPA)
+    try:
+        conteudo = storage.open(propriedade.capa_caminho)
+    except FileNotFoundError:
+        raise NaoEncontrado(SEM_CAPA) from None
+    return conteudo, propriedade.capa_mime or "application/octet-stream"

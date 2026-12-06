@@ -8,6 +8,7 @@ import './styles/acesso.css'
 import './styles/rebanho.css'
 import './styles/custos.css'
 import './styles/vendas.css'
+import './styles/propriedade.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.datas import hoje
 from app.domain.herd.enums import SituacaoProducao, TipoMovimentacao
 from app.domain.herd.regras import StatusRegistro, status_do_registro
 from app.infrastructure.database.models import (
@@ -132,11 +133,11 @@ def test_individual_sem_dados_aceita_textos_vazios(
         ({"quantidade": 2001}, "quantidade"),
         ({"origem": "nascimento"}, "custo_aquisicao"),
         ({"animal": {"raca": "Nelore"}}, "animal"),
-        ({"data_formacao": (date.today() + timedelta(days=2)).isoformat()}, "data_formacao"),
+        ({"data_formacao": (hoje() + timedelta(days=2)).isoformat()}, "data_formacao"),
         (
             {
                 **ANIMAL,
-                "animal": {"data_nascimento": (date.today() + timedelta(days=2)).isoformat()},
+                "animal": {"data_nascimento": (hoje() + timedelta(days=2)).isoformat()},
             },
             "data_nascimento",
         ),

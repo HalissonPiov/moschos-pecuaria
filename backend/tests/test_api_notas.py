@@ -5,7 +5,6 @@ RF09, RF10, RF16, RN05, RN08, RN09, RNF06, RNF14, ADR 0002 e ADR 0006.
 
 import json
 from collections.abc import Iterator
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_storage
 from app.core.config import get_settings
+from app.core.datas import hoje
 from app.infrastructure.database.models import Animal, Custo, NotaFiscal, Venda
 from app.infrastructure.storage.fotos import LocalPhotoStorage
 from app.main import app
@@ -25,7 +25,7 @@ pytestmark = pytest.mark.db
 
 JPEG = b"\xff\xd8\xff\xe0" + b"foto-da-nota" * 20
 PNG = b"\x89PNG\r\n\x1a\n" + b"png" * 20
-HOJE = date.today().isoformat()
+HOJE = hoje().isoformat()
 LOTE = {
     "identificacao": "Lote Safra 25",
     "modo_registro": "lote",
@@ -292,7 +292,7 @@ def test_nota_de_lote_vendido_nao_muda_de_fornecedor(fazenda: Fazenda, session: 
     nota = fazenda.enviar().json()
     venda = Venda(
         registro_estoque_id=fazenda.lote["id"],
-        data_venda=date.today(),
+        data_venda=hoje(),
         quantidade_cabecas=3,
         arrobas_carcaca_informadas=Decimal(50),
         arrobas_vendidas=Decimal(50),

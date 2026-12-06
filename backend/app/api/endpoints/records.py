@@ -1,6 +1,5 @@
 """Rebanho da propriedade ativa: registros de estoque e animais (RF03 a RF05, ADR 0002)."""
 
-from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -30,16 +29,13 @@ from app.application.herd.casos_de_uso import (
     obter_registro,
 )
 from app.application.market.casos_de_uso import cotacao_de_referencia
+from app.core.datas import hoje
 from app.domain.herd.enums import ModoRegistro
 from app.domain.herd.regras import StatusRegistro
 
 router = APIRouter(prefix="/properties/{property_id}/records")
 
 RegistroId = Annotated[int, Path(gt=0)]
-
-
-def _hoje() -> date:
-    return datetime.now(UTC).date()
 
 
 def _cotacao(db: DbSession, membro: CurrentMembership) -> Decimal | None:
@@ -106,7 +102,7 @@ def create_record(
         peso_inicial_kg=dados.peso_inicial_kg,
         animal=_animal(dados.animal),
     )
-    criado = executar(lambda: cadastrar_registro(db, membro.propriedade.id, novo, _hoje()))
+    criado = executar(lambda: cadastrar_registro(db, membro.propriedade.id, novo, hoje()))
     return RegistroDetalheOut.com_animais(criado, _cotacao(db, membro))
 
 
@@ -131,7 +127,7 @@ def update_record(
         custo_aquisicao=dados.custo_aquisicao,
     )
     return RegistroDetalheOut.com_animais(
-        executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, _hoje())),
+        executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, hoje())),
         _cotacao(db, membro),
     )
 

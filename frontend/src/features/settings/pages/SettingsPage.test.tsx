@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderRoute } from "@/test/renderRoute";
 import { comRecursos } from "@/test/recursos";
 import { sair } from "@/features/auth/api";
-import { alterarParametros } from "@/features/properties/api";
+import { alterarParametros, editarPropriedade } from "@/features/properties/api";
 
 const configuracoes = "/fazenda/baixada/configuracoes";
 
@@ -51,6 +51,23 @@ describe("Configurações · v1.0 (pacote 3)", () => {
     expect(propriedade).toHaveTextContent("Titular: João Batista e Maria Aparecida Batista");
     expect(within(propriedade).queryByRole("button", { name: "Alterar titular" })).not.toBeInTheDocument();
     expect(within(propriedade).queryByText("Inativar propriedade")).not.toBeInTheDocument();
+  });
+
+  it("editar os dados da propriedade ativa grava na API e atualiza a tela", async () => {
+    const { user } = await abrirConfiguracoes();
+    const propriedade = secao("Propriedade ativa");
+
+    await user.click(within(propriedade).getByRole("button", { name: /fazenda da baixada/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Editar dados da propriedade" }));
+    await user.clear(modal.getByLabelText("Município"));
+    await user.type(modal.getByLabelText("Município"), "Ponte Nova");
+    await user.click(modal.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(editarPropriedade).toHaveBeenCalledWith(
+      "baixada",
+      expect.objectContaining({ nome: "Fazenda da Baixada", municipio: "Ponte Nova", area_hectares: "70.00" }),
+    );
+    expect(await within(secao("Propriedade ativa")).findByText(/ponte nova\/mg · 70 ha/i)).toBeInTheDocument();
   });
 
   it("Sair encerra a sessão", async () => {

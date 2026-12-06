@@ -7,6 +7,7 @@ import type {
   CorrecaoApi,
   ConfirmacaoApi,
   CustoApi,
+  DadosDaPropriedadeApi,
   DadosDoRegistroApi,
   EdicaoDeCustoApi,
   EdicaoDePrevistoApi,
@@ -85,6 +86,8 @@ export function demoParaPropriedade(info: PropertyInfo): Propriedade {
     rendimento_carcaca_pct: "50.00",
     praca_padrao: "Minas Gerais",
     dias_alerta_vencimento: 7,
+    // A Baixada tem capa nos testes; as outras não.
+    tem_capa: Boolean(info.cover),
   };
 }
 
@@ -121,6 +124,19 @@ export function fakePropertiesApi() {
         categorias_criadas: CATEGORIAS_SUGERIDAS,
       }),
     ),
+    editarPropriedade: vi.fn(async (id: string, dados: DadosDaPropriedadeApi) => ({
+      ...demoParaPropriedade(properties[id as keyof typeof properties]),
+      ...dados,
+    })),
+    enviarCapa: vi.fn(async (id: string) => ({
+      ...demoParaPropriedade(properties[id as keyof typeof properties]),
+      tem_capa: true,
+    })),
+    removerCapa: vi.fn(async (id: string) => ({
+      ...demoParaPropriedade(properties[id as keyof typeof properties]),
+      tem_capa: false,
+    })),
+    baixarCapa: vi.fn(async () => new Blob(["capa"], { type: "image/jpeg" })),
     alterarParametros: vi.fn(async (id: string, dados: ParametrosApi) => ({
       ...demoParaPropriedade(properties[id as keyof typeof properties]),
       ...dados,

@@ -1,6 +1,5 @@
 """Notas fiscais com foto da propriedade ativa (RF09, RF16, RN08, RNF06, ADR 0002, ADR 0006)."""
 
-from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Path, Response, UploadFile, status
@@ -19,14 +18,11 @@ from app.application.costs.notas import (
     trocar_foto,
 )
 from app.core.config import get_settings
+from app.core.datas import hoje
 
 router = APIRouter(prefix="/properties/{property_id}/invoices")
 
 Id = Annotated[int, Path(gt=0)]
-
-
-def _hoje() -> date:
-    return datetime.now(UTC).date()
 
 
 async def _ler_foto(foto: UploadFile) -> bytes:
@@ -71,7 +67,7 @@ async def create_invoice(
             nota,
             conteudo,
             get_settings().foto_max_bytes,
-            _hoje(),
+            hoje(),
         )
     )
     return NotaCriadaOut(

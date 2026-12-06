@@ -46,6 +46,9 @@ class Propriedade(Base):
     praca_padrao: Mapped[str] = mapped_column(String(60), server_default="Minas Gerais")
     dias_alerta_vencimento: Mapped[int] = mapped_column(SmallInteger, server_default=text("7"))
     ativa: Mapped[bool] = mapped_column(server_default=text("true"))
+    capa_caminho: Mapped[str | None] = mapped_column(String(500))
+    """Foto de capa da propriedade (chave no armazenamento de fotos, ADR 0006)."""
+    capa_mime: Mapped[str | None] = mapped_column(String(60))
     criado_em: Mapped[datetime] = criado_em()
 
 

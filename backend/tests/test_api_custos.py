@@ -12,12 +12,13 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.datas import hoje
 from app.domain.costs.categorias import CATEGORIAS_SUGERIDAS
 from app.infrastructure.database.models import Animal, Custo, Fornecedor, Venda
 
 pytestmark = pytest.mark.db
 
-HOJE = date.today().isoformat()
+HOJE = hoje().isoformat()
 LOTE = {
     "identificacao": "Lote Safra 25",
     "modo_registro": "lote",
@@ -178,7 +179,7 @@ def test_compra_sem_fornecedor(fazenda: Fazenda) -> None:
 @pytest.mark.parametrize(
     ("alteracao", "campo"),
     [
-        ({"data_compra": (date.today() + timedelta(days=1)).isoformat()}, "data_compra"),
+        ({"data_compra": (hoje() + timedelta(days=1)).isoformat()}, "data_compra"),
         ({"itens": []}, None),
     ],
 )
@@ -228,7 +229,7 @@ def _vender(
 ) -> None:
     venda = Venda(
         registro_estoque_id=registro_id,
-        data_venda=dia or date.today(),
+        data_venda=dia or hoje(),
         quantidade_cabecas=cabecas,
         arrobas_carcaca_informadas=Decimal(50),
         arrobas_vendidas=Decimal(50),
@@ -269,11 +270,9 @@ def test_custo_acumulado_soma_aquisicao_e_custos_por_categoria(fazenda: Fazenda)
 def test_exemplo_da_rn17_no_lote(fazenda: Fazenda, session: Session) -> None:
     """Critério de aceitação (seção 6, passos 5 e 6): vende 3, lança mais R$ 700, R$ 600/cabeça."""
     lote = fazenda.registro()
-    hoje = date.today()
-    fazenda.comprar(
-        (lote["id"], "Alimentação", "5000"), data=(hoje - timedelta(days=2)).isoformat()
-    )
-    _vender(session, lote["id"], 3, "1500", hoje - timedelta(days=1))
+    dia = hoje()
+    fazenda.comprar((lote["id"], "Alimentação", "5000"), data=(dia - timedelta(days=2)).isoformat())
+    _vender(session, lote["id"], 3, "1500", dia - timedelta(days=1))
     # A compra recalcula o custo alocado (ADR 0004); a venda de ontem continua com R$ 1.500.
     fazenda.comprar((lote["id"], "Sanidade", "700"))
 
@@ -298,7 +297,7 @@ def test_previsto_e_compra_futura_nao_entram_no_acumulado(
                 categoria_custo_id=categoria,
                 descricao=f"{natureza} futuro",
                 valor=Decimal(999),
-                data_compra=date.today() + timedelta(days=dias),
+                data_compra=hoje() + timedelta(days=dias),
                 natureza=natureza,
             )
         )

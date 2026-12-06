@@ -7,6 +7,6 @@ describe("recursos da v1.0 (risco R13)", () => {
       .filter(([, ligado]) => ligado)
       .map(([nome]) => nome);
 
-    expect(ligados).toEqual(["custosPrevistos", "recorrencia", "projecaoDeSaidas", "correcaoJustificada", "simuladorDeVenda"]);
+    expect(ligados).toEqual(["custosPrevistos", "recorrencia", "projecaoDeSaidas", "correcaoJustificada", "simuladorDeVenda", "edicaoDaPropriedade"]);
   });
 });

@@ -132,6 +132,8 @@ export type PropertyInfo = {
   uf: string
   logo: string
   cover: string
+  /** Propriedade da API com foto de capa (baixada com o token; `cover` fica vazio). */
+  hasCover?: boolean
   lastUsed: boolean
   /** false = não aparece no seletor nem na lista (ex.: propriedade recém-criada no fluxo de cadastro). */
   listable: boolean

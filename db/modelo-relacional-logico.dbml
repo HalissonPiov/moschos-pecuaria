@@ -77,6 +77,8 @@ Table propriedade {
   praca_padrao varchar(60) [not null, default: 'Minas Gerais', note: 'RN27']
   dias_alerta_vencimento smallint [not null, default: 7, note: 'RN13']
   ativa boolean [not null, default: true, note: 'inativação da propriedade (RN37), em vez de exclusão (A2)']
+  capa_caminho varchar(500) [note: 'chave da foto de capa no armazenamento de fotos (ADR 0006); nula sem capa (pedido de 05/12/2026)']
+  capa_mime varchar(60) [note: 'tipo da foto de capa: image/jpeg, image/png ou image/webp']
   criado_em timestamptz [not null, default: `now()`]
 
   checks {

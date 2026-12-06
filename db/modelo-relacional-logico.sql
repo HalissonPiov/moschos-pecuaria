@@ -14,6 +14,8 @@ CREATE TABLE "propriedade" (
   "praca_padrao" varchar(60) NOT NULL DEFAULT 'Minas Gerais',
   "dias_alerta_vencimento" smallint NOT NULL DEFAULT 7,
   "ativa" boolean NOT NULL DEFAULT true,
+  "capa_caminho" varchar(500),
+  "capa_mime" varchar(60),
   "criado_em" timestamptz NOT NULL DEFAULT (now()),
   CONSTRAINT "ck_propriedade_rendimento" CHECK (rendimento_carcaca_pct > 0 AND rendimento_carcaca_pct <= 100),
   CONSTRAINT "ck_propriedade_dias_alerta" CHECK (dias_alerta_vencimento >= 0)
@@ -347,6 +349,10 @@ COMMENT ON COLUMN "propriedade"."praca_padrao" IS 'RN27';
 COMMENT ON COLUMN "propriedade"."dias_alerta_vencimento" IS 'RN13';
 
 COMMENT ON COLUMN "propriedade"."ativa" IS 'inativação da propriedade (RN37), em vez de exclusão (A2)';
+
+COMMENT ON COLUMN "propriedade"."capa_caminho" IS 'chave da foto de capa no armazenamento de fotos (ADR 0006); nula sem capa (pedido de 05/12/2026)';
+
+COMMENT ON COLUMN "propriedade"."capa_mime" IS 'tipo da foto de capa: image/jpeg, image/png ou image/webp';
 
 COMMENT ON TABLE "usuario" IS 'RF01. A ligação com propriedades é feita em usuario_propriedade (N:N).';
 

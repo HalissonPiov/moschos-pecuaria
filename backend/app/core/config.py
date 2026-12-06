@@ -1,6 +1,7 @@
 from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Só para desenvolvimento. O HS256 pede uma chave de pelo menos 32 bytes (RFC 7518).
@@ -20,8 +21,19 @@ class Settings(BaseSettings):
     upload_dir: str = "uploads"
     # O front-end reduz a foto antes do envio (RNF07); o limite barra arquivos fora do comum.
     foto_max_bytes: int = 8 * 1024 * 1024
+    # Fuso das datas de negócio ("hoje"): o produtor está no Brasil (app/core/datas.py).
+    fuso_horario: str = "America/Sao_Paulo"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    @field_validator("fuso_horario")
+    @classmethod
+    def require_known_time_zone(cls, fuso: str) -> str:
+        try:
+            ZoneInfo(fuso)
+        except (ZoneInfoNotFoundError, ValueError) as erro:
+            raise ValueError(f"Fuso horário desconhecido: {fuso}.") from erro
+        return fuso
 
     @model_validator(mode="after")
     def require_secret_key_outside_development(self) -> "Settings":
