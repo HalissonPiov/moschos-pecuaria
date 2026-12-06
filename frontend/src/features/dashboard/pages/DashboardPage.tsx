@@ -562,7 +562,7 @@ export default function DashboardPage() {
                     <li key={category}>
                       <i className="dot" style={{ background: donutColors[index] }} aria-hidden="true" />
                       <span>
-                        {category} · {money(value)}
+                        {category} · <span className="donut-amount">{money(value)}</span>
                       </span>
                       <strong>{Math.round((value / confirmedTotal) * 100)}%</strong>
                     </li>

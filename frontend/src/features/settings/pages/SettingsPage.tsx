@@ -32,6 +32,7 @@ import {
   UserMinus,
   UserPlus,
   UserRound,
+  UserRoundPlus,
   Users,
 } from 'lucide-react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
@@ -564,6 +565,7 @@ export default function SettingsPage() {
                 {recursos.edicaoDaPropriedade && <Edit3 aria-label="Editar dados da propriedade" />}
               </button>
               <div className="property-details">
+                <UserRoundPlus aria-hidden="true" />
                 <strong>Titular: {property.owner}</strong>
                 <small>{property.ownership}</small>
                 {recursos.gestaoDeMembros && (

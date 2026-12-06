@@ -29,7 +29,7 @@
 /* ---- Situação de pagamento: ícone + texto (cor nunca sozinha) ----------- */
 .payment-badge {
   align-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   display: inline-flex;
   font-size: 12px;
   font-weight: 800;
@@ -62,8 +62,9 @@
   background: #ecebe6;
   color: #55545f;
 }
+/* A descrição (com fornecedor e autor) leva a maior parte da largura livre. */
 .entry-row--payment {
-  grid-template-columns: 55px 38px minmax(150px, 1.4fr) 110px minmax(110px, 1fr) 170px 110px 18px;
+  grid-template-columns: 52px 38px minmax(170px, 2.2fr) 110px minmax(100px, 1fr) 160px 110px 18px;
 }
 .entry-row.is-reversed .entry-main strong,
 .entry-row.is-reversed b {
@@ -122,7 +123,7 @@
 .pending-badge {
   align-items: center;
   background: var(--green-soft);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--green-dark);
   display: inline-flex;
   font-size: 12px;
@@ -147,7 +148,7 @@
   font-size: 12px;
 }
 .pending-card.is-history {
-  background: #f7f5f0;
+  background: var(--surface-muted);
   border-style: dashed;
 }
 .pending-actions {
@@ -192,8 +193,8 @@
 .payment-choice-group label {
   align-items: center;
   background: var(--paper);
-  border: 1px solid #c9c4ba;
-  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
   cursor: pointer;
   display: flex;
   font-size: 15px;
@@ -386,7 +387,7 @@
 button.projection-column {
   background: none;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: inherit;
   cursor: pointer;
   font: inherit;
@@ -412,7 +413,7 @@ button.projection-column:focus-visible {
   grid-template-columns: 35px 1fr auto auto;
 }
 .category-manager > div.is-inactive {
-  background: #f7f5f0;
+  background: var(--surface-muted);
 }
 .suggested-badge {
   font-size: 12px;
@@ -526,7 +527,7 @@ button.projection-column:focus-visible {
 /* Pacote 6: foto real da nota (baixada pela API autenticada) no lugar da ilustração. */
 .nota-foto {
   background: var(--paper, #fffdf6);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: block;
   height: 100%;
   object-fit: contain;
@@ -552,7 +553,7 @@ button.projection-column:focus-visible {
 .photo-mobile-preview img,
 .review-thumb img,
 .receipt-fullscreen img {
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   display: block;
   max-height: 70vh;
   max-width: 100%;
@@ -563,7 +564,7 @@ button.projection-column:focus-visible {
   align-items: center;
   background: transparent;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   display: grid;
   gap: 10px;
@@ -589,4 +590,32 @@ button.projection-column:focus-visible {
 .payment-badge--unknown {
   background: var(--cream);
   color: var(--muted);
+}
+
+/* Categorias sem a cor (M6, oculta): o texto ocupava a coluna de 35 px da cor e quebrava
+   palavra por palavra. Sem a cor, a grade começa pelo nome. */
+.category-manager > div:not(:has(.category-color)) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.category-manager strong {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 14px;
+  gap: 8px;
+}
+.category-manager small {
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .category-manager > div:not(:has(.category-color)) {
+    grid-template-columns: 1fr 1fr;
+  }
+  .category-manager > div:not(:has(.category-color)) > p {
+    grid-column: 1 / -1;
+  }
+}
+/* "Inativar", "Excluir" e "Reativar" com a mesma largura, para "Editar" alinhar entre linhas. */
+.category-manager > div > .button:last-child {
+  min-width: 112px;
 }

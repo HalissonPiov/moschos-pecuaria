@@ -26,7 +26,7 @@
 .recent-list > li > span {
   align-items: center;
   background: var(--green-soft);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--green-dark);
   display: flex;
   height: 38px;
@@ -101,7 +101,7 @@
 }
 .stepper > li {
   align-items: center;
-  border-top: 2px solid #d4cfc3;
+  border-top: 2px solid var(--line);
   color: var(--muted);
   display: flex;
   font-size: 12px;
@@ -115,7 +115,7 @@
 .attachment-list > li {
   align-items: center;
   background: var(--cream);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   display: flex;
   gap: 12px;
   min-height: 60px;
@@ -143,7 +143,7 @@
 .rb-history-badge,
 .rb-reversed-badge {
   align-items: center;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   display: inline-flex;
   font-size: 12px;
   font-style: normal;
@@ -193,7 +193,7 @@
   align-items: center;
   background: var(--cream);
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -250,7 +250,7 @@
 .rb-menu__list {
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
@@ -265,7 +265,7 @@
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--navy);
   display: flex;
   font-size: 14px;
@@ -285,7 +285,7 @@
 /* ---- Custos por categoria ---- */
 .rb-category-table {
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .rb-category-table > div {
@@ -332,7 +332,7 @@
 .rb-doc-list li {
   align-items: center;
   background: var(--cream);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   display: grid;
   gap: 10px;
   grid-template-columns: 20px 1fr;
@@ -409,7 +409,7 @@
 .rb-pasture-list > li > span {
   align-items: center;
   background: var(--green-soft);
-  border-radius: 9px;
+  border-radius: var(--radius-sm);
   color: var(--green-dark);
   display: flex;
   height: 36px;
@@ -437,7 +437,7 @@
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--green-dark);
   display: inline-flex;
   font-size: 13px;
@@ -543,7 +543,35 @@
 
 /* Quatro números do lote lado a lado no desktop, dois por linha no mobile. */
 .lot-numbers {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* Sinal, "R$" e valor ficam na mesma linha; o tamanho acompanha a largura da coluna. */
+.lot-numbers strong {
+  font-size: clamp(24px, 2.3vw, 38px);
+  white-space: nowrap;
+}
+.lot-numbers > div {
+  min-width: 0;
+  padding-right: 12px;
+}
+.lot-numbers span {
+  font-size: 12px;
+}
+.lot-numbers small {
+  font-size: 11px;
+  line-height: 1.45;
+}
+@media (max-width: 1180px) {
+  .lot-numbers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 22px;
+  }
+  .lot-numbers > div:nth-child(2) {
+    border-right: 0;
+  }
+  .lot-numbers strong {
+    font-size: clamp(24px, 4vw, 34px);
+  }
 }
 @media (max-width: 760px) {
   .lot-numbers {
@@ -580,9 +608,9 @@
   }
 }
 .lot-corrections {
-  background: var(--surface, #fffdf8);
+  background: var(--surface, var(--paper));
   border: 1px solid var(--line, #e6e0d4);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   margin-top: 24px;
   padding: 20px;
 }
@@ -632,4 +660,9 @@
 .textarea-field > label > span {
   font-size: 13px;
   font-weight: 700;
+}
+
+/* Barra fixa do lote: rótulos dos botões numa linha só. */
+.lot-fixed-actions .button {
+  white-space: nowrap;
 }

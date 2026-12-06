@@ -161,7 +161,7 @@ fieldset.fee-editor > legend {
   align-items: flex-start;
   background: #fbe9e4;
   border: 1px solid var(--danger);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   color: var(--danger);
   display: flex;
   gap: 8px;
@@ -186,7 +186,7 @@ fieldset.fee-editor > legend {
 .sale-reversed-tag {
   align-items: center;
   background: #efe9df;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: #5d4a2c;
   display: inline-flex;
   font-size: 12px;
@@ -309,7 +309,7 @@ button.sale-margin-row {
 .saved-quote__menu {
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow);
   left: 0;
   list-style: none;
@@ -328,7 +328,7 @@ button.sale-margin-row {
   align-items: center;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--navy);
   cursor: pointer;
   display: grid;
@@ -384,4 +384,50 @@ button.sale-margin-row {
   .dashboard-grid.dashboard-grid--duas {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---- Auditoria de interface (12/2026): Resumo ----------------------------- */
+/* Segmentos de status: o selo não quebra; os segmentos descem de linha quando faltar espaço. */
+.status-segments {
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+}
+.status-segment .status-badge {
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .status-segment {
+    flex: 0 0 auto;
+    min-width: 150px;
+  }
+}
+/* Custo por lote: valor e nota alinhados à direita, na mesma coluna. */
+.lot-cost-list > button > span {
+  align-items: flex-end;
+}
+/* Atalhos: título acima dos cartões, para o texto de apoio caber sem reticências. */
+.quick-actions {
+  align-items: start;
+  gap: 16px;
+  grid-template-columns: 1fr;
+}
+.quick-actions__buttons strong {
+  font-size: 14px;
+}
+.quick-actions__buttons small {
+  font-size: 12px;
+  white-space: normal;
+}
+/* Legenda do custo por categoria: o valor não se parte no meio. */
+.donut-amount {
+  white-space: nowrap;
+}
+/* Ritmo vertical do Resumo: o mesmo espaço (20 px) entre todos os blocos.
+   Antes, "Lotes por status" encostava nos indicadores. */
+.dashboard .metrics,
+.dashboard-status-panel,
+.dashboard-operational-grid {
+  margin-bottom: 20px;
+}
+.dashboard-operational-grid {
+  gap: 20px;
 }

@@ -628,15 +628,18 @@ function RegisteredSales({
                   )}
                 </small>
               </p>
-              <b>{sale.heads}</b>
-              <b>{decimal(sale.arrobas)} @</b>
-              <b>{money(sale.price)} / @</b>
-              <b>{money(sale.revenue)}</b>
-              <span>{sale.buyer}</span>
-              <b className={sale.netMargin < 0 ? 'negative' : 'positive'}>
+              <b data-label="Cabeças">{sale.heads}</b>
+              <b data-label="Arrobas">{decimal(sale.arrobas)} @</b>
+              <b data-label="Preço / @">{money(sale.price)} / @</b>
+              <b data-label="Receita">{money(sale.revenue)}</b>
+              <span data-label="Comprador">{sale.buyer}</span>
+              <b
+                className={sale.netMargin < 0 ? 'negative' : 'positive'}
+                data-label="Margem líquida"
+              >
                 {signed(sale.netMargin)}
               </b>
-              <span>{sale.author}</span>
+              <span data-label="Autor">{sale.author}</span>
               <ChevronRight aria-hidden="true" />
             </button>
           ))}
