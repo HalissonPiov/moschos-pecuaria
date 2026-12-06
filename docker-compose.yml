@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-moschos}
+      POSTGRES_USER: ${POSTGRES_USER:-moschos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-moschos}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-moschos}:${POSTGRES_PASSWORD:-moschos}@db:5432/${POSTGRES_DB:-moschos}
+      FRONTEND_ORIGINS: http://localhost:5173,http://localhost:4173,http://localhost:${WEB_PORT:-3000}
+      # Fotos das notas: volume privado, nunca servido como arquivo estático (ADR 0006).
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - fotos-notas:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # Outra porta no computador, se a 8000 já estiver em uso: API_PORT=8001 no .env
+      - "${API_PORT:-8000}:8000"
+
+  web:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      # O app abre em http://localhost:3000 (WEB_PORT no .env para mudar).
+      # O Nginx serve as telas e encaminha /auth, /properties e /health à API.
+      - "${WEB_PORT:-3000}:80"
+
+volumes:
+  postgres-data:
+  fotos-notas:

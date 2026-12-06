@@ -1,0 +1,85 @@
+/* ---- Editar dados e capa da propriedade (pedido de 05/12/2026) ---------------- */
+.cover-editor {
+  display: grid;
+  gap: 10px;
+}
+.cover-editor .property-cover {
+  border-radius: 14px;
+  height: 150px;
+}
+.cover-editor .property-cover::after {
+  display: none;
+}
+.cover-editor .cover-placeholder {
+  align-items: center;
+  display: flex;
+  height: 100%;
+  justify-content: center;
+}
+.cover-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cover-editor__actions label.button {
+  cursor: pointer;
+}
+.cover-editor__actions label.button:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.cover-editor__actions label.is-disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+.cover-editor > p.field-help,
+.cover-editor > p.field__error {
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 2px 0 0;
+}
+
+/* ---- Seletor de propriedade: hover como no restante da interface ------------- */
+.property-switch {
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.property-switch:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.property-switch > svg {
+  transform: translateY(3px);
+}
+.property-switcher > button,
+.property-switcher .property-switcher__all {
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.property-switcher > button:hover,
+.property-switcher .property-switcher__all:hover {
+  background: var(--green-soft);
+}
+.property-switcher .property-switcher__all {
+  border-radius: var(--radius-md);
+  padding: 12px 8px;
+  text-decoration: none;
+}
+
+/* ---- Painel de mercado: estado vazio de "Cotações registradas" --------------- */
+.manual-history > div.state-view:not(.finance-panel__heading) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  justify-content: center;
+  min-height: 260px;
+  padding: 28px 20px;
+  text-align: center;
+}
+.manual-history > div.state-view h2 {
+  font-size: 24px;
+}
+.manual-history > div.state-view p {
+  font-size: 12px;
+  margin: 0 0 18px;
+}

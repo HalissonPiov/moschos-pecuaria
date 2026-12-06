@@ -1,0 +1,456 @@
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/shared/api/client";
+import { alterarAtivo, alterarSituacao, obterRegistro } from "@/features/herd/api";
+import { listarCustos } from "@/features/costs/api";
+import { listarCorrecoes, listarVendas } from "@/features/sales/api";
+import { cotacaoDeReferencia } from "@/features/market/api";
+import { comRecursos } from "@/test/recursos";
+import { renderRoute } from "@/test/renderRoute";
+
+const rebanho = "/fazenda/baixada/rebanho";
+
+async function abrir(slug: string, nome: string, query = "") {
+  const view = renderRoute(`${rebanho}/${slug}${query}`);
+  await screen.findByRole("heading", { level: 1, name: nome });
+  return view;
+}
+
+/** Valor de um dos números do topo, sem espaços (ex.: "R$84.251,84"). */
+function numero(rotulo: string) {
+  const span = screen.getByText(rotulo, { selector: ".lot-numbers span" });
+  return span.parentElement?.querySelector("strong")?.textContent?.replace(/\s/g, "");
+}
+
+function abas() {
+  return screen.getAllByRole("tab").map((aba) => aba.textContent);
+}
+
+describe("Detalhe do lote: dados da API (RF04)", () => {
+  it("busca o registro da propriedade ativa e mostra modo, origem, status e saldo", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(obterRegistro).toHaveBeenCalledWith("baixada", "lote-safra-24");
+    expect(screen.getByText("Formado em 18/01/2024")).toBeInTheDocument();
+    expect(screen.getByText("Parcialmente vendido", { selector: ".status-badge" })).toBeInTheDocument();
+    expect(screen.getByText("31", { selector: ".balance-tag strong" })).toBeInTheDocument();
+    expect(screen.getByText(/de 38 animais/)).toBeInTheDocument();
+  });
+
+  it("Visão geral mostra raça, origem e custo de aquisição", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    const fatos = within(screen.getByText("Resumo do lote").closest("section")!);
+    expect(fatos.getByText("Nelore e cruzados")).toBeInTheDocument();
+    expect(fatos.getByText("Compra (aquisição)")).toBeInTheDocument();
+    expect(fatos.getByText("R$ 41.800,00")).toBeInTheDocument();
+  });
+
+  it("animal individual mostra os dados dele", async () => {
+    const boi = await obterRegistro("baixada", "boi-047");
+    vi.mocked(obterRegistro).mockClear();
+    vi.mocked(obterRegistro).mockResolvedValueOnce({
+      ...boi,
+      animais: [
+        {
+          ...boi.animais[0],
+          nome: "Mimoso",
+          brinco: "0047",
+          sexo: "macho",
+          data_nascimento: "2024-04-15",
+          nascimento_estimado: true,
+        },
+      ],
+    });
+    await abrir("boi-047", "Boi 047");
+
+    const dados = within(screen.getByLabelText("Dados do animal"));
+    expect(dados.getByText("Mimoso")).toBeInTheDocument();
+    expect(dados.getByText("0047")).toBeInTheDocument();
+    expect(dados.getByText("Macho")).toBeInTheDocument();
+    expect(dados.getByText("15/04/2024 · aproximada")).toBeInTheDocument();
+  });
+
+  it("registro de outra propriedade ou inexistente mostra não encontrado", async () => {
+    renderRoute(`${rebanho}/nao-existe`);
+
+    expect(
+      await screen.findByRole("heading", { name: "Lote ou animal não encontrado" }),
+    ).toBeInTheDocument();
+  });
+
+  it("falha ao carregar mostra o erro e tenta de novo", async () => {
+    vi.mocked(obterRegistro).mockRejectedValueOnce(new ApiError("Erro", 500));
+    const { user } = renderRoute(`${rebanho}/lote-safra-24`);
+
+    await user.click(await screen.findByRole("button", { name: /tentar de novo/i }));
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Lote Safra 24" })).toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: custos (pacote 5, RF18)", () => {
+  it("o topo mostra o custo acumulado e o custo por cabeça no saldo", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(numero("Custo acumulado")).toBe("R$84.251,84");
+    expect(numero("Custo por cabeça no saldo")).toBe("R$2.230,14");
+  });
+
+  it("a aba Custos mostra a aquisição, as categorias e os lançamentos da API", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=custos");
+
+    const tabela = within(screen.getByRole("table", { name: "Custos por categoria" }));
+    expect(tabela.getByText("Aquisição dos animais")).toBeInTheDocument();
+    expect(tabela.getByText("R$ 84.251,84")).toBeInTheDocument();
+    expect(await screen.findByText("Últimos lançamentos")).toBeInTheDocument();
+    // Só depois da lista: a chamada sai de um efeito e podia ainda não ter acontecido.
+    expect(listarCustos).toHaveBeenCalledWith("baixada", "lote-safra-24");
+    expect(screen.getByText(/sal mineral proteinado · lançado por joão batista/i)).toBeInTheDocument();
+    // Lançamento estornado não aparece; o lançamento com nota leva à nota (pacote 6).
+    expect(screen.queryByText(/locação de pasto · lançado/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /ver a nota de agropecuária ponte nova/i })).toHaveAttribute(
+      "href",
+      "/fazenda/baixada/custos?aba=notas&nota=31",
+    );
+  });
+
+  it("Registrar compra leva à compra com o lote já escolhido", async () => {
+    const { user, pathname, router } = await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
+
+    await user.click(within(document.querySelector(".lot-fixed-actions") as HTMLElement).getByRole("button", { name: /registrar compra/i }));
+
+    expect(pathname()).toBe("/fazenda/baixada/custos/nova-compra");
+    expect(new URLSearchParams(router.state.location.search).get("lote")).toBe("lote-bezerros-sul");
+  });
+});
+
+describe("Detalhe do lote: vendas e margens (pacote 7)", () => {
+  it("o topo mostra a margem líquida parcial e o custo por arroba do saldo", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(numero("Margem líquida")).toBe("+R$21.501,33");
+    expect(numero("Custo por @ do saldo")).toBe("R$132,48/@");
+    expect(screen.getByText("parcial")).toBeInTheDocument();
+  });
+
+  it("a aba Vendas lista as vendas da API com receita, custo alocado e margem", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=vendas");
+
+    expect(listarVendas).toHaveBeenCalledWith("baixada", "lote-safra-24");
+    const venda = (await screen.findByText("VENDA EM 28/10/2026")).closest("section") as HTMLElement;
+    expect(within(venda).getByText(/custo alocado/i)).toBeInTheDocument();
+    expect(within(venda).getByText("Margem líquida")).toBeInTheDocument();
+    expect(within(venda).getByText(/animais #32/)).toBeInTheDocument();
+    // O simulador (A10) tem atalho; ofertas (C2) ficam de fora.
+    expect(screen.getByRole("button", { name: /simular venda/i })).toBeInTheDocument();
+    expect(screen.queryByText(/oferta de comprador/i)).not.toBeInTheDocument();
+  });
+
+  it("Registrar venda leva à venda com o lote já escolhido", async () => {
+    const { user, pathname, router } = await abrir("lote-bezerros-sul", "Lote Bezerros Sul", "?aba=vendas");
+
+    const vazio = (await screen.findByRole("heading", { name: "Nenhuma venda registrada" })).closest(
+      ".state-view",
+    ) as HTMLElement;
+    await user.click(within(vazio).getByRole("button", { name: "Registrar venda" }));
+
+    expect(pathname()).toBe("/fazenda/baixada/vendas");
+    const busca = new URLSearchParams(router.state.location.search);
+    expect(busca.get("acao")).toBe("registrar");
+    expect(busca.get("lote")).toBe("lote-bezerros-sul");
+  });
+
+  it("o Painel mostra o ponto de equilíbrio do saldo comparado à cotação (8)", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=painel");
+
+    expect(screen.getByText("Você precisa receber pelo menos")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/cotação de referência: R\$ 318,00 \/ @ \(R\$ [\d.,]+ \/ @ (acima|abaixo)\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/despesas de venda \(frete, taxas\) ainda somam/i)).toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: cotação de referência (pacote 8: RF27, RN27, RN28)", () => {
+  it("o topo compara a cotação com o custo por arroba e o equilíbrio do saldo", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    const comparativo = await screen.findByRole("region", {
+      name: /comparativo com a cotação de referência/i,
+    });
+    expect(comparativo).toHaveTextContent("R$ 318,00 / @");
+    expect(comparativo).toHaveTextContent("Ponto de equilíbrio do saldo");
+  });
+
+  it("a Visão geral mostra a cotação de referência com a data e o aviso de desatualizada", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(
+      await screen.findByText(/Minas Gerais · R\$ 318,00 \/ @ · registrada em 06\/11\/2026, há 14 dias/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Pode estar desatualizada")).toBeInTheDocument();
+  });
+
+  it("sem cotação registrada, não há comparativo e a Visão geral convida a registrar", async () => {
+    vi.mocked(cotacaoDeReferencia).mockResolvedValueOnce({
+      praca: "Minas Gerais",
+      cotacao: null,
+      dias: null,
+      desatualizada: false,
+    });
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    expect(await screen.findByText(/Nenhuma cotação de Minas Gerais registrada/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: /comparativo com a cotação de referência/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
+  it("lote tem Visão geral, Animais, Custos, Painel e Vendas; aba oculta abre a Visão geral", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=historico");
+
+    expect(abas()).toEqual(["Visão geral", "Animais", "Custos", "Painel", "Vendas"]);
+    expect(screen.getByRole("tab", { name: "Visão geral" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("animal individual não tem a aba Animais", async () => {
+    await abrir("boi-047", "Boi 047", "?aba=animais");
+
+    expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas"]);
+  });
+
+  it("sem atividade recente, anotações nem documentos", async () => {
+    await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
+
+    expect(screen.queryByText(/últimos acontecimentos/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/anotações|características livres|documentos anexos/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: status (RF05, RN02)", () => {
+  it("o produtor marca o lote como pronto para venda", async () => {
+    const { user } = await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
+
+    expect(screen.getByText("Em produção", { selector: ".status-badge" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Marcar como pronto para venda" }));
+
+    expect(alterarSituacao).toHaveBeenCalledWith("baixada", "lote-bezerros-sul", "pronto_para_venda");
+    expect(await screen.findByText("Lote marcado como pronto para venda.")).toBeInTheDocument();
+    expect(screen.getByText("Pronto para venda", { selector: ".status-badge" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Voltar para em produção" })).toBeInTheDocument();
+  });
+
+  it("se a API recusa a troca, o status não muda e o motivo aparece", async () => {
+    vi.mocked(alterarSituacao).mockRejectedValueOnce(
+      new ApiError("Este status é automático e muda conforme as vendas ou baixas.", 409),
+    );
+    const { user } = await abrir("boi-047", "Boi 047");
+
+    await user.click(screen.getByRole("button", { name: "Voltar para em produção" }));
+
+    expect(await screen.findByText(/este status é automático/i)).toBeInTheDocument();
+    expect(screen.queryByText("Animal voltou para em produção.")).not.toBeInTheDocument();
+    expect(screen.getByText("Pronto para venda", { selector: ".status-badge" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["lote-safra-24", "Lote Safra 24", "Parcialmente vendido"],
+    ["lote-recria-23", "Lote Recria 23", "Vendido"],
+    ["lote-descarte-22", "Lote Descarte 22", "Encerrado"],
+  ])("%s tem status automático, sem ação manual", async (slug, nome, status) => {
+    await abrir(slug, nome);
+
+    expect(screen.getByText(status, { selector: ".status-badge" })).toBeInTheDocument();
+    expect(screen.getByText(/este status é automático/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /pronto para venda|em produção/i }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: venda travada e inativação (RN04)", () => {
+  it("Lote Recria 23 vendido mostra a trava, sem editar e sem a correção justificada (A13)", async () => {
+    await abrir("lote-recria-23", "Lote Recria 23");
+
+    expect(screen.getByText(/lote vendido\. os dados estão travados/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /editar lote/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Corrigir com justificativa" })).not.toBeInTheDocument();
+  });
+
+  it("menu oferece Inativar (não Excluir) para o lote com histórico", async () => {
+    const { user, pathname } = await abrir("lote-safra-24", "Lote Safra 24");
+
+    await user.click(screen.getByRole("button", { name: "Mais opções" }));
+    const menu = within(screen.getByRole("menu"));
+    expect(menu.queryByRole("menuitem", { name: /excluir/i })).not.toBeInTheDocument();
+    await user.click(menu.getByRole("menuitem", { name: "Inativar lote" }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Inativar Lote Safra 24?" }));
+    expect(dialogo.getByText(/são preservados/i)).toBeInTheDocument();
+    await user.click(dialogo.getByRole("button", { name: "Inativar lote" }));
+
+    expect(alterarAtivo).toHaveBeenCalledWith("baixada", "lote-safra-24", false);
+    expect(await screen.findByText("Lote Safra 24 inativado.")).toBeInTheDocument();
+    expect(pathname()).toBe("/fazenda/baixada/rebanho");
+  });
+
+  it("Lote Teste 21 inativo abre com aviso e pode ser reativado", async () => {
+    const { user } = await abrir("lote-teste-21", "Lote Teste 21");
+
+    expect(screen.getByText("Lote inativo")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /editar lote/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reativar" }));
+
+    expect(alterarAtivo).toHaveBeenCalledWith("baixada", "lote-teste-21", true);
+    expect(await screen.findByText("Lote Teste 21 reativado.")).toBeInTheDocument();
+    expect(screen.queryByText("Lote inativo")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /editar lote/i })).toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: aba Animais (RN01, RN06)", () => {
+  it("lista os animais #01 a #38 e conta os que têm dados", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais");
+
+    expect(
+      screen.getByRole("heading", { name: "12 de 31 animais com dados individuais" }),
+    ).toBeInTheDocument();
+    const tabela = within(screen.getByRole("table", { name: "Animais do Lote Safra 24" }));
+    expect(tabela.getByText("#01")).toBeInTheDocument();
+    expect(tabela.getByText("#38")).toBeInTheDocument();
+    expect(tabela.getAllByRole("row")).toHaveLength(39);
+  });
+
+  it("busca por nome ou brinco filtra a lista", async () => {
+    const { user, router } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais");
+
+    await user.type(screen.getByRole("textbox", { name: "Buscar por nome ou brinco" }), "471");
+
+    expect(new URLSearchParams(router.state.location.search).get("buscaAnimal")).toBe("471");
+    const tabela = within(screen.getByRole("table", { name: "Animais do Lote Safra 24" }));
+    expect(tabela.getAllByRole("row")).toHaveLength(2);
+    expect(tabela.getByText("Fortuna")).toBeInTheDocument();
+  });
+
+  it("sem seleção, edição em massa, pasto (A3) nem pesagens (C1)", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
+
+    expect(screen.queryByRole("checkbox", { name: /selecionar/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /selecionar todos/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Pasto" })).not.toBeInTheDocument();
+    const dialogo = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
+    expect(dialogo.getByLabelText("Brinco (opcional)")).toBeDisabled();
+    expect(dialogo.queryByRole("button", { name: "Salvar dados do animal" })).not.toBeInTheDocument();
+    expect(dialogo.queryByRole("region", { name: "Pesagens" })).not.toBeInTheDocument();
+    expect(dialogo.queryByLabelText("Pasto")).not.toBeInTheDocument();
+  });
+
+  it("animal vendido abre somente leitura", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=32");
+
+    const dialogo = within(await screen.findByRole("dialog", { name: /^#32/ }));
+    expect(dialogo.getByText("Somente leitura")).toBeInTheDocument();
+    expect(dialogo.getByLabelText("Brinco (opcional)")).toBeDisabled();
+  });
+});
+
+describe("Detalhe do lote: edição dos animais e pesagens (A3 e C1, quando ligados)", () => {
+  comRecursos("edicaoDosAnimais", "pesagens");
+
+  it("brinco repetido mostra erro no campo", async () => {
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
+
+    const dialogo = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
+    const brinco = dialogo.getByLabelText("Brinco (opcional)");
+    await user.clear(brinco);
+    await user.type(brinco, "471");
+
+    expect(brinco).toHaveAccessibleDescription(/brinco 471 já está em uso pelo animal #02/i);
+  });
+
+  it("pesagens do animal aparecem e uma nova pode ser registrada", async () => {
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
+
+    const detalhe = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
+    const pesagens = within(detalhe.getByRole("region", { name: "Pesagens" }));
+    await user.click(pesagens.getByRole("button", { name: "Registrar pesagem" }));
+    const modal = within(await screen.findByRole("dialog", { name: "Registrar pesagem" }));
+    await user.type(modal.getByLabelText("Peso"), "490");
+    await user.click(modal.getByRole("button", { name: "Registrar pesagem" }));
+
+    expect(
+      await screen.findByText("Pesagem registrada. O peso atual foi atualizado."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("Detalhe do lote: abas de outros pacotes (quando ligadas)", () => {
+  comRecursos("movimentacoes");
+
+  it("lote volta a ter as sete abas", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=custos");
+
+    expect(abas()).toEqual([
+      "Visão geral",
+      "Animais",
+      "Custos",
+      "Painel",
+      "Vendas",
+      "Movimentações",
+      "Histórico",
+    ]);
+    expect(screen.getByRole("tab", { name: "Custos" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("baixa maior que o saldo mostra erro e não é registrada (A4)", async () => {
+    const { user } = await abrir("lote-bezerros-sul", "Lote Bezerros Sul", "?aba=movimentacoes");
+
+    await user.click(screen.getByRole("button", { name: /baixa de animais/i }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Baixa de animais" }));
+    const quantidade = dialogo.getByLabelText("Quantidade");
+    await user.clear(quantidade);
+    await user.type(quantidade, "23");
+
+    expect(quantidade).toHaveAccessibleDescription("O saldo é de 22 animais.");
+  });
+});
+
+
+describe("Detalhe do lote: correções com justificativa (A13: RN05)", () => {
+  it("lote vendido lista as correções da API com os valores de antes", async () => {
+    vi.mocked(listarCorrecoes).mockResolvedValueOnce([
+      {
+        id: 1,
+        entidade: "venda",
+        entidade_id: 2320260603,
+        acao: "edicao",
+        justificativa: "Preço do romaneio lançado errado",
+        autor: "João Batista",
+        criado_em: "2026-11-19T12:00:00Z",
+        valores_anteriores: { preco_arroba: "298.00", quantidade: 19 },
+      },
+    ]);
+    await abrir("lote-recria-23", "Lote Recria 23");
+
+    expect(listarCorrecoes).toHaveBeenCalledWith("baixada", "lote-recria-23");
+    const secao = within(
+      (await screen.findByRole("heading", { name: "Correções com justificativa" })).closest(
+        "section",
+      ) as HTMLElement,
+    );
+    expect(secao.getByText("Venda · Edição")).toBeInTheDocument();
+    expect(secao.getByText(/19\/11\/2026 · por joão batista/i)).toBeInTheDocument();
+    expect(secao.getByText("“Preço do romaneio lançado errado”")).toBeInTheDocument();
+    expect(secao.getByText("Preço da @ antes").nextSibling).toHaveTextContent("R$ 298,00");
+    expect(screen.getByText(/abra o custo ou a venda e use corrigir com justificativa/i)).toBeInTheDocument();
+  });
+
+  it("lote com saldo e sem correções não mostra a seção", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24");
+
+    await vi.waitFor(() => expect(listarCorrecoes).toHaveBeenCalled());
+    expect(screen.queryByRole("heading", { name: "Correções com justificativa" })).not.toBeInTheDocument();
+  });
+});
