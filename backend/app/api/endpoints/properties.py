@@ -1,22 +1,32 @@
 """Propriedades do usuário (RF32, RF33, RN35, RN36) e propriedade ativa (ADR 0002)."""
 
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
 
-from app.api.deps import CurrentMembership, CurrentUser, DbSession
+from fastapi import APIRouter, File, HTTPException, Response, UploadFile, status
+
+from app.api.deps import CurrentMembership, CurrentUser, DbSession, Storage
+from app.api.erros import executar
 from app.api.schemas.properties import (
+    DadosDaPropriedadeIn,
     NovaPropriedadeIn,
     ParametrosIn,
     PropriedadeCriadaOut,
     PropriedadeOut,
 )
 from app.application.properties.casos_de_uso import (
+    DadosDaPropriedade,
     NovaPropriedade,
     Parametros,
     TermoDesatualizado,
+    abrir_capa,
     alterar_parametros,
     cadastrar_propriedade,
+    editar_propriedade,
     listar_propriedades,
+    remover_capa,
+    trocar_capa,
 )
+from app.core.config import get_settings
 from app.domain.costs.categorias import CATEGORIAS_SUGERIDAS
 
 router = APIRouter(prefix="/properties")
@@ -82,3 +92,52 @@ def update_parameters(
             ),
         )
     )
+
+
+@router.patch("/{property_id}", summary="Edita nome, município, UF e área da propriedade")
+def update_property(
+    dados: DadosDaPropriedadeIn, membro: CurrentMembership, db: DbSession
+) -> PropriedadeOut:
+    return PropriedadeOut.de(
+        editar_propriedade(
+            db,
+            membro,
+            DadosDaPropriedade(
+                nome=dados.nome,
+                municipio=dados.municipio,
+                uf=dados.uf,
+                area_hectares=dados.area_hectares,
+            ),
+        )
+    )
+
+
+@router.get(
+    "/{property_id}/cover",
+    summary="Baixa a foto de capa, só para membros da propriedade (RNF06)",
+    response_class=Response,
+)
+def get_cover(membro: CurrentMembership, storage: Storage) -> Response:
+    conteudo, tipo = executar(lambda: abrir_capa(storage, membro))
+    return Response(
+        content=conteudo,
+        media_type=tipo,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@router.put("/{property_id}/cover", summary="Envia ou troca a foto de capa da propriedade")
+async def replace_cover(
+    membro: CurrentMembership,
+    db: DbSession,
+    storage: Storage,
+    foto: Annotated[UploadFile, File(description="Foto de capa: JPEG, PNG ou WebP.")],
+) -> PropriedadeOut:
+    limite = get_settings().foto_max_bytes
+    conteudo = await foto.read(limite + 1)
+    return PropriedadeOut.de(executar(lambda: trocar_capa(db, storage, membro, conteudo, limite)))
+
+
+@router.delete("/{property_id}/cover", summary="Remove a foto de capa da propriedade")
+def delete_cover(membro: CurrentMembership, db: DbSession, storage: Storage) -> PropriedadeOut:
+    return PropriedadeOut.de(remover_capa(db, storage, membro))

@@ -40,10 +40,10 @@ class NotaComCustos:
     custos: list[CustoDetalhado]
 
 
-def validar_foto(conteudo: bytes, limite: int) -> str:
+def validar_foto(conteudo: bytes, limite: int, oque: str = "a foto da nota") -> str:
     """Só JPEG, PNG e WebP, reconhecidos pelo conteúdo, até o limite de tamanho (ADR 0006)."""
     if not conteudo:
-        raise DadosInvalidos("foto", "Envie a foto da nota.")
+        raise DadosInvalidos("foto", f"Envie {oque}.")
     if len(conteudo) > limite:
         raise DadosInvalidos("foto", "A foto é grande demais. Tire outra ou escolha uma menor.")
     tipo = tipo_da_imagem(conteudo)
