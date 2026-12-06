@@ -10,7 +10,7 @@ from app.core.config import get_settings
 from app.core.security import TokenInvalido, ler_token
 from app.infrastructure.database.models import Usuario
 from app.infrastructure.database.session import get_db
-from app.infrastructure.storage.fotos import LocalPhotoStorage, PhotoStorage
+from app.infrastructure.storage.fotos import DatabasePhotoStorage, LocalPhotoStorage, PhotoStorage
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -64,9 +64,12 @@ def get_current_membership(
 CurrentMembership = Annotated[PropriedadeDoUsuario, Depends(get_current_membership)]
 
 
-def get_storage() -> PhotoStorage:
-    """Armazenamento das fotos das notas (ADR 0006). Os testes trocam por um diretório temporário."""
-    return LocalPhotoStorage(get_settings().upload_dir)
+def get_storage(db: DbSession) -> PhotoStorage:
+    """Armazenamento das fotos (ADR 0006, ADR 0008). Os testes trocam por um diretório temporário."""
+    settings = get_settings()
+    if settings.photo_storage == "database":
+        return DatabasePhotoStorage(db)
+    return LocalPhotoStorage(settings.upload_dir)
 
 
 Storage = Annotated[PhotoStorage, Depends(get_storage)]

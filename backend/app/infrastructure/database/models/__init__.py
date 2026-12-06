@@ -7,6 +7,7 @@ from app.infrastructure.database.models.acesso import (
     Usuario,
     UsuarioPropriedade,
 )
+from app.infrastructure.database.models.arquivos import Foto
 from app.infrastructure.database.models.auditoria import CorrecaoJustificada
 from app.infrastructure.database.models.custos import (
     CategoriaCusto,
@@ -34,6 +35,7 @@ __all__ = [
     "Cotacao",
     "Custo",
     "Fornecedor",
+    "Foto",
     "MovimentacaoEstoque",
     "NotaFiscal",
     "OfertaFrigorifico",

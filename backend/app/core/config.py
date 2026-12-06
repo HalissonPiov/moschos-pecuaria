@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import field_validator, model_validator
@@ -19,6 +20,8 @@ class Settings(BaseSettings):
     frontend_origins: str = "http://localhost:5173,http://localhost:4173"
     # Fotos das notas: diretório privado, fora de qualquer pasta pública (ADR 0006).
     upload_dir: str = "uploads"
+    # "local" grava em UPLOAD_DIR; "database" grava no PostgreSQL (hospedagem sem disco, ADR 0008).
+    photo_storage: Literal["local", "database"] = "local"
     # O front-end reduz a foto antes do envio (RNF07); o limite barra arquivos fora do comum.
     foto_max_bytes: int = 8 * 1024 * 1024
     # Fuso das datas de negócio ("hoje"): o produtor está no Brasil (app/core/datas.py).
