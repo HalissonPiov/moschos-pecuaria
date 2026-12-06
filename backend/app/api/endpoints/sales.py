@@ -1,6 +1,5 @@
 """Vendas da propriedade ativa (RF20 a RF24, RN05, RN17 a RN25, RN32, RN34, ADR 0002, ADR 0004)."""
 
-from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Path, status
@@ -19,14 +18,11 @@ from app.application.sales.casos_de_uso import (
     registrar_venda,
 )
 from app.application.sales.simulacao import simular_venda
+from app.core.datas import hoje
 
 router = APIRouter(prefix="/properties/{property_id}")
 
 Id = Annotated[int, Path(gt=0)]
-
-
-def _hoje() -> date:
-    return datetime.now(UTC).date()
 
 
 def _nova(dados: VendaIn) -> NovaVenda:
@@ -56,7 +52,7 @@ def create_sale(
     return VendaOut.de(
         executar(
             lambda: registrar_venda(
-                db, membro.propriedade.id, record_id, membro.vinculo.usuario_id, nova, _hoje()
+                db, membro.propriedade.id, record_id, membro.vinculo.usuario_id, nova, hoje()
             )
         )
     )
@@ -87,7 +83,7 @@ def update_sale(sale_id: Id, dados: VendaIn, membro: CurrentMembership, db: DbSe
                 membro.propriedade.id,
                 sale_id,
                 _nova(dados),
-                _hoje(),
+                hoje(),
                 usuario_id=membro.vinculo.usuario_id,
                 justificativa=dados.justificativa,
             )
@@ -138,5 +134,5 @@ def simulate_sale(
 ) -> SimulacaoOut:
     nova = dados.para_dominio()
     return SimulacaoOut.de(
-        executar(lambda: simular_venda(db, membro.propriedade.id, record_id, nova, _hoje()))
+        executar(lambda: simular_venda(db, membro.propriedade.id, record_id, nova, hoje()))
     )

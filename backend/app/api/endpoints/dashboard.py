@@ -1,18 +1,13 @@
 """Painel de resumo da propriedade ativa (RF30, ADR 0002)."""
 
-from datetime import UTC, date, datetime
-
 from fastapi import APIRouter
 
 from app.api.deps import CurrentMembership, DbSession
 from app.api.schemas.dashboard import ResumoOut
 from app.application.dashboard.casos_de_uso import resumir_propriedade
+from app.core.datas import hoje
 
 router = APIRouter(prefix="/properties/{property_id}")
-
-
-def _hoje() -> date:
-    return datetime.now(UTC).date()
 
 
 @router.get(
@@ -22,7 +17,7 @@ def _hoje() -> date:
 )
 def get_summary(membro: CurrentMembership, db: DbSession) -> ResumoOut:
     propriedade = membro.propriedade
-    hoje = _hoje()
+    dia = hoje()
     return ResumoOut.de(
-        resumir_propriedade(db, propriedade.id, hoje, propriedade.dias_alerta_vencimento), hoje
+        resumir_propriedade(db, propriedade.id, dia, propriedade.dias_alerta_vencimento), dia
     )

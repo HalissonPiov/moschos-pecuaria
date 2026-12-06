@@ -4,15 +4,17 @@ RF25, RF27, RN26 a RN28, RNF05 e ADR 0002. Sub-praças, edição e exclusão: mu
 de 02/12/2026.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from apoio import cadastrar, entrar
 from fastapi.testclient import TestClient
 
+from app.core.datas import hoje
+
 pytestmark = pytest.mark.db
 
-HOJE = date.today()
+HOJE = hoje()
 
 
 def dia(atras: int) -> str:
