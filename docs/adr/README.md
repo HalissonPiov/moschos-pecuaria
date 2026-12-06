@@ -36,3 +36,4 @@ O que fica mais fácil, o que fica mais difícil e o que precisa ser feito.
 | [0005](0005-enumerados-varchar-com-check.md) | Enumerados como varchar com CHECK e nomes de restrições estáveis | aceito |
 | [0006](0006-armazenamento-privado-das-fotos.md) | Armazenamento privado das fotos das notas atrás de uma interface | aceito |
 | [0007](0007-rendimento-de-carcaca-padrao.md) | Rendimento de carcaça padrão de 50%, configurável por propriedade | aceito |
+| [0008](0008-fotos-no-banco-e-hospedagem-gratuita.md) | Fotos no banco (bytea) e hospedagem gratuita com Render e Neon | aceito |

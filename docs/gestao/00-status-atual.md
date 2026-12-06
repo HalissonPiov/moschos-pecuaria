@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 05/12/2026 (edição da propriedade) |
+| Atualizado em | 06/12/2026 (preparação da publicação) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -27,7 +27,8 @@
 | A10 Simulação de venda | Concluído | Passo 16 do roteiro reproduzido no navegador contra a API real; branch feature/simulacao-de-venda, criada a partir da feature/projecao-de-saidas |
 | A13 Correção justificada | Concluído | Passo 17 do roteiro reproduzido no navegador contra a API real; branch feature/correcao-justificada, criada a partir da feature/simulacao-de-venda |
 | Edição da propriedade e capa | Concluído | Pedido de 05/12, fora da fila; reproduzido no navegador contra a API real; branch feature/edicao-da-propriedade |
-| Ampliação | Em andamento | Próximo: P Publicação do sistema (pacote 10 e C5). Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
+| P Publicação (preparo) | Código pronto | Fotos em `bytea` (ADR 0008, migration 0004), Dockerfile com `PORT`, `render.yaml` e docs/deploy.md; falta criar as contas e fazer o deploy na Render e no Neon e validar o cookie pelo rewrite |
+| Ampliação | Em andamento | Próximo: concluir a publicação (pacote 10 e C5). Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
 | 10 Encerramento | Não iniciado | Depois da fila da Ampliação |
 
 O que os pacotes 3 a 9 e a Ampliação entregam:

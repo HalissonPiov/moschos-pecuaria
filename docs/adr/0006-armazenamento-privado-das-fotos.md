@@ -1,7 +1,7 @@
 # 0006. Armazenamento privado das fotos das notas atrás de uma interface
 
 Data: 2026-11-15
-Status: aceito
+Status: aceito (complementado pelo [ADR 0008](0008-fotos-no-banco-e-hospedagem-gratuita.md), que acrescenta o armazenamento em banco para a hospedagem sem disco)
 
 ## Contexto
 
