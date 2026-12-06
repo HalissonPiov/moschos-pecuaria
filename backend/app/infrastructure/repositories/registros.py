@@ -4,9 +4,22 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import Select, and_, case, delete, exists, func, literal, or_, select
+from sqlalchemy import (
+    Date,
+    Select,
+    and_,
+    bindparam,
+    case,
+    delete,
+    exists,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.orm import Session
 
+from app.core.datas import hoje
 from app.domain.costs.enums import NaturezaCusto
 from app.domain.herd.enums import ModoRegistro, TipoMovimentacao
 from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
@@ -63,11 +76,15 @@ _vinculos = or_(
     )
 )
 
+# "Hoje" no fuso do produtor, calculado a cada execução (o CURRENT_DATE do banco segue o fuso
+# da sessão, em geral UTC, e vira o dia às 21h de Brasília).
+_HOJE = bindparam("hoje", callable_=hoje, type_=Date, unique=True)
+
 # RN10 e RN16: entram os custos realizados, não estornados, com compra até hoje.
 CUSTO_CONTA = and_(
     Custo.natureza == NaturezaCusto.REALIZADO.value,
     Custo.estornado_em.is_(None),
-    Custo.data_compra <= func.current_date(),
+    Custo.data_compra <= _HOJE,
 )
 _custos_realizados = (
     select(func.coalesce(func.sum(Custo.valor), 0))
@@ -82,7 +99,7 @@ _aquisicao_entradas = (
         MovimentacaoEstoque.registro_estoque_id == RegistroEstoque.id,
         MovimentacaoEstoque.tipo == TipoMovimentacao.ENTRADA.value,
         MovimentacaoEstoque.estornada_em.is_(None),
-        MovimentacaoEstoque.data_movimentacao <= func.current_date(),
+        MovimentacaoEstoque.data_movimentacao <= _HOJE,
     )
     .correlate(RegistroEstoque)
     .scalar_subquery()

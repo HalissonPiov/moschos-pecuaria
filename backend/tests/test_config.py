@@ -18,3 +18,13 @@ def test_fora_do_desenvolvimento_o_cookie_exige_https() -> None:
     settings = Settings(environment="production", secret_key="x" * 48)
 
     assert settings.cookie_secure is True
+
+
+def test_o_fuso_padrao_e_o_de_brasilia() -> None:
+    assert Settings().fuso_horario == "America/Sao_Paulo"
+
+
+@pytest.mark.parametrize("fuso", ["Brasil/Tijucas", ""])
+def test_fuso_desconhecido_e_recusado(fuso: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings(fuso_horario=fuso)

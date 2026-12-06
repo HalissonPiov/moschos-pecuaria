@@ -1,6 +1,5 @@
 """Cotações da propriedade ativa (RF25, RF27, RN26, RN27, ADR 0002)."""
 
-from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Response, status
@@ -16,15 +15,12 @@ from app.application.market.casos_de_uso import (
     listar_cotacoes,
     registrar_cotacao,
 )
+from app.core.datas import hoje
 from app.infrastructure.database.models import Cotacao
 
 router = APIRouter(prefix="/properties/{property_id}/quotes")
 
 CotacaoId = Annotated[int, Path(gt=0)]
-
-
-def _hoje() -> date:
-    return datetime.now(UTC).date()
 
 
 def _dados(dados: CotacaoIn) -> DadosDaCotacao:
@@ -54,7 +50,7 @@ def create_quote(
     return _saida(
         executar(
             lambda: registrar_cotacao(
-                db, membro.propriedade.id, _dados(dados), dados.substituir, _hoje()
+                db, membro.propriedade.id, _dados(dados), dados.substituir, hoje()
             )
         )
     )
@@ -72,7 +68,7 @@ def list_quotes(membro: CurrentMembership, db: DbSession) -> list[CotacaoOut]:
 def get_reference(membro: CurrentMembership, db: DbSession) -> ReferenciaOut:
     propriedade = membro.propriedade
     return ReferenciaOut.de(
-        propriedade.praca_padrao, cotacao_de_referencia(db, propriedade), _hoje()
+        propriedade.praca_padrao, cotacao_de_referencia(db, propriedade), hoje()
     )
 
 
@@ -86,7 +82,7 @@ def update_quote(
     return _saida(
         executar(
             lambda: editar_cotacao(
-                db, membro.propriedade.id, quote_id, _dados(dados), dados.substituir, _hoje()
+                db, membro.propriedade.id, quote_id, _dados(dados), dados.substituir, hoje()
             )
         )
     )

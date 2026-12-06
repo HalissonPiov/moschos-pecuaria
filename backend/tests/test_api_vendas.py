@@ -3,7 +3,7 @@
 RF20 a RF23, RN03, RN05, RN17 a RN25, RN32, RNF05, ADR 0002, ADR 0004 e ADR 0007.
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 import pytest
 from apoio import cadastrar, entrar
@@ -11,11 +11,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.datas import hoje
 from app.infrastructure.database.models import Animal
 
 pytestmark = pytest.mark.db
 
-HOJE = date.today()
+HOJE = hoje()
 
 
 def dia(atras: int) -> str:

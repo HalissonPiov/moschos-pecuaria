@@ -1,7 +1,6 @@
 """Custos da propriedade ativa: categorias, fornecedores, compras, lançamentos, previstos e
 recorrências (ADR 0002)."""
 
-from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Response, status
@@ -55,14 +54,11 @@ from app.application.costs.recorrencias import (
     encerrar_recorrencia,
     listar_recorrencias,
 )
+from app.core.datas import hoje
 
 router = APIRouter(prefix="/properties/{property_id}")
 
 Id = Annotated[int, Path(gt=0)]
-
-
-def _hoje() -> date:
-    return datetime.now(UTC).date()
 
 
 # Categorias (RF11) ------------------------------------------------------------
@@ -133,7 +129,7 @@ def create_purchase(dados: CompraIn, membro: CurrentMembership, db: DbSession) -
             membro.propriedade.id,
             membro.vinculo.usuario_id,
             compra,
-            _hoje(),
+            hoje(),
             justificativa=dados.justificativa,
         )
     )
@@ -213,7 +209,7 @@ def set_payment(
     return CustoOut.de(
         executar(
             lambda: alterar_pagamento(
-                db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
+                db, membro.propriedade.id, cost_id, dados.para_dominio(), hoje()
             )
         )
     )
@@ -231,7 +227,7 @@ def create_planned_cost(dados: PrevistoIn, membro: CurrentMembership, db: DbSess
     return CustoOut.de(
         executar(
             lambda: lancar_previsto(
-                db, membro.propriedade.id, membro.vinculo.usuario_id, dados.para_dominio(), _hoje()
+                db, membro.propriedade.id, membro.vinculo.usuario_id, dados.para_dominio(), hoje()
             )
         )
     )
@@ -264,7 +260,7 @@ def update_planned_cost(
     return CustoOut.de(
         executar(
             lambda: editar_previsto(
-                db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
+                db, membro.propriedade.id, cost_id, dados.para_dominio(), hoje()
             )
         )
     )
@@ -285,7 +281,7 @@ def confirm_planned_cost(
     return CustoOut.de(
         executar(
             lambda: confirmar_previsto(
-                db, membro.propriedade.id, cost_id, dados.para_dominio(), _hoje()
+                db, membro.propriedade.id, cost_id, dados.para_dominio(), hoje()
             )
         )
     )
@@ -343,7 +339,7 @@ def update_recurrence(
 )
 def end_recurrence(recurrence_id: Id, membro: CurrentMembership, db: DbSession) -> RecorrenciaOut:
     return RecorrenciaOut.de(
-        executar(lambda: encerrar_recorrencia(db, membro.propriedade.id, recurrence_id, _hoje()))
+        executar(lambda: encerrar_recorrencia(db, membro.propriedade.id, recurrence_id, hoje()))
     )
 
 
@@ -361,5 +357,5 @@ def get_cost_projection(
     registro_id: int | None = None,
 ) -> ProjecaoOut:
     return ProjecaoOut.de(
-        projetar_saidas(db, membro.propriedade.id, _hoje(), meses=meses, registro_id=registro_id)
+        projetar_saidas(db, membro.propriedade.id, hoje(), meses=meses, registro_id=registro_id)
     )
