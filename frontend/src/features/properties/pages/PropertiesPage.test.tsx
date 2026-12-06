@@ -383,9 +383,12 @@ describe("editar dados e capa da propriedade (pedido de 05/12)", () => {
 
     await user.click(modal.getByRole("button", { name: "Remover capa" }));
 
-    expect(removerCapa).toHaveBeenCalledWith("serra-bonita");
-    expect(await modal.findByText("Foto de capa removida.")).toBeInTheDocument();
+    expect(removerCapa).not.toHaveBeenCalled();
     expect(modal.getByLabelText("Adicionar foto de capa")).toBeInTheDocument();
+
+    await user.click(modal.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(removerCapa).toHaveBeenCalledWith("serra-bonita");
   });
 
   it("a foto recusada mostra o motivo", async () => {

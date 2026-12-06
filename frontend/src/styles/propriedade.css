@@ -32,3 +32,9 @@
   cursor: progress;
   opacity: 0.6;
 }
+.cover-editor > p.field-help,
+.cover-editor > p.field__error {
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 2px 0 0;
+}

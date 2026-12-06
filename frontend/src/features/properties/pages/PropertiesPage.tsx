@@ -563,6 +563,12 @@ export function EditPropertyModal({
   const [coverBusy, setCoverBusy] = useState(false)
   const [coverMessage, setCoverMessage] = useState<{ text: string; error?: boolean } | null>(null)
   const [localVersion, setLocalVersion] = useState(0)
+  const [pendingRemoval, setPendingRemoval] = useState(false)
+  const shownCover = hasCover && !pendingRemoval
+
+  useEffect(() => {
+    if (!open) setPendingRemoval(false)
+  }, [open])
 
   async function changeCover(action: () => Promise<Propriedade>, done: string) {
     setCoverBusy(true)
@@ -611,14 +617,18 @@ export function EditPropertyModal({
           setSaving(true)
           setFailure('')
           try {
-            onSaved(
-              await editarPropriedade(property.id, {
-                nome: name,
-                municipio: municipality,
-                uf,
-                area_hectares: areaRaw ? areaNumber.toFixed(2) : null,
-              }),
-            )
+            let saved = await editarPropriedade(property.id, {
+              nome: name,
+              municipio: municipality,
+              uf,
+              area_hectares: areaRaw ? areaNumber.toFixed(2) : null,
+            })
+            if (pendingRemoval && hasCover) {
+              saved = await removerCapa(property.id)
+              onCoverChanged(saved)
+            }
+            setPendingRemoval(false)
+            onSaved(saved)
           } catch (erro) {
             setFailure(
               erro instanceof ApiError && erro.status !== 500
@@ -631,17 +641,17 @@ export function EditPropertyModal({
         }}
       >
         <section className="cover-editor" aria-label="Foto de capa">
-          <div className={`property-cover ${hasCover ? 'property-cover--photo' : ''}`}>
+          <div className={`property-cover ${shownCover ? 'property-cover--photo' : ''}`}>
             <CapaDaPropriedade
               propriedadeId={property.id}
-              temCapa={hasCover}
+              temCapa={shownCover}
               alt={`Capa da ${property.name}`}
               versao={coverVersion + localVersion}
             />
           </div>
           <div className="cover-editor__actions">
             <label className={`button button--secondary ${coverBusy ? 'is-disabled' : ''}`}>
-              {hasCover ? 'Trocar foto de capa' : 'Adicionar foto de capa'}
+              {shownCover ? 'Trocar foto de capa' : 'Adicionar foto de capa'}
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
@@ -651,6 +661,7 @@ export function EditPropertyModal({
                   const arquivo = event.target.files?.[0]
                   event.target.value = ''
                   if (!arquivo) return
+                  setPendingRemoval(false)
                   void changeCover(
                     async () => enviarCapa(property.id, await comprimirImagem(arquivo)),
                     'Foto de capa salva.',
@@ -662,10 +673,13 @@ export function EditPropertyModal({
               <Button
                 type="button"
                 variant="ghost"
-                disabled={coverBusy}
-                onClick={() => void changeCover(() => removerCapa(property.id), 'Foto de capa removida.')}
+                disabled={coverBusy || saving}
+                onClick={() => {
+                  setCoverMessage(null)
+                  setPendingRemoval((value) => !value)
+                }}
               >
-                Remover capa
+                {pendingRemoval ? 'Manter capa' : 'Remover capa'}
               </Button>
             )}
           </div>
@@ -675,9 +689,12 @@ export function EditPropertyModal({
           >
             {coverBusy
               ? 'Salvando a foto…'
-              : (coverMessage?.text ??
-                'JPEG, PNG ou WebP. A foto é reduzida no aparelho antes de enviar e só os membros veem.')}
+              : pendingRemoval && !coverMessage?.error
+                ? 'A capa será removida ao salvar as alterações.'
+                : (coverMessage?.text ??
+                  'JPEG, PNG ou WebP. A foto é reduzida no aparelho antes de enviar e só os membros veem.')}
           </p>
+
         </section>
         {failure && (
           <p className="field__error" role="alert">
