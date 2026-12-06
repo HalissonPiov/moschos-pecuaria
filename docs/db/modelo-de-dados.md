@@ -188,3 +188,4 @@ A partir da migration inicial, toda mudança estrutural passa a ser uma migratio
 | 1 | 11/11/2026 | Validação do modelo gerado a partir dos requisitos (revisão 2). Ajustes A1 a A6 e B1 a B5 propostos. |
 | 2 | 15/11/2026 | Ajustes A1 a A6 e B1 a B4 aplicados ao .dbml e ao SQL, mais os acréscimos D1 a D7 (40 CHECKs). Status exibido "Encerrado" definido. Testados em PostgreSQL 16. B5 pendente. |
 | 3 | 05/12/2026 | Foto de capa da propriedade: colunas `capa_caminho` e `capa_mime` em propriedade (migration 0003), nulas sem capa. A foto fica no armazenamento das notas (ADR 0006). |
+| 4 | 06/12/2026 | Tabela `foto` (`bytea`) para hospedagem sem disco: migration 0004, armazenamento em banco (ADR 0008). 21 tabelas e 40 chaves estrangeiras. |

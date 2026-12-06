@@ -308,6 +308,16 @@ Table categoria_custo {
   Note: 'RF11. Categorias livres criadas pelo usuário (ex.: alimentação, sanidade, suplementos, locação).'
 }
 
+Table foto {
+  id integer [pk, increment]
+  propriedade_id integer [not null, ref: > propriedade.id]
+  mime varchar(60) [not null, note: 'image/jpeg, image/png ou image/webp']
+  conteudo bytea [not null]
+  criado_em timestamptz [not null, default: `now()`]
+
+  Note: 'ADR 0008. Conteúdo das fotos (notas e capas) quando o armazenamento é o banco; nota_fiscal.imagem_caminho e propriedade.capa_caminho guardam o id em texto.'
+}
+
 Table nota_fiscal {
   id integer [pk, increment]
   propriedade_id integer [not null, ref: > propriedade.id]
