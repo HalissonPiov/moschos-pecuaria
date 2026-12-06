@@ -67,6 +67,7 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 | 04/12 | A8: recorrências estimadas nos meses seguintes, sem gravar; atrasados no mês corrente | plano-ampliacao.md, seção 6 |
 | 04/12 | A10: a simulação soma ao custo os previstos e as recorrências estimadas até a data | plano-ampliacao.md, seção 7 |
 | 04/12 | A13: qualquer membro corrige; custo novo em lote vendido também por correção; correções no detalhe do lote | plano-ampliacao.md, seção 8 |
+| 06/12 | "Hoje" das regras de negócio no fuso America/Sao_Paulo (`FUSO_HORARIO`), numa função só (`app/core/datas.py`); timestamps continuam em UTC | docs/arquitetura.md, Regras e integridade |
 
 ## Fora do escopo da v1.0
 
