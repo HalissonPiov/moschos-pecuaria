@@ -93,7 +93,7 @@ function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string 
         </g>
       ))}
       <text className="quote-history__axis" x={pad.left} y={height - 6}>
-        {isoToBr(new Date(start).toISOString().slice(0, 10))}
+        {isoToBr(hojeIso(new Date(start)))}
       </text>
       <text className="quote-history__axis" x={width - pad.right} y={height - 6} textAnchor="end">
         {isoToBr(today)}
