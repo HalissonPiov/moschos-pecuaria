@@ -101,7 +101,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     <div className={`app-shell ${collapsed ? 'app-shell--collapsed' : ''}`}>
       <aside className="sidebar">
         <div className="sidebar__brand">
-          <Brand light compact={collapsed} />
+          <Brand light mark={collapsed} />
         </div>
         <button
           className="sidebar__collapse"

@@ -63,10 +63,23 @@ export function Field({ label, error, suffix, id, className = '', ...props }: Fi
   )
 }
 
-export function Brand({ light = false, compact = false }: { light?: boolean; compact?: boolean }) {
+/**
+ * Marca do sistema. `compact` mostra só o nome; `mark` mostra só a figura (orelhas e
+ * chifres), para espaços estreitos como a barra lateral recolhida.
+ */
+export function Brand({
+  light = false,
+  compact = false,
+  mark = false,
+}: {
+  light?: boolean
+  compact?: boolean
+  mark?: boolean
+}) {
   return (
     <div
-      className={`brand ${light ? 'brand--light' : ''} ${compact ? 'brand--compact' : ''}`}
+      className={`brand ${light ? 'brand--light' : ''} ${compact ? 'brand--compact' : ''} ${mark ? 'brand--mark' : ''}`}
+      role="img"
       aria-label="Mo$chos Pecuária"
     >
       <div className="brand__ears" aria-hidden="true">
@@ -74,10 +87,16 @@ export function Brand({ light = false, compact = false }: { light?: boolean; com
         <i />
         <span />
       </div>
-      <div className="brand__word">
-        MO<span>$</span>CHOS
-      </div>
-      {!compact && <div className="brand__sub">PECUÁRIA</div>}
+      {!mark && (
+        <div className="brand__word" aria-hidden="true">
+          MO<span>$</span>CHOS
+        </div>
+      )}
+      {!compact && !mark && (
+        <div className="brand__sub" aria-hidden="true">
+          PECUÁRIA
+        </div>
+      )}
     </div>
   )
 }
