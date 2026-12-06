@@ -32,7 +32,8 @@ export function formatarArea(area: string | null) {
 
 /**
  * Converte a propriedade da API para o formato que as telas do protótipo usam.
- * Logo e capa ficam vazias (divergência M2); membros chegam com o A5.
+ * O logo fica vazio (divergência M2); a capa vem à parte, pela API (`hasCover`). Membros
+ * chegam com o A5.
  */
 export function paraPropertyInfo(propriedade: Propriedade, ultimaUsada?: string | null): PropertyInfo {
   const confirmada = propriedade.titularidade === 'confirmada'
@@ -52,6 +53,7 @@ export function paraPropertyInfo(propriedade: Propriedade, ultimaUsada?: string 
     uf,
     logo: '',
     cover: '',
+    hasCover: propriedade.tem_capa,
     lastUsed: propriedade.id === ultimaUsada,
     listable: true,
   }

@@ -2,11 +2,24 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { sair } from "@/features/auth/api";
-import { cadastrarPropriedade, listarPropriedades } from "@/features/properties/api";
+import {
+  baixarCapa,
+  cadastrarPropriedade,
+  editarPropriedade,
+  enviarCapa,
+  listarPropriedades,
+  removerCapa,
+} from "@/features/properties/api";
+import { comprimirImagem } from "@/shared/media/comprimirImagem";
 import { guardarUltimaPropriedade } from "@/features/properties/model";
 import { comRecursos } from "@/test/recursos";
 import { usuarioDemo } from "@/test/fakes";
 import { renderRoute } from "@/test/renderRoute";
+
+vi.mock("@/shared/media/comprimirImagem", async (original) => ({
+  ...(await original<typeof import("@/shared/media/comprimirImagem")>()),
+  comprimirImagem: vi.fn(),
+}));
 
 /** O cartão (article) de uma propriedade, achado pelo nome. */
 async function cartao(nome: string) {
@@ -53,11 +66,15 @@ describe("minhas propriedades", () => {
     localStorage.clear();
   });
 
-  it("na v1.0 o cartão não tem menu de editar, alterar titular ou inativar (A5)", async () => {
-    renderRoute("/propriedades");
+  it("o menu do cartão só tem Editar dados; alterar titular e inativar ficam para o A5", async () => {
+    const { user } = renderRoute("/propriedades");
 
     await cartao("Fazenda da Baixada");
-    expect(screen.queryByRole("button", { name: /mais opções/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mais opções para Fazenda da Baixada" }));
+
+    expect(screen.getByRole("button", { name: /editar dados/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /alterar titular/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /inativar/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/mostrar inativas/i)).not.toBeInTheDocument();
   });
 
@@ -289,5 +306,98 @@ describe("cadastro de propriedade", () => {
     expect(await dialogo.findByRole("alert")).toHaveTextContent(/o termo de declaração mudou/i);
     expect(pathname()).toBe("/propriedades");
     expect(dialogo.getAllByRole("button", { name: "Tentar de novo" })[0]).toBeEnabled();
+  });
+});
+
+
+describe("editar dados e capa da propriedade (pedido de 05/12)", () => {
+  async function abrirEdicao(nome: string) {
+    const tela = renderRoute("/propriedades");
+    await cartao(nome);
+    await tela.user.click(screen.getByRole("button", { name: `Mais opções para ${nome}` }));
+    await tela.user.click(screen.getByRole("button", { name: /editar dados/i }));
+    const modal = within(await screen.findByRole("dialog", { name: "Editar dados da propriedade" }));
+    return { ...tela, modal };
+  }
+
+  it("a capa da propriedade vem pela API autenticada", async () => {
+    renderRoute("/propriedades");
+
+    const card = within(await cartao("Fazenda da Baixada"));
+
+    expect(await card.findByRole("img", { name: "Capa da Fazenda da Baixada" })).toBeInTheDocument();
+    expect(baixarCapa).toHaveBeenCalledWith("baixada");
+  });
+
+  it("salva nome, município, UF e área na API e atualiza o cartão", async () => {
+    const { user, modal } = await abrirEdicao("Sítio Serra Bonita");
+    expect(modal.getByLabelText("Nome")).toHaveValue("Sítio Serra Bonita");
+
+    await user.clear(modal.getByLabelText("Nome"));
+    await user.type(modal.getByLabelText("Nome"), "Sítio Serra Alta");
+    await user.clear(modal.getByLabelText("Área em hectares (opcional)"));
+    await user.type(modal.getByLabelText("Área em hectares (opcional)"), "42,5");
+    await user.click(modal.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(editarPropriedade).toHaveBeenCalledWith("serra-bonita", {
+      nome: "Sítio Serra Alta",
+      municipio: expect.any(String),
+      uf: expect.any(String),
+      area_hectares: "42.50",
+    });
+    expect(await screen.findByRole("heading", { level: 2, name: "Sítio Serra Alta" })).toBeInTheDocument();
+    expect(screen.getByText("Dados da propriedade atualizados.")).toBeInTheDocument();
+  });
+
+  it("nome vazio não é enviado", async () => {
+    const { user, modal } = await abrirEdicao("Sítio Serra Bonita");
+
+    await user.clear(modal.getByLabelText("Nome"));
+    await user.click(modal.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(modal.getByLabelText("Nome")).toHaveAccessibleDescription("Informe o nome da propriedade.");
+    expect(editarPropriedade).not.toHaveBeenCalled();
+  });
+
+  it("a recusa da API aparece no formulário", async () => {
+    vi.mocked(editarPropriedade).mockRejectedValueOnce(new ApiError("Informe a UF.", 422));
+    const { user, modal } = await abrirEdicao("Sítio Serra Bonita");
+
+    await user.click(modal.getByRole("button", { name: "Salvar alterações" }));
+
+    expect(await modal.findByRole("alert")).toHaveTextContent("Informe a UF.");
+  });
+
+  it("adiciona a capa reduzida no aparelho e a remove", async () => {
+    const reduzida = new Blob(["reduzida"], { type: "image/jpeg" });
+    vi.mocked(comprimirImagem).mockResolvedValueOnce(reduzida);
+    const { user, modal } = await abrirEdicao("Sítio Serra Bonita");
+    const foto = new File(["foto"], "capa.jpg", { type: "image/jpeg" });
+
+    await user.upload(modal.getByLabelText("Adicionar foto de capa"), foto);
+
+    expect(comprimirImagem).toHaveBeenCalledWith(foto);
+    expect(enviarCapa).toHaveBeenCalledWith("serra-bonita", reduzida);
+    expect(await modal.findByText("Foto de capa salva.")).toBeInTheDocument();
+    expect(await modal.findByRole("img", { name: "Capa da Sítio Serra Bonita" })).toBeInTheDocument();
+
+    await user.click(modal.getByRole("button", { name: "Remover capa" }));
+
+    expect(removerCapa).toHaveBeenCalledWith("serra-bonita");
+    expect(await modal.findByText("Foto de capa removida.")).toBeInTheDocument();
+    expect(modal.getByLabelText("Adicionar foto de capa")).toBeInTheDocument();
+  });
+
+  it("a foto recusada mostra o motivo", async () => {
+    vi.mocked(comprimirImagem).mockRejectedValueOnce(new Error("Escolha uma foto em JPEG, PNG ou WebP."));
+    const { user, modal } = await abrirEdicao("Sítio Serra Bonita");
+
+    await user.upload(
+      modal.getByLabelText("Adicionar foto de capa"),
+      new File(["x"], "capa.jpg", { type: "image/jpeg" }),
+    );
+
+    expect(await modal.findByRole("alert")).toHaveTextContent("Escolha uma foto em JPEG, PNG ou WebP.");
+    expect(enviarCapa).not.toHaveBeenCalled();
   });
 });

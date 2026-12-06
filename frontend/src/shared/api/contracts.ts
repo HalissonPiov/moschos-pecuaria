@@ -43,6 +43,16 @@ export type PropriedadeApi = {
   rendimento_carcaca_pct: string;
   praca_padrao: string;
   dias_alerta_vencimento: number;
+  /** Há foto de capa; ela vem de GET /properties/{id}/cover, com o token. */
+  tem_capa: boolean;
+};
+
+/** Nome, município, UF e área; o titular muda com a gestão de membros (A5). */
+export type DadosDaPropriedadeApi = {
+  nome: string;
+  municipio: string;
+  uf: string;
+  area_hectares: string | null;
 };
 
 export type PropriedadeCriadaApi = PropriedadeApi & { categorias_criadas: string[] };

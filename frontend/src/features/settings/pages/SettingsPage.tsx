@@ -1137,8 +1137,10 @@ export default function SettingsPage() {
         property={property}
         open={modal === 'property'}
         onClose={() => setModal(null)}
-        onSave={(changes) => {
-          setOverrides({ ...overrides, [id]: { ...overrides[id], ...changes } })
+        // A propriedade ativa passa a ter os dados novos em todas as telas.
+        onCoverChanged={(propriedade) => ativa?.atualizar(propriedade)}
+        onSaved={(propriedade) => {
+          ativa?.atualizar(propriedade)
           setModal(null)
           notify('Dados da propriedade atualizados.')
         }}

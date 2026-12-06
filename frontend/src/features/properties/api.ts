@@ -1,5 +1,6 @@
-import { apiClient } from "@/shared/api/client";
+import { apiClient, baixarArquivo } from "@/shared/api/client";
 import type {
+  DadosDaPropriedadeApi,
   NovaPropriedadeApi,
   ParametrosApi,
   PropriedadeApi,
@@ -37,4 +38,29 @@ export async function alterarParametros(id: string, dados: ParametrosApi): Promi
       body: dados,
     }),
   );
+}
+
+const caminho = (id: string) => `/properties/${encodeURIComponent(id)}`;
+
+/** Nome, município, UF e área da propriedade. */
+export async function editarPropriedade(id: string, dados: DadosDaPropriedadeApi): Promise<Propriedade> {
+  return doApi(await apiClient<PropriedadeApi>(caminho(id), { method: "PATCH", body: dados }));
+}
+
+/** Foto de capa (já reduzida no aparelho); troca a anterior, se houver. */
+export async function enviarCapa(id: string, foto: Blob): Promise<Propriedade> {
+  const formulario = new FormData();
+  formulario.append("foto", foto, "capa.jpg");
+  return doApi(
+    await apiClient<PropriedadeApi>(`${caminho(id)}/cover`, { method: "PUT", body: formulario }),
+  );
+}
+
+export async function removerCapa(id: string): Promise<Propriedade> {
+  return doApi(await apiClient<PropriedadeApi>(`${caminho(id)}/cover`, { method: "DELETE" }));
+}
+
+/** A capa vem pela API autenticada (RNF06): o <img> não envia o token. */
+export function baixarCapa(id: string): Promise<Blob> {
+  return baixarArquivo(`${caminho(id)}/cover`);
 }
