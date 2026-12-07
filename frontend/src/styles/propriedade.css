@@ -39,6 +39,19 @@
   margin: 2px 0 0;
 }
 
+/* ---- Cadastro no rebanho: espaçamento entre os blocos da seção --------------- */
+.record-form .form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+}
+.record-form .form-section > .form-section__heading {
+  margin-bottom: 6px;
+}
+.record-form .form-section > .field-help {
+  margin-top: -12px;
+}
+
 /* ---- Seletor de propriedade: hover como no restante da interface ------------- */
 .property-switch {
   cursor: pointer;
