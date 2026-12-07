@@ -59,6 +59,18 @@ class RegistroEstoque(Base):
     atualizado_em: Mapped[datetime] = atualizado_em()
 
 
+class AtributoRegistro(Base):
+    """Característica livre do registro: nome e valor (RF06, RN06). Não entra nos cálculos."""
+
+    __tablename__ = "atributo_registro"
+    __table_args__ = (UniqueConstraint("registro_estoque_id", "nome", "valor"),)
+
+    id: Mapped[int] = pk_id()
+    registro_estoque_id: Mapped[int] = mapped_column(ForeignKey("registro_estoque.id"))
+    nome: Mapped[str] = mapped_column(String(60))
+    valor: Mapped[str] = mapped_column(String(120))
+
+
 class Pasto(Base):
     """RF06."""
 

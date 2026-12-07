@@ -203,6 +203,19 @@ Table pasto {
   Note: 'RF06. Áreas da propriedade onde os animais ficam, cadastradas pelo usuário.'
 }
 
+Table atributo_registro {
+  id integer [pk, increment]
+  registro_estoque_id integer [not null, ref: > registro_estoque.id]
+  nome varchar(60) [not null, note: 'ex.: Marca']
+  valor varchar(120) [not null, note: 'ex.: FB 24. Um nome com mais de um valor tem uma linha por valor (RN06)']
+
+  indexes {
+    (registro_estoque_id, nome, valor) [unique]
+  }
+
+  Note: 'RF06. Características livres do registro (nome e valor); não entram nos cálculos.'
+}
+
 Table animal {
   id integer [pk, increment]
   registro_estoque_id integer [not null]
@@ -541,6 +554,7 @@ TableGroup acesso {
 
 TableGroup estoque {
   registro_estoque
+  atributo_registro
   animal
   pasto
   movimentacao_estoque

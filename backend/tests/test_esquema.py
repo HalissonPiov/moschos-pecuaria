@@ -33,13 +33,13 @@ def test_tabelas_do_modelo(engine: Engine) -> None:
             )
         )
 
-    assert len(tabelas_banco) == 21
+    assert len(tabelas_banco) == 22
     assert tabelas_banco == tabelas_dbml
 
 
 def test_chaves_estrangeiras(engine: Engine) -> None:
     sql = "SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND connamespace = 'public'::regnamespace"
-    assert _contar(engine, sql) == 40
+    assert _contar(engine, sql) == 41
 
 
 def test_checks_tem_os_nomes_do_dbml(engine: Engine) -> None:
