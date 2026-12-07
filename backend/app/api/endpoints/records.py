@@ -8,7 +8,10 @@ from fastapi import APIRouter, Path, Query, Response, status
 from app.api.deps import CurrentMembership, DbSession
 from app.api.erros import executar
 from app.api.schemas.records import (
+    AnimaisEmMassaIn,
+    AnimalIn,
     AtivoIn,
+    AtributosIn,
     DadosDoAnimalIn,
     DadosDoRegistroIn,
     NovoRegistroIn,
@@ -16,6 +19,12 @@ from app.api.schemas.records import (
     RegistroOut,
     SituacaoIn,
 )
+from app.application.herd.animais import (
+    DadosDoAnimalEditado,
+    editar_animais_em_massa,
+    editar_animal,
+)
+from app.application.herd.atributos import definir_atributos
 from app.application.herd.casos_de_uso import (
     DadosDoAnimal,
     DadosDoRegistro,
@@ -128,6 +137,69 @@ def update_record(
     )
     return RegistroDetalheOut.com_animais(
         executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, hoje())),
+        _cotacao(db, membro),
+    )
+
+
+@router.patch(
+    "/{record_id}/animals", summary="Preenche os dados de vários animais de uma vez (RF06)"
+)
+def update_animals(
+    record_id: RegistroId, dados: AnimaisEmMassaIn, membro: CurrentMembership, db: DbSession
+) -> RegistroDetalheOut:
+    campos = {
+        campo: (_vazio_vira_nulo(valor) if isinstance(valor, str) else valor)
+        for campo, valor in dados.model_dump(exclude={"animais"}, exclude_unset=True).items()
+    }
+    if "data_nascimento" not in campos:
+        campos.pop("nascimento_estimado", None)
+    return RegistroDetalheOut.com_animais(
+        executar(
+            lambda: editar_animais_em_massa(
+                db, membro.propriedade.id, record_id, dados.animais, campos, hoje()
+            )
+        ),
+        _cotacao(db, membro),
+    )
+
+
+@router.put("/{record_id}/animals/{animal_id}", summary="Edita os dados de um animal (RF06)")
+def update_animal(
+    record_id: RegistroId,
+    animal_id: Annotated[int, Path(gt=0)],
+    dados: AnimalIn,
+    membro: CurrentMembership,
+    db: DbSession,
+) -> RegistroDetalheOut:
+    novos = DadosDoAnimalEditado(
+        nome=_vazio_vira_nulo(dados.nome),
+        brinco=_vazio_vira_nulo(dados.brinco),
+        sexo=dados.sexo,
+        raca=_vazio_vira_nulo(dados.raca),
+        cor=_vazio_vira_nulo(dados.cor),
+        data_nascimento=dados.data_nascimento,
+        nascimento_estimado=dados.nascimento_estimado,
+        peso_inicial_kg=dados.peso_inicial_kg,
+        pasto_id=dados.pasto_id,
+        observacao=_vazio_vira_nulo(dados.observacao),
+    )
+    return RegistroDetalheOut.com_animais(
+        executar(
+            lambda: editar_animal(db, membro.propriedade.id, record_id, animal_id, novos, hoje())
+        ),
+        _cotacao(db, membro),
+    )
+
+
+@router.put(
+    "/{record_id}/attributes", summary="Define as características livres do registro (RF06)"
+)
+def set_attributes(
+    record_id: RegistroId, dados: AtributosIn, membro: CurrentMembership, db: DbSession
+) -> RegistroDetalheOut:
+    itens = [(item.nome, item.valor) for item in dados.atributos]
+    return RegistroDetalheOut.com_animais(
+        executar(lambda: definir_atributos(db, membro.propriedade.id, record_id, itens)),
         _cotacao(db, membro),
     )
 

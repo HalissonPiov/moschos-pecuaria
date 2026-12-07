@@ -25,10 +25,12 @@ from app.domain.herd.enums import ModoRegistro, TipoMovimentacao
 from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
 from app.infrastructure.database.models import (
     Animal,
+    AtributoRegistro,
     CategoriaCusto,
     Custo,
     MovimentacaoEstoque,
     OfertaFrigorifico,
+    Pasto,
     Pesagem,
     Propriedade,
     Recorrencia,
@@ -55,6 +57,13 @@ _tem_venda = exists(
         Venda.registro_estoque_id == RegistroEstoque.id, Venda.estornada_em.is_(None)
     )
 ).correlate(RegistroEstoque)
+_pastos = (
+    select(func.array_agg(func.distinct(Pasto.nome)))
+    .join(Animal, Animal.pasto_id == Pasto.id)
+    .where(Animal.registro_estoque_id == RegistroEstoque.id, _em_estoque)
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
 _racas = (
     select(func.array_agg(func.distinct(Animal.raca)))
     .where(Animal.registro_estoque_id == RegistroEstoque.id, _em_estoque, Animal.raca.is_not(None))
@@ -173,6 +182,7 @@ class RegistroResumo:
     tem_venda: bool
     status: StatusRegistro
     racas: list[str]
+    pastos: list[str]
     peso_medio_kg: Decimal | None
     tem_vinculos: bool
     custo_acumulado: Decimal
@@ -210,6 +220,7 @@ class RegistroRepository:
             _tem_venda.label("tem_venda"),
             STATUS_SQL.label("status"),
             _racas.label("racas"),
+            _pastos.label("pastos"),
             _peso_medio.label("peso_medio"),
             _vinculos.label("vinculos"),
             CUSTO_ACUMULADO_SQL.label("custo_acumulado"),
@@ -231,6 +242,7 @@ class RegistroRepository:
             tem_venda=linha.tem_venda,
             status=StatusRegistro(linha.status),
             racas=sorted(linha.racas or []),
+            pastos=sorted(linha.pastos or []),
             peso_medio_kg=linha.peso_medio,
             tem_vinculos=linha.vinculos,
             custo_acumulado=Decimal(linha.custo_acumulado),
@@ -322,6 +334,49 @@ class RegistroRepository:
             for indice, linha in enumerate(linhas, start=1)
         ]
 
+    def animais_por_id(self, registro_id: int, ids: Sequence[int]) -> list[Animal]:
+        """Os animais do registro com estes ids, na ordem de cadastro."""
+        return list(
+            self.session.scalars(
+                select(Animal)
+                .where(Animal.registro_estoque_id == registro_id, Animal.id.in_(ids))
+                .order_by(Animal.id)
+            )
+        )
+
+    def brinco_de_outro(self, propriedade_id: int, brinco: str, animal_id: int) -> bool:
+        return (
+            self.session.scalar(
+                select(Animal.id)
+                .where(
+                    Animal.propriedade_id == propriedade_id,
+                    Animal.brinco == brinco,
+                    Animal.id != animal_id,
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    def atributos(self, registro_id: int) -> list[AtributoRegistro]:
+        return list(
+            self.session.scalars(
+                select(AtributoRegistro)
+                .where(AtributoRegistro.registro_estoque_id == registro_id)
+                .order_by(AtributoRegistro.id)
+            )
+        )
+
+    def substituir_atributos(self, registro_id: int, itens: Sequence[tuple[str, str]]) -> None:
+        self.session.execute(
+            delete(AtributoRegistro).where(AtributoRegistro.registro_estoque_id == registro_id)
+        )
+        self.session.add_all(
+            AtributoRegistro(registro_estoque_id=registro_id, nome=nome, valor=valor)
+            for nome, valor in itens
+        )
+        self.session.flush()
+
     def custos_por_categoria(self, registro_id: int) -> list[CustoPorCategoria]:
         """RF18: custos que entram no acumulado, somados por categoria, do maior ao menor."""
         linhas = self.session.execute(
@@ -343,6 +398,9 @@ class RegistroRepository:
         self.session.flush()
 
     def excluir(self, registro: RegistroEstoque) -> None:
+        self.session.execute(
+            delete(AtributoRegistro).where(AtributoRegistro.registro_estoque_id == registro.id)
+        )
         self.session.execute(delete(Animal).where(Animal.registro_estoque_id == registro.id))
         self.session.delete(registro)
         self.session.flush()
