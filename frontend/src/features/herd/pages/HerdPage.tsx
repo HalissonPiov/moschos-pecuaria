@@ -36,7 +36,6 @@ import {
 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { daysBetween, decimal, money, type LivestockRecord, type RecordStatus } from '@/shared/demo/data'
-import { pastures } from '@/shared/demo/livestock'
 import { recursoLigado } from '@/shared/config/recursos'
 import { alterarAtivo } from '@/features/herd/api'
 import { useRegistros } from '@/features/herd/hooks'
@@ -56,14 +55,13 @@ const filters = {
     'Encerrado',
   ] as RecordStatus[],
   mode: ['Lote', 'Individual'],
-  pasture: pastures.map((pasture) => pasture.name),
   origin: ['Nascimento', 'Aquisição'],
   period: ['Últimos 30 dias', 'Este ano', 'Todo o período'],
 }
 
-/** Pastos onde o registro tem animais em estoque: chegam com o A3. */
-function recordPastures(_record: LivestockRecord): string[] {
-  return []
+/** Pastos onde o registro tem animais em estoque (RF06). */
+function recordPastures(record: LivestockRecord): string[] {
+  return record.pastureNames ?? []
 }
 
 /** Texto pesquisável: nome e raças do registro. */
@@ -101,7 +99,6 @@ export default function HerdPage() {
   const pasturesOn = recursoLigado('pastos')
   const pasturesOpen = pasturesOn && params.get('pastos') === '1'
   const { carga, definir, recarregar } = useRegistros(propertyId)
-  const pastureState = params.get('estadoPastos') as 'empty' | 'loading' | 'error' | null
 
   function update(key: string, value: string) {
     const next = new URLSearchParams(params)
@@ -135,6 +132,9 @@ export default function HerdPage() {
       ? carga.dados.map((registro) => paraLivestockRecord(registro, propertyId))
       : []
   const activeRecords = allRecords.filter((record) => !record.inactive)
+  const pastureOptions = Array.from(new Set(allRecords.flatMap(recordPastures))).sort((a, b) =>
+    a.localeCompare(b, 'pt-BR'),
+  )
   const filtered = allRecords
     .filter(
       (item) =>
@@ -225,7 +225,7 @@ export default function HerdPage() {
                 <FilterSelect label="Status" value={status} options={filters.status} onChange={(v) => update('status', v)} />
                 <FilterSelect label="Modo" value={mode} options={filters.mode} onChange={(v) => update('modo', v)} />
                 {pasturesOn && (
-                  <FilterSelect label="Pasto" value={pasture} options={filters.pasture} onChange={(v) => update('pasto', v)} />
+                  <FilterSelect label="Pasto" value={pasture} options={pastureOptions} onChange={(v) => update('pasto', v)} />
                 )}
                 <FilterSelect label="Origem" value={origin} options={filters.origin} onChange={(v) => update('origem', v)} />
                 <FilterSelect label="Formação" value={period} options={filters.period} onChange={(v) => update('periodo', v)} />
@@ -314,16 +314,16 @@ export default function HerdPage() {
       </div>
       {pasturesOn && (
       <PastureSheet
+        propertyId={propertyId}
         open={pasturesOpen}
         onClose={() => {
           const next = new URLSearchParams(params)
           ;['pastos', 'estadoPastos', 'pastosInativos'].forEach((key) => next.delete(key))
           setParams(next)
         }}
-        state={pastureState}
         showInactive={params.get('pastosInativos') === '1'}
         onShowInactive={(value) => update('pastosInativos', value ? '1' : '')}
-        onRetry={() => update('estadoPastos', '')}
+        onChanged={recarregar}
       />
       )}
       <Toast message={toast} onClose={() => setToast(null)} />

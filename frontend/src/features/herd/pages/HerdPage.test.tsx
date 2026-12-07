@@ -153,12 +153,12 @@ describe("Rebanho: cotação no cartão (pacote 8: RF27, RN28)", () => {
   });
 });
 
-describe("Rebanho: partes de outros pacotes ficam ocultas", () => {
-  it("cartão tem Painel e Vender (7), sem pasto (A3)", async () => {
+describe("Rebanho: pasto (A3) e partes de outros pacotes", () => {
+  it("cartão tem Painel e Vender (7) e mostra o pasto (A3)", async () => {
     const { user, pathname, router } = await abrir();
 
     const boi = cartao("Boi 047");
-    expect(boi.queryByText("Piquete 3")).not.toBeInTheDocument();
+    expect(boi.getByText("Piquete 3")).toBeInTheDocument();
     expect(boi.getByRole("button", { name: /painel/i })).toBeInTheDocument();
     await user.click(boi.getByRole("button", { name: /vender/i }));
 
@@ -172,12 +172,13 @@ describe("Rebanho: partes de outros pacotes ficam ocultas", () => {
     expect(cartao("Lote Recria 23").getByRole("button", { name: /vendas/i })).toBeInTheDocument();
   });
 
-  it("não há pastos (A3)", async () => {
+  it("pastos: botão, filtro e tela de pastos (A3)", async () => {
     await abrir("?pastos=1");
 
-    expect(screen.queryByRole("button", { name: "Pastos" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: /filtrar por pasto/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /filtrar por pasto/i })).toBeInTheDocument();
+    const dialogo = within(await screen.findByRole("dialog"));
+    expect(await dialogo.findByText("Piquete da Serra")).toBeInTheDocument();
+    expect(dialogo.getByText("Pasto do Córrego")).toBeInTheDocument();
   });
 });
 

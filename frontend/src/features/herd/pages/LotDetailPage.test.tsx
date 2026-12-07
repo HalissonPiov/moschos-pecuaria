@@ -1,7 +1,13 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
-import { alterarAtivo, alterarSituacao, obterRegistro } from "@/features/herd/api";
+import {
+  alterarAtivo,
+  alterarSituacao,
+  editarAnimaisEmMassa,
+  editarAnimal,
+  obterRegistro,
+} from "@/features/herd/api";
 import { listarCustos } from "@/features/costs/api";
 import { listarCorrecoes, listarVendas } from "@/features/sales/api";
 import { cotacaoDeReferencia } from "@/features/market/api";
@@ -222,11 +228,12 @@ describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
     expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas"]);
   });
 
-  it("sem atividade recente, anotações nem documentos", async () => {
+  it("com características livres (A3), mas sem atividade recente, anotações nem documentos", async () => {
     await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
 
     expect(screen.queryByText(/últimos acontecimentos/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/anotações|características livres|documentos anexos/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/anotações|documentos anexos/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/características livres/i)).toBeInTheDocument();
   });
 });
 
@@ -334,17 +341,48 @@ describe("Detalhe do lote: aba Animais (RN01, RN06)", () => {
     expect(tabela.getByText("Fortuna")).toBeInTheDocument();
   });
 
-  it("sem seleção, edição em massa, pasto (A3) nem pesagens (C1)", async () => {
+  it("com seleção, pasto e edição do animal (A3), sem pesagens (C1)", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
 
-    expect(screen.queryByRole("checkbox", { name: /selecionar/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /selecionar todos/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "Pasto" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox", { name: /selecionar/i }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("columnheader", { name: "Pasto" })).toBeInTheDocument();
     const dialogo = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
-    expect(dialogo.getByLabelText("Brinco (opcional)")).toBeDisabled();
-    expect(dialogo.queryByRole("button", { name: "Salvar dados do animal" })).not.toBeInTheDocument();
+    expect(dialogo.getByLabelText("Brinco (opcional)")).toBeEnabled();
+    expect(dialogo.getByRole("button", { name: "Salvar dados do animal" })).toBeInTheDocument();
+    expect(dialogo.getByLabelText("Pasto")).toBeInTheDocument();
     expect(dialogo.queryByRole("region", { name: "Pesagens" })).not.toBeInTheDocument();
-    expect(dialogo.queryByLabelText("Pasto")).not.toBeInTheDocument();
+  });
+
+  it("editar selecionados aplica só os campos preenchidos aos animais escolhidos (A3)", async () => {
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais");
+
+    const caixas = screen.getAllByRole("checkbox", { name: /selecionar/i });
+    await user.click(caixas[0]);
+    await user.click(screen.getByRole("button", { name: "Editar selecionados" }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Editar animais selecionados" }));
+    await user.selectOptions(dialogo.getByLabelText("Pasto"), "Piquete da Serra");
+    await user.click(dialogo.getByRole("button", { name: /aplicar/i }));
+
+    await waitFor(() => expect(editarAnimaisEmMassa).toHaveBeenCalled());
+    const [propriedade, registro, dados] = vi.mocked(editarAnimaisEmMassa).mock.calls[0];
+    expect([propriedade, registro]).toEqual(["baixada", "lote-safra-24"]);
+    expect(dados).toMatchObject({ pasto_id: 1 });
+    expect(dados.animais).toHaveLength(1);
+    expect(dados).not.toHaveProperty("raca");
+  });
+
+  it("salvar dados do animal envia a edição (A3)", async () => {
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
+
+    const dialogo = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
+    const brinco = dialogo.getByLabelText("Brinco (opcional)");
+    await user.clear(brinco);
+    await user.type(brinco, "999");
+    await user.click(dialogo.getByRole("button", { name: "Salvar dados do animal" }));
+
+    await waitFor(() => expect(editarAnimal).toHaveBeenCalled());
+    expect(vi.mocked(editarAnimal).mock.calls[0].slice(0, 2)).toEqual(["baixada", "lote-safra-24"]);
+    expect(vi.mocked(editarAnimal).mock.calls[0][3]).toMatchObject({ brinco: "999" });
   });
 
   it("animal vendido abre somente leitura", async () => {

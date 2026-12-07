@@ -18,6 +18,7 @@ from app.infrastructure.database.models.custos import (
 )
 from app.infrastructure.database.models.estoque import (
     Animal,
+    AtributoRegistro,
     MovimentacaoEstoque,
     Pasto,
     Pesagem,
@@ -28,6 +29,7 @@ from app.infrastructure.database.models.vendas import Comprador, OfertaFrigorifi
 
 __all__ = [
     "Animal",
+    "AtributoRegistro",
     "CategoriaCusto",
     "Comprador",
     "ConvitePropriedade",

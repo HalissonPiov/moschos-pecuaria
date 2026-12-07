@@ -327,6 +327,8 @@ export type LivestockRecord = {
   origin: 'Aquisição' | 'Nascimento'
   formationDate: string
   pastureCount: number
+  /** Pastos dos animais em estoque, quando vêm da API (RF06). */
+  pastureNames?: string[]
   inactive: boolean
   // Números (Etapa 0.1)
   acquisitionCost: number

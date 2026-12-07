@@ -1,7 +1,11 @@
 import { apiClient } from "@/shared/api/client";
 import type {
+  AnimaisEmMassaApi,
+  AtributoApi,
+  DadosDoAnimalEditadoApi,
   DadosDoRegistroApi,
   NovoRegistroApi,
+  PastoApi,
   RegistroApi,
   RegistroDetalheApi,
   SituacaoProducao,
@@ -83,4 +87,88 @@ export async function alterarAtivo(
 
 export async function excluirRegistro(propriedadeId: string, registroId: string): Promise<void> {
   await apiClient<void>(caminho(propriedadeId, registroId), { method: "DELETE" });
+}
+
+// Dados dos animais e características (RF06) -------------------------------------------
+
+export async function editarAnimal(
+  propriedadeId: string,
+  registroId: string,
+  animalId: number,
+  dados: DadosDoAnimalEditadoApi,
+): Promise<RegistroDetalhe> {
+  return doApi(
+    await apiClient<RegistroDetalheApi>(`${caminho(propriedadeId, registroId)}/animals/${animalId}`, {
+      method: "PUT",
+      body: dados,
+    }),
+  );
+}
+
+export async function editarAnimaisEmMassa(
+  propriedadeId: string,
+  registroId: string,
+  dados: AnimaisEmMassaApi,
+): Promise<RegistroDetalhe> {
+  return doApi(
+    await apiClient<RegistroDetalheApi>(`${caminho(propriedadeId, registroId)}/animals`, {
+      method: "PATCH",
+      body: dados,
+    }),
+  );
+}
+
+export async function definirAtributos(
+  propriedadeId: string,
+  registroId: string,
+  atributos: AtributoApi[],
+): Promise<RegistroDetalhe> {
+  return doApi(
+    await apiClient<RegistroDetalheApi>(`${caminho(propriedadeId, registroId)}/attributes`, {
+      method: "PUT",
+      body: { atributos },
+    }),
+  );
+}
+
+// Pastos (RF06) -----------------------------------------------------------------------
+
+const caminhoPastos = (propriedadeId: string, pastoId?: number) =>
+  `/properties/${encodeURIComponent(propriedadeId)}/pastures${pastoId === undefined ? "" : `/${pastoId}`}`;
+
+export async function listarPastos(propriedadeId: string): Promise<PastoApi[]> {
+  return apiClient<PastoApi[]>(`${caminhoPastos(propriedadeId)}?incluir_inativos=true`);
+}
+
+export async function criarPasto(
+  propriedadeId: string,
+  dados: { nome: string; area_hectares: string | null },
+): Promise<PastoApi> {
+  return apiClient<PastoApi>(caminhoPastos(propriedadeId), { method: "POST", body: dados });
+}
+
+export async function editarPasto(
+  propriedadeId: string,
+  pastoId: number,
+  dados: { nome: string; area_hectares: string | null },
+): Promise<PastoApi> {
+  return apiClient<PastoApi>(caminhoPastos(propriedadeId, pastoId), {
+    method: "PATCH",
+    body: dados,
+  });
+}
+
+export async function alterarPastoAtivo(
+  propriedadeId: string,
+  pastoId: number,
+  ativo: boolean,
+): Promise<PastoApi> {
+  return apiClient<PastoApi>(`${caminhoPastos(propriedadeId, pastoId)}/ativo`, {
+    method: "PUT",
+    body: { ativo },
+  });
+}
+
+export async function excluirPasto(propriedadeId: string, pastoId: number): Promise<void> {
+  await apiClient<void>(caminhoPastos(propriedadeId, pastoId), { method: "DELETE" });
 }

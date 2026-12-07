@@ -26,6 +26,7 @@ const registro: Registro = {
   saldo: 7,
   tem_venda: true,
   racas: ["Nelore"],
+  pastos: [],
   peso_medio_kg: "320.00",
   tem_vinculos: true,
   criado_em: "2026-11-20T12:00:00Z",
@@ -89,6 +90,7 @@ describe("modelo do rebanho", () => {
       data_nascimento: null,
       nascimento_estimado: false,
       peso_inicial_kg: "320.00",
+      pasto_id: null,
       observacao: null,
       situacao: "baixado_morte",
     };

@@ -15,7 +15,7 @@ from app.domain.herd.regras import (
     erro_de_quantidade,
     status_manual,
 )
-from app.infrastructure.database.models import Animal, RegistroEstoque
+from app.infrastructure.database.models import Animal, AtributoRegistro, RegistroEstoque
 from app.infrastructure.repositories.registros import (
     AnimalDoRegistro,
     CustoPorCategoria,
@@ -71,6 +71,7 @@ class RegistroComAnimais:
     resumo: RegistroResumo
     animais: list[AnimalDoRegistro]
     custos_por_categoria: list[CustoPorCategoria]
+    atributos: list[AtributoRegistro]
 
 
 def _validar_dados(dados: NovoRegistro | DadosDoRegistro, hoje: date) -> None:
@@ -109,6 +110,7 @@ def _com_animais(repositorio: RegistroRepository, resumo: RegistroResumo) -> Reg
         resumo=resumo,
         animais=repositorio.animais(registro_id),
         custos_por_categoria=repositorio.custos_por_categoria(registro_id),
+        atributos=repositorio.atributos(registro_id),
     )
 
 

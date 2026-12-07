@@ -38,6 +38,52 @@ class DadosDoAnimalIn(BaseModel):
     observacao: Annotated[str, _opcional(200)] | None = None
 
 
+class AnimalIn(BaseModel):
+    """RF06: edição dos dados individuais de um animal. Texto vazio vale como não informado."""
+
+    nome: Annotated[str, _opcional(80)] | None = None
+    brinco: Annotated[str, _opcional(40)] | None = None
+    sexo: Sexo | None = None
+    raca: Annotated[str, _opcional(60)] | None = None
+    cor: Annotated[str, _opcional(40)] | None = None
+    data_nascimento: date | None = None
+    nascimento_estimado: bool = False
+    peso_inicial_kg: Peso | None = None
+    pasto_id: int | None = Field(default=None, gt=0)
+    observacao: Annotated[str, _opcional(200)] | None = None
+
+
+class AnimaisEmMassaIn(BaseModel):
+    """RF06: preenche vários animais de uma vez. Só os campos enviados mudam; nome e brinco
+    são de cada animal e não entram aqui."""
+
+    animais: Annotated[list[int], Field(min_length=1, max_length=500)]
+    sexo: Sexo | None = None
+    raca: Annotated[str, _opcional(60)] | None = None
+    cor: Annotated[str, _opcional(40)] | None = None
+    data_nascimento: date | None = None
+    nascimento_estimado: bool = False
+    peso_inicial_kg: Peso | None = None
+    pasto_id: int | None = Field(default=None, gt=0)
+    observacao: Annotated[str, _opcional(200)] | None = None
+
+
+class AtributoIn(BaseModel):
+    nome: Annotated[str, _texto(60)]
+    valor: Annotated[str, _texto(120)]
+
+
+class AtributosIn(BaseModel):
+    """RF06: a lista completa de características do registro; o que não vier é removido."""
+
+    atributos: Annotated[list[AtributoIn], Field(max_length=50)]
+
+
+class AtributoOut(BaseModel):
+    nome: str
+    valor: str
+
+
 class DadosDoRegistroIn(BaseModel):
     identificacao: Annotated[str, _texto(80)]
     data_formacao: date
@@ -76,6 +122,7 @@ class RegistroOut(BaseModel):
     saldo: int
     tem_venda: bool
     racas: list[str]
+    pastos: list[str] = Field(description="Pastos dos animais em estoque (RF06).")
     peso_medio_kg: Decimal | None
     tem_vinculos: bool = Field(
         description="Com custos, vendas ou movimentações: só inativa (RN04)."
@@ -131,6 +178,7 @@ class RegistroOut(BaseModel):
             saldo=resumo.saldo,
             tem_venda=resumo.tem_venda,
             racas=resumo.racas,
+            pastos=resumo.pastos,
             peso_medio_kg=resumo.peso_medio_kg,
             tem_vinculos=resumo.tem_vinculos,
             criado_em=r.criado_em,
@@ -163,6 +211,7 @@ class AnimalOut(BaseModel):
     data_nascimento: date | None
     nascimento_estimado: bool
     peso_inicial_kg: Decimal | None
+    pasto_id: int | None
     observacao: str | None
     situacao: SituacaoAnimal
 
@@ -180,6 +229,7 @@ class AnimalOut(BaseModel):
             data_nascimento=a.data_nascimento,
             nascimento_estimado=a.nascimento_estimado,
             peso_inicial_kg=a.peso_inicial_kg,
+            pasto_id=a.pasto_id,
             observacao=a.observacao,
             situacao=item.situacao,
         )
@@ -194,6 +244,7 @@ class RegistroDetalheOut(RegistroOut):
     animais: list[AnimalOut]
     aquisicao: Decimal = Field(description="Custo de aquisição da formação e das entradas.")
     custos_por_categoria: list[CustoPorCategoriaOut] = Field(description="RF18, sem a aquisição.")
+    atributos: list[AtributoOut] = Field(description="RF06: características livres.")
 
     @classmethod
     def com_animais(
@@ -208,4 +259,5 @@ class RegistroDetalheOut(RegistroOut):
                 CustoPorCategoriaOut(categoria=linha.categoria, valor=linha.valor)
                 for linha in dados.custos_por_categoria
             ],
+            atributos=[AtributoOut(nome=a.nome, valor=a.valor) for a in dados.atributos],
         )

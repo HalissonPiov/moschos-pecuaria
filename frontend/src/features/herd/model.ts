@@ -1,5 +1,6 @@
 import type {
   AnimalApi,
+  PastoApi,
   OrigemRegistro,
   Sexo,
   SituacaoAnimal,
@@ -82,7 +83,7 @@ export function descreverRacas(racas: string[]) {
 /**
  * Converte o registro da API para o formato das telas do protótipo.
  * Custos (pacote 5), vendas e margens (pacote 7) e a comparação com a cotação de referência
- * (pacote 8, RF27) vêm da API. Pastos chegam com o A3.
+ * (pacote 8, RF27) vêm da API, assim como pastos e características (A3).
  */
 export function paraLivestockRecord(
   registro: Registro | RegistroDetalhe,
@@ -98,14 +99,15 @@ export function paraLivestockRecord(
     kind: registro.modo_registro === 'lote' ? 'Lote' : 'Individual',
     breed: descreverRacas(registro.racas),
     age: '—',
-    pasture: '—',
+    pasture: registro.pastos.length === 0 ? '—' : registro.pastos[0],
     balance: registro.saldo,
     original: registro.cabecas_total,
     status: rotuloStatus[registro.status],
     propertyId: propriedadeId as LivestockRecord['propertyId'],
     origin: rotuloOrigem[registro.origem],
     formationDate: isoParaBr(registro.data_formacao),
-    pastureCount: 0,
+    pastureCount: registro.pastos.length,
+    pastureNames: registro.pastos,
     inactive: !registro.ativo,
     acquisitionCost: aquisicao,
     accumulatedCost: acumulado,
@@ -137,14 +139,14 @@ export function paraLivestockRecord(
         ]
       : [],
     notes: '',
-    attributes: [],
+    attributes: detalhe ? detalhe.atributos.map((a) => ({ name: a.nome, value: a.valor })) : [],
     documents: [],
     writeOffs: [],
   }
 }
 
 /** Animal da API no formato da aba Animais. O peso atual é o inicial até haver pesagens (C1). */
-export function paraLotAnimal(animal: AnimalApi): LotAnimal {
+export function paraLotAnimal(animal: AnimalApi, pastos: PastoApi[] = []): LotAnimal {
   const peso = animal.peso_inicial_kg === null ? null : Number(animal.peso_inicial_kg)
   return {
     id: animal.id,
@@ -156,7 +158,8 @@ export function paraLotAnimal(animal: AnimalApi): LotAnimal {
     color: animal.cor ?? '',
     birthDate: animal.data_nascimento ?? '',
     approximateDate: animal.nascimento_estimado,
-    pasture: '',
+    pasture: pastos.find((pasto) => pasto.id === animal.pasto_id)?.nome ?? '',
+    pastureId: animal.pasto_id,
     initialWeight: peso,
     currentWeight: peso,
     note: animal.observacao ?? '',

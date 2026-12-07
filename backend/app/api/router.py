@@ -6,6 +6,7 @@ from app.api.endpoints.dashboard import router as dashboard_router
 from app.api.endpoints.health import router as health_router
 from app.api.endpoints.invoices import router as invoices_router
 from app.api.endpoints.market import router as market_router
+from app.api.endpoints.pastures import router as pastures_router
 from app.api.endpoints.properties import router as properties_router
 from app.api.endpoints.records import router as records_router
 from app.api.endpoints.sales import router as sales_router
@@ -15,6 +16,7 @@ api_router.include_router(health_router, tags=["health"])
 api_router.include_router(auth_router, tags=["auth"])
 api_router.include_router(properties_router, tags=["properties"])
 api_router.include_router(records_router, tags=["records"])
+api_router.include_router(pastures_router, tags=["pastures"])
 api_router.include_router(costs_router, tags=["costs"])
 api_router.include_router(invoices_router, tags=["invoices"])
 api_router.include_router(sales_router, tags=["sales"])

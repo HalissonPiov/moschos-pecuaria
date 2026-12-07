@@ -37,6 +37,7 @@ def _nova(dados: VendaIn) -> NovaVenda:
         despesas=dados.despesas,
         despesas_descricao=dados.despesas_descricao or None,
         observacao=dados.observacao or None,
+        animais=tuple(dados.animais) if dados.animais is not None else None,
     )
 
 

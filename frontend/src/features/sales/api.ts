@@ -10,7 +10,7 @@ import type {
 
 const base = (propriedadeId: string) => `/properties/${encodeURIComponent(propriedadeId)}`;
 
-/** RF20: venda total ou parcial; a API escolhe os animais na ordem de cadastro (RN32). */
+/** RF20: venda total ou parcial; sem a lista de animais, a API escolhe os primeiros em estoque (RN32). */
 export function registrarVenda(
   propriedadeId: string,
   registroId: string,

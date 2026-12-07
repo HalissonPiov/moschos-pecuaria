@@ -321,8 +321,71 @@ def test_lote_com_dados_individuais_nao_tem_venda_parcial_automatica(
     inteiro = fazenda.vender(lote["id"], quantidade=10, peso_vivo_kg="4500")
 
     assert parcial.status_code == 409
-    assert "seleção manual" in parcial.json()["detail"]
+    assert "escolha quais animais" in parcial.json()["detail"]
     assert inteiro.status_code == 201
+
+
+def test_venda_parcial_com_animais_escolhidos_vincula_so_eles(
+    fazenda: Fazenda, session: Session
+) -> None:
+    """RN32 manual: o usuário escolhe quais animais saíram, mesmo com dados individuais."""
+    lote = fazenda.registro()
+    ids = sorted(session.scalars(select(Animal.id).where(Animal.registro_estoque_id == lote["id"])))
+    session.get(Animal, ids[0]).brinco = "0471"
+    session.flush()
+    escolhidos = [ids[4], ids[7], ids[9]]
+
+    venda = fazenda.vender(lote["id"], animais=escolhidos)
+
+    assert venda.status_code == 201, venda.text
+    vendidos = sorted(
+        session.scalars(select(Animal.id).where(Animal.venda_id == venda.json()["id"]))
+    )
+    assert vendidos == sorted(escolhidos)
+    assert fazenda.detalhe(lote["id"])["saldo"] == 7
+
+
+def test_animais_escolhidos_devem_bater_com_a_quantidade_e_estar_no_saldo(
+    fazenda: Fazenda, session: Session
+) -> None:
+    lote = fazenda.registro()
+    outro = fazenda.registro(identificacao="Lote Vizinho")
+    ids = sorted(session.scalars(select(Animal.id).where(Animal.registro_estoque_id == lote["id"])))
+    de_outro = session.scalar(select(Animal.id).where(Animal.registro_estoque_id == outro["id"]))
+
+    poucos = fazenda.vender(lote["id"], animais=ids[:2])
+    repetidos = fazenda.vender(lote["id"], animais=[ids[0], ids[0], ids[1]])
+    alheio = fazenda.vender(lote["id"], animais=[ids[0], ids[1], de_outro])
+    fazenda.vender(lote["id"], animais=ids[:3])
+    ja_vendido = fazenda.vender(lote["id"], animais=ids[2:5])
+
+    for resposta in (poucos, repetidos, alheio, ja_vendido):
+        assert resposta.status_code == 422, resposta.text
+        assert resposta.json()["campo"] == "animais"
+
+
+def test_editar_venda_troca_os_animais_vendidos(fazenda: Fazenda, session: Session) -> None:
+    lote = fazenda.registro()
+    ids = sorted(session.scalars(select(Animal.id).where(Animal.registro_estoque_id == lote["id"])))
+    venda = fazenda.vender(lote["id"], animais=ids[:3]).json()
+
+    resposta = fazenda.api.put(
+        f"{fazenda.base}/sales/{venda['id']}",
+        json={
+            "data_venda": dia(1),
+            "quantidade": 3,
+            "preco_arroba": "318",
+            "peso_vivo_kg": "1350",
+            "animais": [ids[0], ids[5], ids[6]],
+        },
+        headers=fazenda.cabecalho,
+    )
+
+    assert resposta.status_code == 200, resposta.text
+    session.expire_all()
+    vendidos = sorted(session.scalars(select(Animal.id).where(Animal.venda_id == venda["id"])))
+    assert vendidos == sorted([ids[0], ids[5], ids[6]])
+    assert fazenda.detalhe(lote["id"])["saldo"] == 7
 
 
 # Isolamento (RNF05, ADR 0002) -------------------------------------------------

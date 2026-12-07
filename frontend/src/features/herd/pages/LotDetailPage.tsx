@@ -70,7 +70,7 @@ import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
 import LotCorrections from '@/features/herd/components/LotCorrections'
 import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } from '@/features/herd/api'
-import { useRegistro } from '@/features/herd/hooks'
+import { usePastos, useRegistro } from '@/features/herd/hooks'
 import { listarCustos } from '@/features/costs/api'
 import { listarVendas } from '@/features/sales/api'
 import { useCotacaoDeReferencia, type Referencia } from '@/features/market/model'
@@ -105,6 +105,8 @@ const savedMessages: Record<string, (registro: RegistroDetalhe) => string> = {
   lote: (registro) => `Lote cadastrado. ${registro.cabecas_total} animais criados.`,
   animal: () => 'Animal cadastrado.',
   editado: () => 'Alterações salvas.',
+  parcial: () =>
+    'Salvo, mas alguns dados opcionais não foram gravados. Complete na aba Animais ou edite o lote.',
 }
 
 /** Oferta de comprador da referência, usada no bloco de ofertas da aba Vendas. */
@@ -170,6 +172,8 @@ function LotDetail({
   const record = paraLivestockRecord(registro, propertyId)
   const { referencia } = useCotacaoDeReferencia(propertyId)
   const quote = referencia?.cotacao ?? null
+  const { carga: cargaPastos } = usePastos(propertyId)
+  const pastos = cargaPastos.estado === 'pronto' ? cargaPastos.dados : []
   const [params, setParams] = useSearchParams()
   const [helpOpen, setHelpOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -506,7 +510,13 @@ function LotDetail({
             />
           )}
           {tab === 'animais' && !individual && (
-            <LotAnimals record={record} animals={registro.animais.map(paraLotAnimal)} />
+            <LotAnimals
+              record={record}
+              animals={registro.animais.map((animal) => paraLotAnimal(animal, pastos))}
+              propertyId={propertyId}
+              pastos={pastos}
+              onChange={onChange}
+            />
           )}
           {tab === 'painel' && (
             <LotPanel

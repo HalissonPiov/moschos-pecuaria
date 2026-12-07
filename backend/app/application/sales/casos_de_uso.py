@@ -14,6 +14,7 @@ from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 from app.domain.correcoes.regras import Acao, Entidade
 from app.domain.sales.regras import (
     AcimaDoSaldo,
+    AjusteDeAnimais,
     SaldoInsuficiente,
     ajustar_animais,
     alocar_custos,
@@ -28,8 +29,8 @@ from app.infrastructure.repositories.vendas import VendaDetalhada, VendaReposito
 REGISTRO_NAO_ENCONTRADO = "Lote ou animal não encontrado."
 VENDA_NAO_ENCONTRADA = "Venda não encontrada."
 SELECAO_MANUAL = (
-    "Este lote tem animais com dados individuais: a escolha dos animais vendidos "
-    "chega com a seleção manual. Por enquanto, venda o saldo inteiro."
+    "Este lote tem animais com dados individuais: escolha quais animais foram vendidos "
+    "ou venda o saldo inteiro."
 )
 
 
@@ -81,6 +82,21 @@ class NovaVenda:
     despesas: Decimal = Decimal(0)
     despesas_descricao: str | None = None
     observacao: str | None = None
+    animais: tuple[int, ...] | None = None
+    """RN32 manual: os animais escolhidos. Sem a lista, saem os primeiros do cadastro."""
+
+
+def _escolhidos(disponiveis: list[Animal], ids: tuple[int, ...], quantidade: int) -> list[Animal]:
+    """RN32: os animais escolhidos devem existir no saldo e ser tantos quanto as cabeças."""
+    if len(set(ids)) != len(ids) or len(ids) != quantidade:
+        raise DadosInvalidos(
+            "animais",
+            f"Escolha exatamente {quantidade} {'animal' if quantidade == 1 else 'animais'}.",
+        )
+    por_id = {animal.id: animal for animal in disponiveis}
+    if any(animal_id not in por_id for animal_id in ids):
+        raise DadosInvalidos("animais", "Um dos animais escolhidos não está disponível para venda.")
+    return [animal for animal in disponiveis if animal.id in set(ids)]
 
 
 def _com_saldos(session: Session, vendas: list[VendaDetalhada]) -> list[VendaDetalhada]:
@@ -134,10 +150,13 @@ def registrar_venda(
 
     repositorio = VendaRepository(session)
     estoque = repositorio.animais_em_estoque(registro_id)
-    vendidos = estoque[: dados.quantidade]
-    if dados.quantidade < len(estoque) and any(_tem_dados(animal) for animal in estoque):
-        # RN32: com dados individuais, o usuário escolhe quais animais saíram (pacote A3).
-        raise Conflito("quantidade", SELECAO_MANUAL)
+    if dados.animais is not None:
+        vendidos = _escolhidos(estoque, dados.animais, dados.quantidade)
+    else:
+        vendidos = estoque[: dados.quantidade]
+        if dados.quantidade < len(estoque) and any(_tem_dados(animal) for animal in estoque):
+            # RN32: com dados individuais, o usuário escolhe quais animais saíram.
+            raise Conflito("quantidade", SELECAO_MANUAL)
 
     comprador: Comprador | None = (
         repositorio.comprador(propriedade_id, dados.comprador) if dados.comprador else None
@@ -261,21 +280,28 @@ def editar_venda(
     repositorio = VendaRepository(session)
     vinculados = repositorio.animais_da_venda(venda.id)
     estoque = repositorio.animais_em_estoque(venda.registro_estoque_id)
-    try:
-        ajuste = ajustar_animais(vinculados, estoque, dados.quantidade)
-    except AcimaDoSaldo as erro:
-        raise DadosInvalidos(
-            "quantidade",
-            f"Esta venda pode ter no máximo {erro.maximo} "
-            f"{'cabeça' if erro.maximo == 1 else 'cabeças'}: as dela mais o saldo.",
-        ) from None
-    disponiveis = [*vinculados, *estoque]
-    if (
-        dados.quantidade != len(vinculados)
-        and dados.quantidade < len(disponiveis)
-        and any(_tem_dados(animal) for animal in disponiveis)
-    ):
-        raise Conflito("quantidade", SELECAO_MANUAL)
+    disponiveis = sorted([*vinculados, *estoque], key=lambda animal: animal.id)
+    if dados.animais is not None:
+        escolhidos = _escolhidos(disponiveis, dados.animais, dados.quantidade)
+        ajuste = AjusteDeAnimais(
+            vincular=[animal for animal in escolhidos if animal not in vinculados],
+            desvincular=[animal for animal in vinculados if animal not in escolhidos],
+        )
+    else:
+        try:
+            ajuste = ajustar_animais(vinculados, estoque, dados.quantidade)
+        except AcimaDoSaldo as erro:
+            raise DadosInvalidos(
+                "quantidade",
+                f"Esta venda pode ter no máximo {erro.maximo} "
+                f"{'cabeça' if erro.maximo == 1 else 'cabeças'}: as dela mais o saldo.",
+            ) from None
+        if (
+            dados.quantidade != len(vinculados)
+            and dados.quantidade < len(disponiveis)
+            and any(_tem_dados(animal) for animal in disponiveis)
+        ):
+            raise Conflito("quantidade", SELECAO_MANUAL)
 
     if motivo is not None:
         _corrigir_venda(session, propriedade_id, usuario_id, venda, Acao.EDICAO, motivo)
