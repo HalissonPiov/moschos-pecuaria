@@ -679,7 +679,7 @@ function Overview({
           )}
           <div>
             <dt>Origem</dt>
-            <dd>{record.origin === 'Aquisição' ? 'Compra (aquisição)' : 'Nascimento na propriedade'}</dd>
+            <dd>{record.origin === 'Aquisição' ? 'Compra' : 'Nascimento na propriedade'}</dd>
           </div>
           <div>
             <dt>Formação</dt>

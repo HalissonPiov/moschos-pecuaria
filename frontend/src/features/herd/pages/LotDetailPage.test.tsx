@@ -42,7 +42,7 @@ describe("Detalhe do lote: dados da API (RF04)", () => {
 
     const fatos = within(screen.getByText("Resumo do lote").closest("section")!);
     expect(fatos.getByText("Nelore e cruzados")).toBeInTheDocument();
-    expect(fatos.getByText("Compra (aquisição)")).toBeInTheDocument();
+    expect(fatos.getByText("Compra")).toBeInTheDocument();
     expect(fatos.getByText("R$ 41.800,00")).toBeInTheDocument();
   });
 

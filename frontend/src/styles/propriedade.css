@@ -39,6 +39,23 @@
   margin: 2px 0 0;
 }
 
+/* ---- Opções de escolha (radio): círculo só preenchido quando selecionado ------ */
+.role-choices button > i {
+  background: transparent;
+  border: 2px solid var(--line);
+  box-sizing: border-box;
+  color: white;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.role-choices button:hover > i {
+  border-color: var(--green);
+}
+.role-choices button.active > i {
+  background: var(--green-dark);
+  border-color: var(--green-dark);
+}
+.role-choices button { cursor: pointer; }
+
 /* ---- Cadastro no rebanho: espaçamento entre os blocos da seção --------------- */
 .record-form .form-section {
   display: flex;

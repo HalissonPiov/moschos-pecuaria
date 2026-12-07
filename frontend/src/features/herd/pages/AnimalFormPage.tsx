@@ -12,6 +12,7 @@ import { useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   Beef,
+  Check,
   FileImage,
   FileSpreadsheet,
   FileText,
@@ -505,7 +506,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                           <strong>Nascimento na propriedade</strong>
                           <small>Animais nascidos nesta fazenda.</small>
                         </span>
-                        <i />
+                        <i aria-hidden="true">{origin === 'nascimento' && <Check />}</i>
                       </button>
                       <button
                         type="button"
@@ -516,10 +517,10 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                       >
                         <Beef aria-hidden="true" />
                         <span>
-                          <strong>Compra (aquisição)</strong>
+                          <strong>Compra</strong>
                           <small>Animais comprados de terceiros.</small>
                         </span>
-                        <i />
+                        <i aria-hidden="true">{origin === 'aquisicao' && <Check />}</i>
                       </button>
                     </div>
                     {origin === 'aquisicao' && (
@@ -747,7 +748,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                       <div>
                         <dt>Origem</dt>
                         <dd>
-                          {origin === 'aquisicao' ? 'Compra (aquisição)' : 'Nascimento na propriedade'}
+                          {origin === 'aquisicao' ? 'Compra' : 'Nascimento na propriedade'}
                           {origin === 'aquisicao' && acquisition ? ` · R$ ${acquisition}` : ''}
                         </dd>
                       </div>
