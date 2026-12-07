@@ -29,6 +29,7 @@
 | Edição da propriedade e capa | Concluído | Pedido de 05/12, fora da fila; reproduzido no navegador contra a API real; branch feature/edicao-da-propriedade |
 | P Publicação (preparo) | Código pronto | Fotos em `bytea` (ADR 0008, migration 0004), Dockerfile com `PORT`, `render.yaml` e docs/deploy.md; falta criar as contas e fazer o deploy na Render e no Neon e validar o cookie pelo rewrite |
 | Ampliação | Em andamento | Próximo: concluir a publicação (pacote 10 e C5). Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
+| A3 Dados do animal, pastos e atributos | Concluído | Etapa de conformidade (RF06); edição do animal e em massa, pastos, características livres e seleção manual na venda (RN32); migration 0005; branch feature/dados-do-animal; falta validar no navegador contra a API real |
 | A9 Filtros de custos | Concluído | Etapa de conformidade (RF17); período, fornecedor, pagamento e destino ligados; branch feature/filtros-de-custos; falta validar no navegador contra a API real |
 | 10 Encerramento | Não iniciado | Depois da fila da Ampliação |
 
