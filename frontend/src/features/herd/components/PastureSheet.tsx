@@ -6,7 +6,8 @@
  *   ?pastos=1&pastosInativos=1        mostra os pastos inativos
  */
 import { useEffect, useState } from 'react'
-import { Edit3, MapPin, Plus, Power, RotateCcw, Trash2 } from 'lucide-react'
+import { Edit3, Plus, Power, RotateCcw, Trash2 } from 'lucide-react'
+import GrassIcon from '@/features/herd/components/GrassIcon'
 import { ApiError } from '@/shared/api/client'
 import type { PastoApi } from '@/shared/api/contracts'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
@@ -136,7 +137,7 @@ export default function PastureSheet({
               {visible.map((pasture) => (
                 <li key={pasture.name} className={pasture.inactive ? 'is-inactive' : ''}>
                   <span aria-hidden="true">
-                    <MapPin />
+                    <GrassIcon />
                   </span>
                   <p>
                     <strong>
