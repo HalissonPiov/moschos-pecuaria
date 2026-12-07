@@ -30,9 +30,15 @@ services:
     name: moschos-web
     runtime: static
     rootDir: frontend
-    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm build
+    # O corepack não grava em /usr/bin no build da Render (sistema de arquivos somente leitura).
+    # O npx baixa o pnpm na versão do package.json sem instalar nada global.
+    buildCommand: npx --yes pnpm@10.34.3 install --frozen-lockfile && npx --yes pnpm@10.34.3 build
     staticPublishPath: dist
     autoDeploy: true
+    envVars:
+      # Mesma versão do Node do CI.
+      - key: NODE_VERSION
+        value: "22"
     routes:
       # Troque moschos-api pelo nome real do serviço, se a Render acrescentar sufixo.
       - type: rewrite
