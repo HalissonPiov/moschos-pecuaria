@@ -329,14 +329,16 @@ function LotDetail({
                 </span>
               )}
             </p>
-            <StatusBadge status={record.status} />
-            <div className="balance-tag">
-              <strong>{record.balance}</strong>
-              <span>
-                de {record.original} {record.original === 1 ? 'animal' : 'animais'}
-                <br />
-                no saldo
-              </span>
+            <div className="lot-hero__status">
+              <StatusBadge status={record.status} />
+              <div className="balance-tag">
+                <strong>{record.balance}</strong>
+                <span>
+                  de {record.original} {record.original === 1 ? 'animal' : 'animais'}
+                  <br />
+                  no saldo
+                </span>
+              </div>
             </div>
           </div>
           <div className="lot-hero__actions">

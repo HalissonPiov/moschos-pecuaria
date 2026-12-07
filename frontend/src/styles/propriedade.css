@@ -56,6 +56,36 @@
 }
 .role-choices button { cursor: pointer; }
 
+/* ---- Detalhe do animal/lote: status e saldo alinhados no cabeçalho ----------- */
+.lot-hero__identity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.lot-hero__identity h1 {
+  line-height: 1;
+  margin: 14px 0 10px;
+}
+.lot-hero__status {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 20px;
+}
+.lot-hero__status .balance-tag {
+  margin-top: 0;
+  padding: 9px 16px;
+}
+.lot-hero__status .balance-tag strong {
+  line-height: 1;
+}
+.lot-hero__status .balance-tag span {
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
 /* ---- Cadastro no rebanho: espaçamento entre os blocos da seção --------------- */
 .record-form .form-section {
   display: flex;
