@@ -11,6 +11,7 @@
  * Os animais e os pastos vêm da API pelo LotDetailPage (pacotes 4 e A3). A edição de um animal,
  * a edição em massa e o pasto de cada animal gravam pela API (RF06); pesagens chegam com o C1.
  */
+import BirthDateField from '@/features/herd/components/BirthDateField'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Beef, Check, ChevronDown, Edit3, Plus, Scale, Search, TrendingUp, X } from 'lucide-react'
@@ -618,8 +619,9 @@ function AnimalDetail({
   const [sex, setSex] = useState(animal.sex)
   const [breed, setBreed] = useState(animal.breed)
   const [color, setColor] = useState(animal.color)
-  const [birthDate, setBirthDate] = useState(animal.birthDate)
-  const [approximate, setApproximate] = useState(animal.approximateDate)
+  const [birth, setBirth] = useState({ data: animal.birthDate, estimado: animal.approximateDate })
+  const birthDate = birth.data
+  const approximate = birth.estimado
   const [pasture, setPasture] = useState(animal.pasture)
   const [note, setNote] = useState(animal.note)
   const [items, setItems] = useState<Weighing[]>(() => initialWeighings(animal))
@@ -729,26 +731,20 @@ function AnimalDetail({
               </select>
             </label>
             <Field label="Cor" value={color} onChange={(e) => setColor(e.target.value)} disabled={readonly} />
-            <Field
-              label="Data de nascimento"
-              type="date"
-              max={TODAY_ISO}
-              value={birthDate}
-              onChange={(e) => setBirthDate(e.target.value)}
+            <BirthDateField
+              value={birth}
+              onChange={setBirth}
+              today={TODAY_ISO}
               disabled={readonly}
               error={birthError}
             />
           </div>
-          <label className="approximate-check">
-            <input
-              type="checkbox"
-              checked={approximate}
-              onChange={(e) => setApproximate(e.target.checked)}
-              disabled={readonly}
-            />
-            Data aproximada
-            {age && !birthError ? ` · idade calculada: ${approximate ? 'cerca de ' : ''}${age}` : ''}
-          </label>
+          {age && !birthError && (
+            <p className="field-help">
+              Idade calculada: {approximate ? 'cerca de ' : ''}
+              {age}
+            </p>
+          )}
           {recursoLigado('pastos') && (
             <label className="select-field">
               <span>Pasto</span>
@@ -763,13 +759,13 @@ function AnimalDetail({
           <label className="textarea-field">
             <span>Observação</span>
             <textarea
-              maxLength={200}
+              maxLength={1000}
               value={note}
               disabled={readonly}
               onChange={(event) => setNote(event.target.value)}
               rows={3}
             />
-            <small aria-live="polite">{note.length}/200 caracteres</small>
+            <small aria-live="polite">{note.length}/1000 caracteres</small>
           </label>
           {recursoLigado('pesagens') ? (
             <section className="weighing-section" aria-labelledby={`pesagens-${animal.id}`}>

@@ -5435,6 +5435,8 @@ button:disabled {
   font-size: 12px;
   line-height: 1.5;
   margin-top: 5px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 .category-bars {
   display: flex;
@@ -10472,4 +10474,63 @@ button:disabled {
     grid-column: 4;
     grid-row: 2;
   }
+}
+
+/* Data de nascimento e "Data aproximada" na mesma linha (cadastro e edição do animal). */
+.birth-field {
+  align-items: flex-start;
+  display: flex;
+  gap: 12px;
+  grid-column: 1 / -1;
+}
+.birth-field > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.birth-field .approximate-check {
+  flex: 0 0 auto;
+  margin-top: 22px;
+  white-space: nowrap;
+}
+
+/* Cadastro de lote animal por animal: lista com rolagem própria. */
+.animal-rows {
+  display: grid;
+  gap: 12px;
+}
+.animal-rows__head {
+  display: grid;
+  gap: 2px;
+}
+.animal-rows__head small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.animal-rows__list {
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 12px;
+  max-height: 520px;
+  overflow-y: auto;
+  padding: 12px;
+}
+.animal-row {
+  background: var(--cream);
+  border-radius: var(--radius-md);
+  padding: 12px;
+}
+.animal-row__title {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.individual-fields--compact {
+  border: 0;
+  padding: 0;
+}
+.lot-observation textarea {
+  overflow-wrap: anywhere;
+  resize: vertical;
 }
