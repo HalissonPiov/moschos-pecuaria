@@ -44,12 +44,20 @@ services:
       - type: rewrite
         source: /auth/*
         destination: https://moschos-api.onrender.com/auth/*
+      # "/properties" e "/health" sem barra não casam com "/properties/*" e "/health/*":
+      # cada um precisa de regra própria, senão caem no fallback e a API não é chamada.
+      - type: rewrite
+        source: /properties
+        destination: https://moschos-api.onrender.com/properties
       - type: rewrite
         source: /properties/*
         destination: https://moschos-api.onrender.com/properties/*
       - type: rewrite
         source: /health
         destination: https://moschos-api.onrender.com/health
+      - type: rewrite
+        source: /health/*
+        destination: https://moschos-api.onrender.com/health/*
       # Fallback do React Router. Fica por último.
       - type: rewrite
         source: /*
