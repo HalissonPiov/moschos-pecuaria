@@ -3,7 +3,7 @@
  *
  * Estado na rota (abre direto por link):
  *   ?aba=lancamentos|notas|confirmar|pagar|projecao|categorias
- *   Lançamentos: busca, periodo (30|ano), pagamento (pago|a-pagar|vencido), vence7=1,
+ *   Lançamentos: busca, periodo (30|mes|ano), pagamento (pago|a-pagar|vencido), vence7=1,
  *                fornecedor, categoria, lote, estornados=1, ordem=valor, lancamento=<id>
  *   Notas: situacao (pago|a-pagar), nota=<id>
  *   A confirmar: historico=1 (mostra pulados, cancelados e encerrados)
@@ -830,6 +830,19 @@ export default function CostsPage() {
 // Lançamentos
 // ---------------------------------------------------------------------------
 
+/** Período do filtro de Lançamentos, pela data de hoje (não pela data fixa do protótipo). */
+function inPeriod(date: string, period: string) {
+  if (!period) return true
+  const today = hojeBr()
+  if (period === '30') {
+    const days = daysBetween(date, today)
+    return days >= 0 && days <= 30
+  }
+  if (period === 'mes') return date.slice(3) === today.slice(3)
+  if (period === 'ano') return date.slice(6) === today.slice(6)
+  return true
+}
+
 function EntriesTab({ entries }: { entries: Entry[] }) {
   const [params, setParams] = useSearchParams()
   // Filtros por período, fornecedor, pagamento e destino: A9. "Vence em breve": A2.
@@ -863,8 +876,7 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
       if (entry.reversedOn && !showReversed) return false
       if (query && !Object.values(entry).join(' ').toLowerCase().includes(query.toLowerCase()))
         return false
-      if (period === '30' && daysBetween(entry.date) > 30) return false
-      if (period === 'ano' && !entry.date.endsWith('/2026')) return false
+      if (!inPeriod(entry.date, period)) return false
       if (payment === 'pago' && entry.payment.status !== 'paid') return false
       if (payment === 'a-pagar' && entry.payment.status !== 'payable') return false
       if (payment === 'vencido' && !isOverdue(entry)) return false
@@ -956,6 +968,7 @@ function EntriesTab({ entries }: { entries: Entry[] }) {
             onChange={(value) => setParam('periodo', value)}
             options={[
               ['30', 'Últimos 30 dias'],
+              ['mes', 'Este mês'],
               ['ano', 'Este ano'],
             ]}
           />
