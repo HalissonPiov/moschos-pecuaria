@@ -172,3 +172,22 @@ Preencher na revisão semanal (domingo). "Desvio" = real − planejado, acumulad
 | S2 (16–22/11) | 12,5 | | | | M2: | | |
 | S3 (23–29/11) | 12,5 | | | | M3: | | |
 | S4 (30/11–06/12) | 12,5 | | | | M4/M5: | | |
+
+## 9. Etapa de conformidade com o contrato (a partir de 07/12/2026)
+
+Depois da apresentação, os requisitos do contrato que ficaram ajustados, parciais ou não implementados entram em uma fila própria. A etapa **não tem horas nem datas**: vale só a ordem de prioridade. O detalhe de cada pacote está em plano-ampliacao.md, seção 11.
+
+| Ordem | Pacote | RF do contrato |
+| --- | --- | --- |
+| 1 | A9 Pesquisa e filtros | RF17 |
+| 2 | A3 Dados do animal, pastos e atributos | RF06 |
+| 3 | A4 Entradas e baixas | RF07 |
+| 4 | A12 Sugestão pelo fornecedor | RF12 |
+| 5 | A11 Gráfico de cotações | RF25 |
+| 6 | A14 Resiliência de rede | RNF10 |
+| 7 | C4 Recuperação de senha | RF02 |
+| 8 | C1 Pesagens | RF08 |
+| 9 | C3 Relatórios | RF30 |
+| 10 | Fechamento (verificação de RNF03, RNF10, RNF17) | RNF03, RNF10, RNF17 |
+
+Critério: prioridade do contrato (Média antes de Baixa) e dependências (A3 antes de A4).

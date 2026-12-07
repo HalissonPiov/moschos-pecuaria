@@ -29,6 +29,7 @@
 | Edição da propriedade e capa | Concluído | Pedido de 05/12, fora da fila; reproduzido no navegador contra a API real; branch feature/edicao-da-propriedade |
 | P Publicação (preparo) | Código pronto | Fotos em `bytea` (ADR 0008, migration 0004), Dockerfile com `PORT`, `render.yaml` e docs/deploy.md; falta criar as contas e fazer o deploy na Render e no Neon e validar o cookie pelo rewrite |
 | Ampliação | Em andamento | Próximo: concluir a publicação (pacote 10 e C5). Ordem em plano-ampliacao.md: A6, A7, A8, A10, A13 e publicação; A3, A4, A5, A9, A11, A12 e A14 ficam para depois |
+| A9 Filtros de custos | Concluído | Etapa de conformidade (RF17); período, fornecedor, pagamento e destino ligados; branch feature/filtros-de-custos; falta validar no navegador contra a API real |
 | 10 Encerramento | Não iniciado | Depois da fila da Ampliação |
 
 O que os pacotes 3 a 9 e a Ampliação entregam:
@@ -72,6 +73,7 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 | 04/12 | A13: qualquer membro corrige; custo novo em lote vendido também por correção; correções no detalhe do lote | plano-ampliacao.md, seção 8 |
 | 05/12 | Editar dados e foto de capa da propriedade, fora da fila (migration 0003) | escopo.md, seção 8 |
 | 06/12 | "Hoje" das regras de negócio no fuso America/Sao_Paulo (`FUSO_HORARIO`), numa função só (`app/core/datas.py`); timestamps continuam em UTC | docs/arquitetura.md, Regras e integridade |
+| 07/12 | Etapa de conformidade com o contrato: A9, A3, A4, A12, A11, A14, C4, C1, C3 e fechamento, nessa ordem, sem estimativa de horas | plano-ampliacao.md, seção 11; cronograma.md, seção 9; relatorio-conformidade-requisitos.md |
 
 ## Fora do escopo da v1.0
 

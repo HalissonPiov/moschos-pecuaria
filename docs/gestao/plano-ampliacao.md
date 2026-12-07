@@ -244,3 +244,31 @@ Junta o pacote 10 do núcleo (encerramento, 4 h) e o C5 (deploy com HTTPS e back
 ## 10. Depois deste plano
 
 Continuam na fila do escopo.md (seção 5.2): A3, A4, A5, A9, A11, A12 e A14; e os Complementos C1 a C4 (seção 5.3). Sem o A3, a venda parcial de lote com dados individuais continua recusada (RN32).
+
+## 11. Etapa de conformidade com o contrato — 07/12/2026
+
+Origem: o relatório [relatorio-conformidade-requisitos.md](relatorio-conformidade-requisitos.md) comparou o documento de requisitos enviado com o código. Esta etapa fecha os requisitos que ficaram **ajustados, parciais ou não implementados**. Os números de RF abaixo seguem o **documento enviado** (o escopo.md usa a numeração da revisão 2: RF25 do contrato é RF26 lá, RF30 é RF31).
+
+Por decisão do responsável, esta etapa **não estima horas**: só ordena a prioridade. Um pacote por vez, cada um em uma branch `feature/`, com a DoD do escopo.md (seção 7), e ao terminar atualiza esta tabela e o 00-status-atual.md.
+
+**Critério da ordem:** prioridade do contrato (Média antes de Baixa), depois dependência entre pacotes (o A3 vem antes do A4).
+
+| Ordem | Pacote | RF do contrato | Situação hoje | O que entrega | Chave em recursos.ts | Branch | Situação |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | A9 Pesquisa e filtros | RF17 (Média) | Parcial | Filtro por período (30 dias, este mês, este ano, pela data de hoje) e seletores de fornecedor, destino e pagamento em Custos > Lançamentos; filtragem no navegador, URL guarda os filtros | `filtrosDeCustos` | feature/filtros-de-custos | **Concluído** (falta validar no navegador contra a API real) |
+| 2 | A3 Dados do animal, pastos e atributos | RF06 (Média) | Ajustado | Edição dos dados individuais, preenchimento em massa e pastos (tabelas já existem); atributos livres nome/valor por registro, com mais de um valor (migration nova); seleção manual de animais na venda (RN32), que libera a venda parcial de lote com dados individuais | `edicaoDosAnimais`, `pastos`, `caracteristicasDoLote` | feature/dados-do-animal | Fila |
+| 3 | A4 Entradas e baixas | RF07 (Média) | Não feito | Entrada de animais (com custo de aquisição) e baixa por morte ou descarte, saldo pela RN03, estorno de baixa (RN34), histórico no lote | `movimentacoes` | feature/movimentacoes | Fila |
+| 4 | A12 Sugestão pelo fornecedor | RF12 (Média) | Não feito | Descrição e categoria sugeridas pelo último lançamento do mesmo fornecedor; o usuário aceita ou altera, nada é gravado sem confirmação (RN15) | `sugestaoPorFornecedor` | feature/sugestao-por-fornecedor | Fila |
+| 5 | A11 Gráfico de cotações | RF25 (Média) | Parcial | Gráfico do histórico em Mercado, com o filtro de período que já existe | `graficoDeCotacoes` | feature/grafico-de-cotacoes | Fila |
+| 6 | A14 Resiliência de rede | RNF10 | Parcial | Rascunho da compra guardado no aparelho, aviso de conexão e reenvio da foto sem refazer o lançamento | `rascunhoDaCompra` | feature/resiliencia-de-rede | Fila |
+| 7 | C4 Recuperação de senha | RF02 (Baixa) | Parcial | Pedido e redefinição de senha por link de uso único com prazo (tabela `recuperacao_senha` já existe); exige decidir o envio de e-mail antes de começar | `recuperacaoDeSenha` | feature/recuperacao-de-senha | Fila |
+| 8 | C1 Pesagens | RF08 (Baixa) | Não feito | Registro de pesagens por animal ao longo do tempo (tabela já existe), histórico no lote e peso atual alimentando a arroba estimada do saldo | `pesagens` | feature/pesagens | Fila |
+| 9 | C3 Relatórios | RF30 (Baixa) | Não feito | Relatórios de custos e margens por registro e por período; exportação em CSV primeiro e PDF depois | `relatorios` | feature/relatorios | Fila |
+| 10 | Fechamento | RNF03, RNF10, RNF17 | Não verificados | Conferir acessibilidade e Edge e Safari, repetir o roteiro de aceitação com os novos passos, atualizar o relatório de conformidade e o status | — | feature/fechamento-de-conformidade | Fila |
+
+Regras desta etapa:
+
+- Cada pacote liga a tela que já existe (protótipo V2) pela chave de `recursos.ts`; uma função desligada nunca mostra dados de demonstração.
+- Só o pacote 2 exige migration (atributos livres). Os demais usam tabelas criadas na migration 0001.
+- O pacote 7 só começa depois de decidir o serviço de e-mail; se a decisão atrasar, o 8 e o 9 sobem na fila.
+- Ao fechar cada pacote, a linha correspondente do relatório de conformidade muda de situação.
