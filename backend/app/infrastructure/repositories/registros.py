@@ -25,7 +25,6 @@ from app.domain.herd.enums import ModoRegistro, TipoMovimentacao
 from app.domain.herd.regras import SituacaoAnimal, StatusRegistro
 from app.infrastructure.database.models import (
     Animal,
-    AtributoRegistro,
     CategoriaCusto,
     Custo,
     MovimentacaoEstoque,
@@ -358,25 +357,6 @@ class RegistroRepository:
             is not None
         )
 
-    def atributos(self, registro_id: int) -> list[AtributoRegistro]:
-        return list(
-            self.session.scalars(
-                select(AtributoRegistro)
-                .where(AtributoRegistro.registro_estoque_id == registro_id)
-                .order_by(AtributoRegistro.id)
-            )
-        )
-
-    def substituir_atributos(self, registro_id: int, itens: Sequence[tuple[str, str]]) -> None:
-        self.session.execute(
-            delete(AtributoRegistro).where(AtributoRegistro.registro_estoque_id == registro_id)
-        )
-        self.session.add_all(
-            AtributoRegistro(registro_estoque_id=registro_id, nome=nome, valor=valor)
-            for nome, valor in itens
-        )
-        self.session.flush()
-
     def custos_por_categoria(self, registro_id: int) -> list[CustoPorCategoria]:
         """RF18: custos que entram no acumulado, somados por categoria, do maior ao menor."""
         linhas = self.session.execute(
@@ -398,9 +378,6 @@ class RegistroRepository:
         self.session.flush()
 
     def excluir(self, registro: RegistroEstoque) -> None:
-        self.session.execute(
-            delete(AtributoRegistro).where(AtributoRegistro.registro_estoque_id == registro.id)
-        )
         self.session.execute(delete(Animal).where(Animal.registro_estoque_id == registro.id))
         self.session.delete(registro)
         self.session.flush()

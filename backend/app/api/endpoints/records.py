@@ -11,7 +11,6 @@ from app.api.schemas.records import (
     AnimaisEmMassaIn,
     AnimalIn,
     AtivoIn,
-    AtributosIn,
     DadosDoAnimalIn,
     DadosDoRegistroIn,
     NovoRegistroIn,
@@ -24,7 +23,6 @@ from app.application.herd.animais import (
     editar_animais_em_massa,
     editar_animal,
 )
-from app.application.herd.atributos import definir_atributos
 from app.application.herd.casos_de_uso import (
     DadosDoAnimal,
     DadosDoRegistro,
@@ -109,6 +107,7 @@ def create_record(
         origem=dados.origem,
         custo_aquisicao=dados.custo_aquisicao,
         peso_inicial_kg=dados.peso_inicial_kg,
+        observacao=_vazio_vira_nulo(dados.observacao),
         animal=_animal(dados.animal),
     )
     criado = executar(lambda: cadastrar_registro(db, membro.propriedade.id, novo, hoje()))
@@ -125,7 +124,7 @@ def get_record(
     )
 
 
-@router.patch("/{record_id}", summary="Edita identificação, formação e origem (RF04)")
+@router.patch("/{record_id}", summary="Edita identificação, formação, origem e observação (RF04)")
 def update_record(
     record_id: RegistroId, dados: DadosDoRegistroIn, membro: CurrentMembership, db: DbSession
 ) -> RegistroDetalheOut:
@@ -134,6 +133,7 @@ def update_record(
         data_formacao=dados.data_formacao,
         origem=dados.origem,
         custo_aquisicao=dados.custo_aquisicao,
+        observacao=_vazio_vira_nulo(dados.observacao),
     )
     return RegistroDetalheOut.com_animais(
         executar(lambda: editar_registro(db, membro.propriedade.id, record_id, novos, hoje())),
@@ -187,19 +187,6 @@ def update_animal(
         executar(
             lambda: editar_animal(db, membro.propriedade.id, record_id, animal_id, novos, hoje())
         ),
-        _cotacao(db, membro),
-    )
-
-
-@router.put(
-    "/{record_id}/attributes", summary="Define as características livres do registro (RF06)"
-)
-def set_attributes(
-    record_id: RegistroId, dados: AtributosIn, membro: CurrentMembership, db: DbSession
-) -> RegistroDetalheOut:
-    itens = [(item.nome, item.valor) for item in dados.atributos]
-    return RegistroDetalheOut.com_animais(
-        executar(lambda: definir_atributos(db, membro.propriedade.id, record_id, itens)),
         _cotacao(db, membro),
     )
 

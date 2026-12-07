@@ -35,7 +35,7 @@ class DadosDoAnimalIn(BaseModel):
     cor: Annotated[str, _opcional(40)] | None = None
     data_nascimento: date | None = None
     nascimento_estimado: bool = False
-    observacao: Annotated[str, _opcional(200)] | None = None
+    observacao: Annotated[str, _opcional(1000)] | None = None
 
 
 class AnimalIn(BaseModel):
@@ -50,7 +50,7 @@ class AnimalIn(BaseModel):
     nascimento_estimado: bool = False
     peso_inicial_kg: Peso | None = None
     pasto_id: int | None = Field(default=None, gt=0)
-    observacao: Annotated[str, _opcional(200)] | None = None
+    observacao: Annotated[str, _opcional(1000)] | None = None
 
 
 class AnimaisEmMassaIn(BaseModel):
@@ -65,23 +65,7 @@ class AnimaisEmMassaIn(BaseModel):
     nascimento_estimado: bool = False
     peso_inicial_kg: Peso | None = None
     pasto_id: int | None = Field(default=None, gt=0)
-    observacao: Annotated[str, _opcional(200)] | None = None
-
-
-class AtributoIn(BaseModel):
-    nome: Annotated[str, _texto(60)]
-    valor: Annotated[str, _texto(120)]
-
-
-class AtributosIn(BaseModel):
-    """RF06: a lista completa de características do registro; o que não vier é removido."""
-
-    atributos: Annotated[list[AtributoIn], Field(max_length=50)]
-
-
-class AtributoOut(BaseModel):
-    nome: str
-    valor: str
+    observacao: Annotated[str, _opcional(1000)] | None = None
 
 
 class DadosDoRegistroIn(BaseModel):
@@ -89,6 +73,7 @@ class DadosDoRegistroIn(BaseModel):
     data_formacao: date
     origem: OrigemRegistro
     custo_aquisicao: Dinheiro = Decimal(0)
+    observacao: Annotated[str, _opcional(1000)] | None = None
 
 
 class NovoRegistroIn(DadosDoRegistroIn):
@@ -127,6 +112,7 @@ class RegistroOut(BaseModel):
     tem_vinculos: bool = Field(
         description="Com custos, vendas ou movimentações: só inativa (RN04)."
     )
+    observacao: str | None = Field(description="Texto livre do registro (até 1000 caracteres).")
     criado_em: datetime
     custo_acumulado: Decimal = Field(
         description="Aquisição + custos realizados não estornados (RN16)."
@@ -181,6 +167,7 @@ class RegistroOut(BaseModel):
             pastos=resumo.pastos,
             peso_medio_kg=resumo.peso_medio_kg,
             tem_vinculos=resumo.tem_vinculos,
+            observacao=r.observacao,
             criado_em=r.criado_em,
             custo_acumulado=resumo.custo_acumulado,
             custo_alocado=resumo.custo_alocado,
@@ -244,7 +231,6 @@ class RegistroDetalheOut(RegistroOut):
     animais: list[AnimalOut]
     aquisicao: Decimal = Field(description="Custo de aquisição da formação e das entradas.")
     custos_por_categoria: list[CustoPorCategoriaOut] = Field(description="RF18, sem a aquisição.")
-    atributos: list[AtributoOut] = Field(description="RF06: características livres.")
 
     @classmethod
     def com_animais(
@@ -259,5 +245,4 @@ class RegistroDetalheOut(RegistroOut):
                 CustoPorCategoriaOut(categoria=linha.categoria, valor=linha.valor)
                 for linha in dados.custos_por_categoria
             ],
-            atributos=[AtributoOut(nome=a.nome, valor=a.valor) for a in dados.atributos],
         )

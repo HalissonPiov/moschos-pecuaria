@@ -169,6 +169,7 @@ Table registro_estoque {
   origem varchar(20) [not null, note: 'nascimento | aquisicao']
   custo_aquisicao numeric(12,2) [not null, default: 0, note: 'custo de aquisição na formação (RN16)']
   situacao_producao varchar(20) [not null, default: 'em_producao', note: 'em_producao | pronto_para_venda. Só a decisão do produtor (RN02); "parcialmente vendido" e "vendido" são derivados (A3)']
+  observacao varchar(1000) [note: 'texto livre do registro (RF06)']
   ativo boolean [not null, default: true, note: 'inativação em vez de exclusão (RN04)']
   criado_em timestamptz [not null, default: `now()`]
   atualizado_em timestamptz [not null, default: `now()`]
@@ -203,19 +204,6 @@ Table pasto {
   Note: 'RF06. Áreas da propriedade onde os animais ficam, cadastradas pelo usuário.'
 }
 
-Table atributo_registro {
-  id integer [pk, increment]
-  registro_estoque_id integer [not null, ref: > registro_estoque.id]
-  nome varchar(60) [not null, note: 'ex.: Marca']
-  valor varchar(120) [not null, note: 'ex.: FB 24. Um nome com mais de um valor tem uma linha por valor (RN06)']
-
-  indexes {
-    (registro_estoque_id, nome, valor) [unique]
-  }
-
-  Note: 'RF06. Características livres do registro (nome e valor); não entram nos cálculos.'
-}
-
 Table animal {
   id integer [pk, increment]
   registro_estoque_id integer [not null]
@@ -229,7 +217,7 @@ Table animal {
   nascimento_estimado boolean [not null, default: false, note: 'true quando a data de nascimento é aproximada']
   peso_inicial_kg numeric(10,2) [note: 'opcional; os pesos seguintes ficam em pesagem']
   pasto_id integer [ref: > pasto.id, note: 'pasto atual']
-  observacao varchar(200)
+  observacao varchar(1000)
   movimentacao_entrada_id integer [ref: > movimentacao_estoque.id, note: 'preenchido se o animal entrou depois da formação do registro']
   venda_id integer [ref: > venda.id, note: 'preenchido quando o animal é vendido; volta a nulo se a venda for estornada (RN34)']
   movimentacao_baixa_id integer [ref: > movimentacao_estoque.id, note: 'preenchido quando o animal sai por morte ou descarte; volta a nulo se a baixa for estornada (RN34)']
@@ -554,7 +542,6 @@ TableGroup acesso {
 
 TableGroup estoque {
   registro_estoque
-  atributo_registro
   animal
   pasto
   movimentacao_estoque

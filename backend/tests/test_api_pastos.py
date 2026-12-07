@@ -247,86 +247,117 @@ def test_animal_vendido_nao_e_editado(api: TestClient, fazenda: tuple[dict[str, 
     assert resposta.status_code == 409
 
 
-# Características livres (RF06, RN06) ------------------------------------------
+# Observação do lote e do animal (RF06) -----------------------------------------
 
 
-def test_define_caracteristicas_com_mais_de_um_valor_por_nome(
+def test_observacao_do_lote_e_gravada_devolvida_e_editada(
     api: TestClient, fazenda: tuple[dict[str, str], str]
 ) -> None:
     cabecalho, base = fazenda
-    lote = criar_lote(api, fazenda)
-    assert lote["atributos"] == []
+    sem = criar_lote(api, fazenda)
+    assert sem["observacao"] is None
+    assert "atributos" not in sem
 
-    resposta = api.put(
-        f"{base}/records/{lote['id']}/attributes",
+    criado = api.post(
+        f"{base}/records",
         json={
-            "atributos": [
-                {"nome": "Raça", "valor": "Nelore"},
-                {"nome": "Raça", "valor": "Angus"},
-                {"nome": "raça", "valor": "nelore"},
-                {"nome": "Marca", "valor": "FB 24"},
-            ]
+            **LOTE,
+            "identificacao": "Com texto",
+            "observacao": "  Marca FB 24, vindos da safra  ",
         },
         headers=cabecalho,
     )
+    assert criado.status_code == 201, criado.text
+    assert criado.json()["observacao"] == "Marca FB 24, vindos da safra"
+    detalhe = api.get(f"{base}/records/{criado.json()['id']}", headers=cabecalho).json()
+    assert detalhe["observacao"] == "Marca FB 24, vindos da safra"
 
-    assert resposta.status_code == 200, resposta.text
-    assert resposta.json()["atributos"] == [
-        {"nome": "Raça", "valor": "Nelore"},
-        {"nome": "Raça", "valor": "Angus"},
-        {"nome": "Marca", "valor": "FB 24"},
-    ]
-    detalhe = api.get(f"{base}/records/{lote['id']}", headers=cabecalho).json()
-    assert len(detalhe["atributos"]) == 3
-
-
-def test_nova_lista_substitui_a_anterior_e_vazia_limpa(
-    api: TestClient, fazenda: tuple[dict[str, str], str]
-) -> None:
-    cabecalho, base = fazenda
-    lote = criar_lote(api, fazenda)
-    caminho = f"{base}/records/{lote['id']}/attributes"
-    api.put(caminho, json={"atributos": [{"nome": "Marca", "valor": "FB 24"}]}, headers=cabecalho)
-
-    trocado = api.put(
-        caminho, json={"atributos": [{"nome": "Safra", "valor": "2025"}]}, headers=cabecalho
+    editado = api.patch(
+        f"{base}/records/{criado.json()['id']}",
+        json={
+            "identificacao": "Com texto",
+            "data_formacao": "2026-10-01",
+            "origem": "aquisicao",
+            "custo_aquisicao": "1000.00",
+            "observacao": "Texto novo",
+        },
+        headers=cabecalho,
     )
-    limpo = api.put(caminho, json={"atributos": []}, headers=cabecalho)
+    assert editado.status_code == 200, editado.text
+    assert editado.json()["observacao"] == "Texto novo"
 
-    assert trocado.json()["atributos"] == [{"nome": "Safra", "valor": "2025"}]
-    assert limpo.json()["atributos"] == []
+    limpo = api.patch(
+        f"{base}/records/{criado.json()['id']}",
+        json={
+            "identificacao": "Com texto",
+            "data_formacao": "2026-10-01",
+            "origem": "aquisicao",
+            "custo_aquisicao": "1000.00",
+            "observacao": "   ",
+        },
+        headers=cabecalho,
+    )
+    assert limpo.json()["observacao"] is None
 
 
-def test_caracteristica_vazia_e_recusada_e_registro_com_atributos_exclui(
+def test_observacao_do_lote_aceita_1000_caracteres_e_recusa_1001(
+    api: TestClient, fazenda: tuple[dict[str, str], str]
+) -> None:
+    cabecalho, base = fazenda
+
+    cabe = api.post(
+        f"{base}/records",
+        json={**LOTE, "identificacao": "Cabe", "observacao": "a" * 1000},
+        headers=cabecalho,
+    )
+    passa = api.post(
+        f"{base}/records",
+        json={**LOTE, "identificacao": "Passa", "observacao": "a" * 1001},
+        headers=cabecalho,
+    )
+
+    assert cabe.status_code == 201
+    assert len(cabe.json()["observacao"]) == 1000
+    assert passa.status_code == 422
+
+
+def test_observacao_do_animal_aceita_1000_caracteres_e_recusa_1001(
     api: TestClient, fazenda: tuple[dict[str, str], str]
 ) -> None:
     cabecalho, base = fazenda
     lote = criar_lote(api, fazenda)
-    caminho = f"{base}/records/{lote['id']}/attributes"
+    caminho = f"{base}/records/{lote['id']}/animals/{lote['animais'][0]['id']}"
 
-    vazio = api.put(caminho, json={"atributos": [{"nome": " ", "valor": "x"}]}, headers=cabecalho)
-    api.put(caminho, json={"atributos": [{"nome": "Marca", "valor": "FB 24"}]}, headers=cabecalho)
-    excluido = api.delete(f"{base}/records/{lote['id']}", headers=cabecalho)
+    cabe = api.put(caminho, json={"observacao": "b" * 1000}, headers=cabecalho)
+    passa = api.put(caminho, json={"observacao": "b" * 1001}, headers=cabecalho)
 
-    assert vazio.status_code == 422
-    assert excluido.status_code == 204
+    assert cabe.status_code == 200, cabe.text
+    assert len(cabe.json()["animais"][0]["observacao"]) == 1000
+    assert passa.status_code == 422
 
 
-def test_caracteristicas_de_outra_propriedade_dao_404(
+def test_lote_com_observacao_exclui_e_outra_propriedade_da_404(
     api: TestClient, fazenda: tuple[dict[str, str], str]
 ) -> None:
-    _ = fazenda
+    cabecalho, base = fazenda
     lote = criar_lote(api, fazenda)
     maria = entrar(api, "maria@exemplo.com")
     outra = cadastrar(api, maria, nome="Sítio Alheio")
 
-    resposta = api.put(
-        f"/properties/{outra['id']}/records/{lote['id']}/attributes",
-        json={"atributos": []},
+    alheio = api.patch(
+        f"/properties/{outra['id']}/records/{lote['id']}",
+        json={
+            "identificacao": "X",
+            "data_formacao": "2026-10-01",
+            "origem": "aquisicao",
+            "observacao": "x",
+        },
         headers=maria,
     )
+    excluido = api.delete(f"{base}/records/{lote['id']}", headers=cabecalho)
 
-    assert resposta.status_code == 404
+    assert alheio.status_code == 404
+    assert excluido.status_code == 204
 
 
 def test_registro_lista_os_pastos_dos_animais_em_estoque(
