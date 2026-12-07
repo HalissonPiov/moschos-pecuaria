@@ -27,7 +27,7 @@ services:
         sync: false
 
   - type: web
-    name: moschos-web
+    name: moschos-pecuaria
     runtime: static
     rootDir: frontend
     # O corepack não grava em /usr/bin no build da Render (sistema de arquivos somente leitura).
