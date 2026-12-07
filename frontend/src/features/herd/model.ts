@@ -138,8 +138,7 @@ export function paraLivestockRecord(
           })),
         ]
       : [],
-    notes: '',
-    attributes: detalhe ? detalhe.atributos.map((a) => ({ name: a.nome, value: a.valor })) : [],
+    notes: registro.observacao ?? '',
     documents: [],
     writeOffs: [],
   }

@@ -359,7 +359,6 @@ export type LivestockRecord = {
   locked: boolean
   costsByCategory: CostLine[]
   notes: string
-  attributes: { name: string; value: string }[]
   documents: { name: string; type: 'pdf' | 'foto' | 'planilha'; size: string }[]
   /** Baixas (morte/descarte). */
   writeOffs: { date: string; type: 'Morte' | 'Descarte'; heads: number }[]
@@ -510,10 +509,6 @@ export const herd: LivestockRecord[] = [
       { category: 'Mão de obra', value: 1648.7, kind: 'custo' },
     ],
     notes: 'Lote comprado em Ponte Nova. Rodízio entre Piquete da Serra, Pasto do Córrego e Piquete 3.',
-    attributes: [
-      { name: 'Marca', value: 'FB 24' },
-      { name: 'Cor predominante', value: 'Branca' },
-    ],
     documents: [
       { name: 'GTA de entrada.pdf', type: 'pdf', size: '412 KB' },
       { name: 'Foto do lote na chegada.jpg', type: 'foto', size: '2,1 MB' },
@@ -546,7 +541,6 @@ export const herd: LivestockRecord[] = [
       { category: 'Mão de obra', value: 6152.14, kind: 'custo' },
     ],
     notes: 'Bezerros nascidos na propriedade, desmamados em agosto.',
-    attributes: [{ name: 'Marca', value: 'FB 25' }],
     documents: [],
     writeOffs: [],
     sales: salesForRecord('lote-bezerros-sul'),
@@ -576,7 +570,6 @@ export const herd: LivestockRecord[] = [
       { category: 'Medicamento', value: 214.3, kind: 'custo' },
     ],
     notes: 'Animal acompanhado individualmente. Brinco 0047.',
-    attributes: [{ name: 'Brinco', value: '0047' }],
     documents: [],
     writeOffs: [],
     sales: salesForRecord('boi-047'),
@@ -608,7 +601,6 @@ export const herd: LivestockRecord[] = [
       { category: 'Medicamento', value: 1531.34, kind: 'custo' },
     ],
     notes: 'Lote vendido inteiro ao Frigorífico União em 03/06/2026.',
-    attributes: [{ name: 'Marca', value: 'FB 23' }],
     documents: [{ name: 'Romaneio Frigorífico União.pdf', type: 'pdf', size: '286 KB' }],
     writeOffs: [],
     sales: salesForRecord('lote-recria-23'),
@@ -637,7 +629,6 @@ export const herd: LivestockRecord[] = [
       { category: 'Mão de obra', value: 900, kind: 'custo' },
     ],
     notes: 'Vacas de descarte. Todas baixadas por descarte; nenhuma venda.',
-    attributes: [],
     documents: [],
     writeOffs: [{ date: '14/09/2026', type: 'Descarte', heads: 5 }],
     sales: salesForRecord('lote-descarte-22'),
@@ -662,7 +653,6 @@ export const herd: LivestockRecord[] = [
     avgWeightKg: null,
     costsByCategory: [],
     notes: 'Cadastro de teste, sem animais, custos, vendas ou movimentações.',
-    attributes: [],
     documents: [],
     writeOffs: [],
     sales: [],

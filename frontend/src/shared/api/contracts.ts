@@ -98,6 +98,8 @@ export type RegistroApi = {
   racas: string[];
   /** RF06: pastos dos animais em estoque. */
   pastos: string[];
+  /** RF06: observações do lote ou animal (texto livre, até 1000 caracteres). */
+  observacao: string | null;
   peso_medio_kg: string | null;
   /** Com custos, vendas ou movimentações: só pode ser inativado (RN04). */
   tem_vinculos: boolean;
@@ -148,12 +150,8 @@ export type AnimalApi = {
 
 export type CustoPorCategoriaApi = { categoria: string; valor: string };
 
-export type AtributoApi = { nome: string; valor: string };
-
 export type RegistroDetalheApi = RegistroApi & {
   animais: AnimalApi[];
-  /** RF06: características livres (nome e valor; um nome pode ter vários valores). */
-  atributos: AtributoApi[];
   /** Custo de aquisição da formação e das entradas. */
   aquisicao: string;
   /** RF18: custos que entram no acumulado, por categoria, sem a aquisição. */
@@ -212,6 +210,7 @@ export type DadosDoRegistroApi = {
   data_formacao: string;
   origem: OrigemRegistro;
   custo_aquisicao: string;
+  observacao?: string;
 };
 
 export type NovoRegistroApi = DadosDoRegistroApi & {

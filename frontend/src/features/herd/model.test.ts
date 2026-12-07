@@ -26,6 +26,7 @@ const registro: Registro = {
   saldo: 7,
   tem_venda: true,
   racas: ["Nelore"],
+  observacao: null,
   pastos: [],
   peso_medio_kg: "320.00",
   tem_vinculos: true,
