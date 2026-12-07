@@ -4,8 +4,8 @@
  * Rotas: /fazenda/:propriedadeId/rebanho/novo  e  /fazenda/:propriedadeId/rebanho/:registroId/editar
  * Parâmetros de URL:
  *   ?passo=1..4     passo do cadastro (na edição começa no 2; modo e quantidade não mudam).
- *                   O passo 3 (características, documentos e anotações: M3 a M5) fica oculto
- *                   na v1.0 e a revisão vira o passo seguinte aos dados.
+ *                   O passo 3 traz as características livres (RF06, A3); documentos e anotações
+ *                   (M4 e M5) continuam ocultos, e sem nenhum deles a revisão vira o passo 3.
  *   ?modo=animal    começa o cadastro em "Um animal"
  */
 import { useState } from 'react'
@@ -25,9 +25,8 @@ import {
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ApiError } from '@/shared/api/client'
-import type { DadosDoAnimalApi, OrigemRegistro, Sexo } from '@/shared/api/contracts'
+import type { DadosDoAnimalApi, OrigemRegistro, PastoApi, Sexo } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
-import { pastures } from '@/shared/demo/livestock'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import AppShell from '@/shared/layout/AppShell'
 import { SoldLockBanner } from '@/shared/ui/BusinessRules'
@@ -35,11 +34,14 @@ import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import {
   alterarAtivo,
   cadastrarRegistro,
+  definirAtributos,
+  editarAnimaisEmMassa,
   editarRegistro,
   excluirRegistro,
   type RegistroDetalhe,
 } from '@/features/herd/api'
-import { useRegistro } from '@/features/herd/hooks'
+import PastureSheet from '@/features/herd/components/PastureSheet'
+import { usePastos, useRegistro } from '@/features/herd/hooks'
 import {
   decimalParaApi,
   decimalParaCampo,
@@ -66,6 +68,7 @@ type AnimalFields = {
   nascimento: string
   estimado: boolean
   peso: string
+  pasto: string
   observacao: string
 }
 
@@ -89,10 +92,10 @@ const emptyAnimal: AnimalFields = {
   nascimento: '',
   estimado: false,
   peso: '',
+  pasto: '',
   observacao: '',
 }
 
-const pastureOptions = pastures.map((pasture) => pasture.name)
 const breedOptions = ['Nelore', 'Cruzado', 'Angus x Nelore']
 
 export default function AnimalFormPage() {
@@ -149,12 +152,17 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
   const [params, setParams] = useSearchParams()
   const { id: propertyId, base } = useActiveProperty()
   const editing = Boolean(record)
-  const detailsOn =
-    recursoLigado('caracteristicasDoLote') ||
-    recursoLigado('documentosDoLote') ||
-    recursoLigado('anotacoesDoLote')
+  const attributesOn = recursoLigado('caracteristicasDoLote')
+  const documentsOn = recursoLigado('documentosDoLote')
+  const notesOn = recursoLigado('anotacoesDoLote')
+  const detailsOn = attributesOn || documentsOn || notesOn
   const bulkOn = recursoLigado('edicaoDosAnimais')
   const pasturesOn = recursoLigado('pastos')
+  const { carga: cargaPastos, recarregar: recarregarPastos } = usePastos(propertyId)
+  const [pastosAbertos, setPastosAbertos] = useState(false)
+  const pastos: PastoApi[] = cargaPastos.estado === 'pronto' ? cargaPastos.dados : []
+  const pastureOptions = pastos.filter((pasto) => pasto.ativo).map((pasto) => pasto.nome)
+  const pastoId = (nome: string) => pastos.find((pasto) => pasto.nome === nome)?.id
   const today = hojeIso()
 
   const steps = [
@@ -190,7 +198,14 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
   const [weight, setWeight] = useState('')
   const [animal, setAnimal] = useState<AnimalFields>(emptyAnimal)
   const [notes, setNotes] = useState('')
-  const [attributes, setAttributes] = useState<Attribute[]>([])
+  const [attributes, setAttributes] = useState<Attribute[]>(() =>
+    (record?.atributos ?? []).map((item, index) => ({
+      id: index + 1,
+      name: item.nome,
+      value: item.valor,
+    })),
+  )
+  const [bulk, setBulk] = useState({ pasto: '', raca: '', sexo: '' as '' | Sexo })
   const [files, setFiles] = useState<Attachment[]>([])
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -257,6 +272,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
       data_nascimento: animal.nascimento || null,
       nascimento_estimado: Boolean(animal.nascimento) && animal.estimado,
       observacao: animal.observacao.trim(),
+      pasto_id: pasturesOn ? (pastoId(animal.pasto) ?? null) : null,
     }
   }
 
@@ -284,6 +300,31 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
             ...(mode === 'individual' ? { animal: animalPayload() } : {}),
           })
       const aviso = record ? 'editado' : mode === 'lot' ? 'lote' : 'animal'
+      // RF06: dados para todos os animais do lote e características, depois de salvar o registro.
+      const todos = bulkOn && !record && mode === 'lot'
+      const campos = {
+        ...(bulk.raca ? { raca: bulk.raca } : {}),
+        ...(bulk.sexo ? { sexo: bulk.sexo } : {}),
+        ...(pasturesOn && pastoId(bulk.pasto) !== undefined ? { pasto_id: pastoId(bulk.pasto) } : {}),
+      }
+      try {
+        if (todos && Object.keys(campos).length > 0) {
+          await editarAnimaisEmMassa(propertyId, saved.id, {
+            animais: saved.animais.map((item) => item.id),
+            ...campos,
+          })
+        }
+        const itens = attributes
+          .map((item) => ({ nome: item.name.trim(), valor: item.value.trim() }))
+          .filter((item) => item.nome && item.valor)
+        if (attributesOn && (itens.length > 0 || (record && record.atributos.length > 0))) {
+          await definirAtributos(propertyId, saved.id, itens)
+        }
+      } catch {
+        // O registro já foi salvo: o usuário completa os dados na tela do lote.
+        navigate(`${base}/rebanho/${saved.id}?aba=geral&salvo=parcial`)
+        return
+      }
       navigate(`${base}/rebanho/${saved.id}?aba=geral&salvo=${aviso}`)
     } catch (erro) {
       setSaving(false)
@@ -558,9 +599,28 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                               <small>Você pode mudar animal por animal depois.</small>
                             </div>
                             <div className="form-grid">
-                              {pasturesOn && <SelectField label="Pasto" options={pastureOptions} />}
-                              <SelectField label="Raça" options={breedOptions} />
-                              <SelectField label="Sexo" options={['Macho', 'Fêmea']} />
+                              {pasturesOn && (
+                                <PastureField
+                                  options={pastureOptions}
+                                  value={bulk.pasto}
+                                  onChange={(pasto) => setBulk({ ...bulk, pasto })}
+                                  onManage={() => setPastosAbertos(true)}
+                                />
+                              )}
+                              <SelectField
+                                label="Raça"
+                                options={breedOptions}
+                                value={bulk.raca}
+                                onChange={(raca) => setBulk({ ...bulk, raca })}
+                              />
+                              <SelectField
+                                label="Sexo"
+                                options={['Macho', 'Fêmea']}
+                                value={bulk.sexo === 'macho' ? 'Macho' : bulk.sexo === 'femea' ? 'Fêmea' : ''}
+                                onChange={(sexo) =>
+                                  setBulk({ ...bulk, sexo: sexo === 'Macho' ? 'macho' : sexo === 'Fêmea' ? 'femea' : '' })
+                                }
+                              />
                             </div>
                           </div>
                         )}
@@ -579,6 +639,8 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         birthError={birthError}
                         tagError={tagError}
                         pasturesOn={pasturesOn}
+                        pastureOptions={pastureOptions}
+                        onManagePastures={() => setPastosAbertos(true)}
                       />
                     )}
                   </section>
@@ -609,6 +671,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         <p>Informações opcionais do {noun}.</p>
                       </div>
                     </div>
+                    {attributesOn && (
                     <div className="attribute-list">
                       {attributes.map((attribute) => (
                         <div className="attribute-row" key={attribute.id}>
@@ -664,6 +727,9 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         Adicionar característica
                       </Button>
                     </div>
+                    )}
+                    {documentsOn && (
+                    <>
                     <button
                       type="button"
                       className="document-upload"
@@ -707,6 +773,9 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         ))}
                       </ul>
                     )}
+                    </>
+                    )}
+                    {notesOn && (
                     <label className="textarea-field">
                       <span>Anotações</span>
                       <textarea
@@ -716,6 +785,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         placeholder="Informações importantes sobre o registro..."
                       />
                     </label>
+                    )}
                   </section>
                   <div className="form-footer">
                     <Button variant="ghost" onClick={() => setStep(2)}>
@@ -834,8 +904,41 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
           </div>
         </Modal>
       )}
+      {pasturesOn && pastosAbertos && (
+        <PastureSheet
+          open={pastosAbertos}
+          onClose={() => setPastosAbertos(false)}
+          propertyId={propertyId}
+          onChanged={recarregarPastos}
+        />
+      )}
       <Toast message={toast} tone="error" onClose={() => setToast(null)} />
     </AppShell>
+  )
+}
+
+/** Pasto com atalho para criar ou gerenciar pastos sem sair do cadastro. */
+function PastureField({
+  options,
+  value,
+  onChange,
+  onManage,
+}: {
+  options: string[]
+  value?: string
+  onChange: (value: string) => void
+  onManage: () => void
+}) {
+  return (
+    <div className="pasture-field">
+      <SelectField label="Pasto" options={options} value={value} onChange={onChange} />
+      <p className="field-help">
+        {options.length === 0 ? 'Nenhum pasto cadastrado. ' : ''}
+        <button type="button" className="text-button" onClick={onManage}>
+          {options.length === 0 ? 'Criar pasto' : 'Gerenciar pastos'}
+        </button>
+      </p>
+    </div>
   )
 }
 
@@ -871,6 +974,8 @@ function IndividualFields({
   birthError,
   tagError,
   pasturesOn,
+  pastureOptions,
+  onManagePastures,
 }: {
   value: AnimalFields
   onChange: (value: AnimalFields) => void
@@ -879,6 +984,8 @@ function IndividualFields({
   birthError?: string
   tagError?: string
   pasturesOn: boolean
+  pastureOptions: string[]
+  onManagePastures: () => void
 }) {
   const set = <K extends keyof AnimalFields>(key: K, next: AnimalFields[K]) =>
     onChange({ ...value, [key]: next })
@@ -933,7 +1040,14 @@ function IndividualFields({
           error={weightError}
           suffix={<span className="field-suffix">kg</span>}
         />
-        {pasturesOn && <SelectField label="Pasto" options={pastureOptions} />}
+        {pasturesOn && (
+          <PastureField
+            options={pastureOptions}
+            value={value.pasto}
+            onChange={(pasto) => set('pasto', pasto)}
+            onManage={onManagePastures}
+          />
+        )}
       </div>
       <label className="textarea-field">
         <span>Observação</span>

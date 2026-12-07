@@ -96,6 +96,8 @@ export type RegistroApi = {
   saldo: number;
   tem_venda: boolean;
   racas: string[];
+  /** RF06: pastos dos animais em estoque. */
+  pastos: string[];
   peso_medio_kg: string | null;
   /** Com custos, vendas ou movimentações: só pode ser inativado (RN04). */
   tem_vinculos: boolean;
@@ -139,14 +141,19 @@ export type AnimalApi = {
   data_nascimento: string | null;
   nascimento_estimado: boolean;
   peso_inicial_kg: string | null;
+  pasto_id: number | null;
   observacao: string | null;
   situacao: SituacaoAnimal;
 };
 
 export type CustoPorCategoriaApi = { categoria: string; valor: string };
 
+export type AtributoApi = { nome: string; valor: string };
+
 export type RegistroDetalheApi = RegistroApi & {
   animais: AnimalApi[];
+  /** RF06: características livres (nome e valor; um nome pode ter vários valores). */
+  atributos: AtributoApi[];
   /** Custo de aquisição da formação e das entradas. */
   aquisicao: string;
   /** RF18: custos que entram no acumulado, por categoria, sem a aquisição. */
@@ -161,7 +168,43 @@ export type DadosDoAnimalApi = {
   cor?: string;
   data_nascimento?: string | null;
   nascimento_estimado?: boolean;
+  pasto_id?: number | null;
   observacao?: string;
+};
+
+/** RF06: edição dos dados individuais de um animal (substitui todos os campos). */
+export type DadosDoAnimalEditadoApi = {
+  nome: string;
+  brinco: string;
+  sexo: Sexo | null;
+  raca: string;
+  cor: string;
+  data_nascimento: string | null;
+  nascimento_estimado: boolean;
+  peso_inicial_kg: string | null;
+  pasto_id: number | null;
+  observacao: string;
+};
+
+/** RF06: só os campos enviados mudam, em todos os animais da lista. */
+export type AnimaisEmMassaApi = {
+  animais: number[];
+  sexo?: Sexo;
+  raca?: string;
+  cor?: string;
+  pasto_id?: number;
+};
+
+/** RF06: pasto da propriedade. */
+export type PastoApi = {
+  id: number;
+  nome: string;
+  area_hectares: string | null;
+  ativo: boolean;
+  /** Animais em estoque neste pasto. */
+  animais: number;
+  /** Já teve animais: só pode ser inativado. */
+  tem_historico: boolean;
 };
 
 export type DadosDoRegistroApi = {
@@ -430,6 +473,8 @@ export type NovaVendaApi = {
   observacao: string | null;
   /** RN05 (A13): obrigatória para corrigir a venda de registro todo vendido. */
   justificativa?: string | null;
+  /** RN32 manual (A3): ids dos animais vendidos; sem a lista saem os primeiros do cadastro. */
+  animais?: number[];
 };
 
 export type CompradorApi = { id: number; nome: string };

@@ -11,14 +11,14 @@
 export const recursos = {
   confirmacaoDeEmail: false, // M1
   logoECapaDaPropriedade: false, // M2
-  caracteristicasDoLote: false, // M3
+  caracteristicasDoLote: true, // M3 (A3)
   documentosDoLote: false, // M4
   anotacoesDoLote: false, // M5
   corDaCategoria: false, // M6
   telefoneDoUsuario: false, // M7
   graficoDeCotacoes: false, // A11
-  pastos: false, // A3: pastos e filtros por pasto
-  edicaoDosAnimais: false, // A3: dados individuais na edição, em massa e seleção
+  pastos: true, // A3: pastos e filtros por pasto
+  edicaoDosAnimais: true, // A3: dados individuais na edição, em massa e seleção
   movimentacoes: false, // A4: movimentações, histórico e atividade recente do lote
   custosPrevistos: true, // A6: Lançar previsto e aba A confirmar
   recorrencia: true, // A7

@@ -8,16 +8,19 @@
  *   ?raca=          raça
  *   ?dados=         Com dados | Sem dados
  *   ?animal=07      abre o detalhe do animal #07
- * Os animais vêm da API pelo LotDetailPage (pacote 4). Na v1.0 a aba só lista e mostra os dados:
- * edição, seleção e edição em massa chegam com o A3, pastos com o A3 e pesagens com o C1.
+ * Os animais e os pastos vêm da API pelo LotDetailPage (pacotes 4 e A3). A edição de um animal,
+ * a edição em massa e o pasto de cada animal gravam pela API (RF06); pesagens chegam com o C1.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Beef, Check, ChevronDown, Edit3, Plus, Scale, Search, TrendingUp, X } from 'lucide-react'
 import { decimal, salesForRecord, type LivestockRecord } from '@/shared/demo/data'
 import { hojeIso } from '@/features/herd/model'
-import { pastures, safraAnimals, type LotAnimal } from '@/shared/demo/livestock'
+import { safraAnimals, type LotAnimal } from '@/shared/demo/livestock'
+import { ApiError } from '@/shared/api/client'
+import type { AnimaisEmMassaApi, PastoApi, Sexo } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
+import { editarAnimaisEmMassa, editarAnimal, type RegistroDetalhe } from '@/features/herd/api'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 
 // ---------------------------------------------------------------------------
@@ -78,11 +81,6 @@ function byOwner(owner: string) {
   return `por ${owner}`
 }
 
-const otherTags = [
-  { tag: '0047', owner: 'o Boi 047' },
-  { tag: '0231', owner: 'um animal vendido do Lote Recria 23' },
-]
-
 const normalizeTag = (tag: string) => tag.trim().replace(/^0+/, '')
 
 /** Hoje, no fuso local: idade e datas de nascimento e pesagem. */
@@ -104,7 +102,6 @@ function ageFrom(iso: string) {
   return parts.filter(Boolean).join(' e ') || 'menos de 1 mês'
 }
 
-const pastureOptions = pastures.map((pasture) => pasture.name)
 const breedOptions = ['Nelore', 'Cruzado', 'Angus x Nelore']
 
 // ---------------------------------------------------------------------------
@@ -112,10 +109,18 @@ const breedOptions = ['Nelore', 'Cruzado', 'Angus x Nelore']
 export default function LotAnimals({
   record,
   animals,
+  propertyId,
+  pastos,
+  onChange,
 }: {
   record: LivestockRecord
   animals: LotAnimal[]
+  propertyId: string
+  pastos: PastoApi[]
+  /** Troca o registro carregado pelo devolvido depois de uma alteração. */
+  onChange: (registro: RegistroDetalhe) => void
 }) {
+  const pastureOptions = pastos.filter((pasto) => pasto.ativo).map((pasto) => pasto.nome)
   const editOn = recursoLigado('edicaoDosAnimais')
   const pasturesOn = recursoLigado('pastos')
   const [params, setParams] = useSearchParams()
@@ -360,8 +365,14 @@ export default function LotAnimals({
       <BulkEdit
         open={bulkOpen}
         count={selected.length}
+        pastos={pastos}
         onClose={() => setBulkOpen(false)}
-        onApply={() => {
+        onApply={async (campos) => {
+          const registro = await editarAnimaisEmMassa(propertyId, record.slug, {
+            animais: selected,
+            ...campos,
+          })
+          onChange(registro)
           setBulkOpen(false)
           setToast(
             `Dados aplicados ${selected.length === 1 ? 'ao animal selecionado' : `aos ${selected.length} animais selecionados`}.`,
@@ -377,8 +388,11 @@ export default function LotAnimals({
           locked={record.locked}
           editable={editOn}
           recordSlug={record.slug}
+          propertyId={propertyId}
+          pastos={pastos}
           onClose={() => update('animal', '')}
-          onSaved={(message) => {
+          onSaved={(registro, message) => {
+            onChange(registro)
             update('animal', '')
             setToast(message)
           }}
@@ -418,17 +432,24 @@ function AnimalFilter({
   )
 }
 
+const rotuloParaSexo: Record<string, Sexo> = { Macho: 'macho', Fêmea: 'femea' }
+
 function BulkEdit({
   open,
   count,
+  pastos,
   onClose,
   onApply,
 }: {
   open: boolean
   count: number
+  pastos: PastoApi[]
   onClose: () => void
-  onApply: () => void
+  onApply: (campos: Omit<AnimaisEmMassaApi, 'animais'>) => Promise<void>
 }) {
+  const pastureOptions = pastos.filter((pasto) => pasto.ativo).map((pasto) => pasto.nome)
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState<string | null>(null)
   const [sex, setSex] = useState('')
   const [breed, setBreed] = useState('')
   const [pasture, setPasture] = useState('')
@@ -441,6 +462,7 @@ function BulkEdit({
       setPasture('')
       setColor('')
       setError(false)
+      setFailure(null)
     }
   }, [open])
   const label = count === 1 ? 'Aplicar ao animal selecionado' : `Aplicar aos ${count} animais selecionados`
@@ -449,14 +471,31 @@ function BulkEdit({
       <form
         className="form-stack"
         noValidate
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
           if (!sex && !breed && !pasture && !color.trim()) {
             setError(true)
             return
           }
-          // TODO(integração): aplicar só os campos preenchidos aos animais selecionados.
-          onApply()
+          const pastoId = pastos.find((item) => item.nome === pasture)?.id
+          setSaving(true)
+          setFailure(null)
+          try {
+            await onApply({
+              ...(sex ? { sexo: rotuloParaSexo[sex] } : {}),
+              ...(breed ? { raca: breed } : {}),
+              ...(color.trim() ? { cor: color.trim() } : {}),
+              ...(pastoId !== undefined ? { pasto_id: pastoId } : {}),
+            })
+          } catch (erro) {
+            setFailure(
+              erro instanceof ApiError && [404, 409, 422].includes(erro.status)
+                ? erro.message
+                : 'Não foi possível aplicar agora. Tente de novo em instantes.',
+            )
+          } finally {
+            setSaving(false)
+          }
         }}
       >
         <p className="modal-copy">
@@ -502,11 +541,18 @@ function BulkEdit({
             Preencha pelo menos um campo para aplicar.
           </p>
         )}
+        {failure && (
+          <p className="field__error" role="alert">
+            {failure}
+          </p>
+        )}
         <div className="modal__actions">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit">{label}</Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? 'Aplicando...' : label}
+          </Button>
         </div>
       </form>
     </Modal>
@@ -545,18 +591,27 @@ function AnimalDetail({
   locked,
   editable,
   recordSlug,
+  propertyId,
+  pastos,
   onClose,
   onSaved,
 }: {
   animal: LotAnimal
   animals: LotAnimal[]
   locked: boolean
-  /** Edição dos dados do animal: A3. Até lá o detalhe só mostra os dados. */
+  /** Edição dos dados do animal (A3, RF06). */
   editable: boolean
   recordSlug: string
+  propertyId: string
+  pastos: PastoApi[]
   onClose: () => void
-  onSaved: (message: string) => void
+  onSaved: (registro: RegistroDetalhe, message: string) => void
 }) {
+  const pastureOptions = pastos
+    .filter((pasto) => pasto.ativo || pasto.nome === animal.pasture)
+    .map((pasto) => pasto.nome)
+  const [saving, setSaving] = useState(false)
+  const [serverError, setServerError] = useState<{ campo: string | null; message: string } | null>(null)
   const readonly = !editable || animal.situation !== 'Em estoque' || locked
   const [name, setName] = useState(animal.name)
   const [tag, setTag] = useState(animal.tag)
@@ -572,13 +627,20 @@ function AnimalDetail({
   const [toast, setToast] = useState<string | null>(null)
 
   const normalized = normalizeTag(tag)
-  const tagOwner = normalized
-    ? (animals.find((other) => other.id !== animal.id && other.tag && normalizeTag(other.tag) === normalized)
-        ? `o animal ${animals.find((other) => other.id !== animal.id && normalizeTag(other.tag) === normalized)!.order}`
-        : otherTags.find((other) => normalizeTag(other.tag) === normalized)?.owner)
+  const sameTag = normalized
+    ? animals.find((other) => other.id !== animal.id && other.tag && normalizeTag(other.tag) === normalized)
     : undefined
-  const tagError = tagOwner ? `Brinco ${tag.trim()} já está em uso ${byOwner(tagOwner)}.` : undefined
-  const birthError = birthDate && birthDate > TODAY_ISO ? 'A data de nascimento não pode ser futura.' : undefined
+  const tagError = sameTag
+    ? `Brinco ${tag.trim()} já está em uso ${byOwner(`o animal ${sameTag.order}`)}.`
+    : serverError?.campo === 'brinco'
+      ? serverError.message
+      : undefined
+  const birthError =
+    birthDate && birthDate > TODAY_ISO
+      ? 'A data de nascimento não pode ser futura.'
+      : serverError?.campo === 'data_nascimento'
+        ? serverError.message
+        : undefined
   const age = ageFrom(birthDate)
   const current = items.length ? items[items.length - 1].weight : animal.initialWeight
   const sale = animal.situation === 'Vendido' ? getSaleText(recordSlug) : null
@@ -593,11 +655,36 @@ function AnimalDetail({
         <form
           className="animal-detail"
           noValidate
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault()
             if (tagError || birthError) return
-            // TODO(integração): salvar os dados opcionais do animal.
-            onSaved('Dados do animal salvos.')
+            setSaving(true)
+            setServerError(null)
+            try {
+              const registro = await editarAnimal(propertyId, recordSlug, animal.id, {
+                nome: name.trim(),
+                brinco: tag.trim(),
+                sexo: sex ? rotuloParaSexo[sex] : null,
+                raca: breed,
+                cor: color.trim(),
+                data_nascimento: birthDate || null,
+                nascimento_estimado: Boolean(birthDate) && approximate,
+                peso_inicial_kg: animal.initialWeight === null ? null : String(animal.initialWeight),
+                pasto_id: pastos.find((item) => item.nome === pasture)?.id ?? null,
+                observacao: note.trim(),
+              })
+              onSaved(registro, 'Dados do animal salvos.')
+            } catch (erro) {
+              setServerError({
+                campo: erro instanceof ApiError ? (erro.campo ?? null) : null,
+                message:
+                  erro instanceof ApiError && [404, 409, 422].includes(erro.status)
+                    ? erro.message
+                    : 'Não foi possível salvar agora. Tente de novo em instantes.',
+              })
+            } finally {
+              setSaving(false)
+            }
           }}
         >
           {readonly && (editable || animal.situation !== 'Em estoque' || locked) && (
@@ -739,11 +826,20 @@ function AnimalDetail({
               </span>
             </div>
           )}
+          {serverError && !['brinco', 'data_nascimento'].includes(serverError.campo ?? '') && (
+            <p className="field__error" role="alert">
+              {serverError.message}
+            </p>
+          )}
           <div className="modal__actions">
             <Button type="button" variant="ghost" onClick={onClose}>
               {readonly ? 'Fechar' : 'Cancelar'}
             </Button>
-            {!readonly && <Button type="submit">Salvar dados do animal</Button>}
+            {!readonly && (
+              <Button type="submit" disabled={saving}>
+                {saving ? 'Salvando...' : 'Salvar dados do animal'}
+              </Button>
+            )}
           </div>
         </form>
       </Modal>

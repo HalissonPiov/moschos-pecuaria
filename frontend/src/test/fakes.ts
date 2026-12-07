@@ -2,7 +2,9 @@ import { vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import type {
   AnimalApi,
+  AtributoApi,
   CategoriaApi,
+  PastoApi,
   CompraApi,
   CorrecaoApi,
   ConfirmacaoApi,
@@ -177,6 +179,7 @@ function animaisDemo(record: LivestockRecord): AnimalApi[] {
       data_nascimento: animal.birthDate || null,
       nascimento_estimado: animal.approximateDate,
       peso_inicial_kg: animal.initialWeight === null ? null : animal.initialWeight.toFixed(2),
+      pasto_id: null,
       observacao: animal.note || null,
       situacao: situacaoDaApi[animal.situation],
     }));
@@ -192,6 +195,7 @@ function animaisDemo(record: LivestockRecord): AnimalApi[] {
     data_nascimento: null,
     nascimento_estimado: false,
     peso_inicial_kg: null,
+    pasto_id: null,
     observacao: null,
     situacao: indice < record.balance ? "em_estoque" : situacao === "em_estoque" ? "vendido" : situacao,
   }));
@@ -232,6 +236,7 @@ export function demoParaRegistro(record: LivestockRecord): RegistroDetalhe {
     saldo: record.balance,
     tem_venda: record.hasSale,
     racas: record.breed === "—" ? [] : [record.breed],
+    pastos: record.pasture === "—" ? [] : [record.pasture],
     peso_medio_kg: record.avgWeightKg === null ? null : record.avgWeightKg.toFixed(2),
     tem_vinculos: record.costsByCategory.length > 0 || record.hasSale || record.writeOffs.length > 0,
     criado_em: "2026-01-01T12:00:00Z",
@@ -240,6 +245,7 @@ export function demoParaRegistro(record: LivestockRecord): RegistroDetalhe {
     custo_por_cabeca: record.balance > 0 ? record.costPerHead.toFixed(2) : null,
     ...indicadoresDemo(record),
     animais: animaisDemo(record),
+    atributos: record.attributes.map((a) => ({ nome: a.name, valor: a.value })),
     aquisicao: record.acquisitionCost.toFixed(2),
     custos_por_categoria: record.costsByCategory
       .filter((linha) => linha.kind === "custo")
@@ -278,6 +284,7 @@ export function fakeHerdApi() {
         saldo: dados.quantidade,
         tem_venda: false,
         racas: dados.animal?.raca ? [dados.animal.raca] : [],
+        pastos: [],
         peso_medio_kg: dados.peso_inicial_kg,
         tem_vinculos: false,
         criado_em: "2026-11-20T12:00:00Z",
@@ -295,6 +302,7 @@ export function fakeHerdApi() {
         diferenca_cotacao: null,
         abaixo_do_equilibrio: false,
         animais: [],
+        atributos: [],
         aquisicao: dados.custo_aquisicao,
         custos_por_categoria: [],
       }),
@@ -317,8 +325,48 @@ export function fakeHerdApi() {
       ativo,
     })),
     excluirRegistro: vi.fn(async () => undefined),
+    editarAnimal: vi.fn(async (propriedadeId: string, registroId: string) =>
+      registroDemo(propriedadeId, registroId),
+    ),
+    editarAnimaisEmMassa: vi.fn(async (propriedadeId: string, registroId: string) =>
+      registroDemo(propriedadeId, registroId),
+    ),
+    definirAtributos: vi.fn(
+      async (propriedadeId: string, registroId: string, atributos: AtributoApi[]) => ({
+        ...registroDemo(propriedadeId, registroId),
+        atributos,
+      }),
+    ),
+    listarPastos: vi.fn(async (): Promise<PastoApi[]> => pastosDemo.map((pasto) => ({ ...pasto }))),
+    criarPasto: vi.fn(
+      async (_p: string, dados: { nome: string; area_hectares: string | null }): Promise<PastoApi> => ({
+        id: 99,
+        nome: dados.nome,
+        area_hectares: dados.area_hectares,
+        ativo: true,
+        animais: 0,
+        tem_historico: false,
+      }),
+    ),
+    editarPasto: vi.fn(
+      async (_p: string, id: number, dados: { nome: string; area_hectares: string | null }) => ({
+        ...pastosDemo.find((pasto) => pasto.id === id)!,
+        ...dados,
+      }),
+    ),
+    alterarPastoAtivo: vi.fn(async (_p: string, id: number, ativo: boolean) => ({
+      ...pastosDemo.find((pasto) => pasto.id === id)!,
+      ativo,
+    })),
+    excluirPasto: vi.fn(async () => undefined),
   };
 }
+
+export const pastosDemo: PastoApi[] = [
+  { id: 1, nome: "Piquete da Serra", area_hectares: "18.00", ativo: true, animais: 31, tem_historico: true },
+  { id: 2, nome: "Pasto do Córrego", area_hectares: "24.50", ativo: true, animais: 0, tem_historico: true },
+  { id: 3, nome: "Pasto Novo", area_hectares: null, ativo: true, animais: 0, tem_historico: false },
+];
 
 // Custos ------------------------------------------------------------------------------
 

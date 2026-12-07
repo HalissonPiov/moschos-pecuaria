@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '@/shared/api/client'
+import type { PastoApi } from '@/shared/api/contracts'
 import {
+  listarPastos,
   listarRegistros,
   obterRegistro,
   type Registro,
@@ -60,4 +62,9 @@ export function useRegistro(propriedadeId: string, registroId: string | undefine
       ? obterRegistro(propriedadeId, registroId)
       : Promise.reject(new ApiError('Lote ou animal não encontrado.', 404)),
   )
+}
+
+/** RF06: pastos da propriedade, com `definir` para trocar a lista depois de uma alteração. */
+export function usePastos(propriedadeId: string) {
+  return useCarga<PastoApi[]>(propriedadeId, () => listarPastos(propriedadeId))
 }

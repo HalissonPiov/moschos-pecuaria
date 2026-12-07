@@ -4,8 +4,16 @@ vi.unmock("@/features/herd/api");
 const {
   alterarAtivo,
   alterarSituacao,
+  alterarPastoAtivo,
   cadastrarRegistro,
+  criarPasto,
+  definirAtributos,
+  editarAnimal,
+  editarAnimaisEmMassa,
+  editarPasto,
   editarRegistro,
+  excluirPasto,
+  listarPastos,
   excluirRegistro,
   listarRegistros,
   obterRegistro,
@@ -104,5 +112,56 @@ describe("adaptador do rebanho", () => {
       corpo: { ativo: false },
     });
     expect(chamada(fetchMock, 2)).toMatchObject({ url: "/properties/12/records/7", metodo: "DELETE" });
+  });
+});
+
+describe("adaptador do rebanho: animais, características e pastos (A3)", () => {
+  it("edita um animal com PUT, vários com PATCH e as características com PUT", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(daApi));
+
+    await editarAnimal("12", "7", 31, { brinco: "471", sexo: "macho", pasto_id: 2 } as never);
+    await editarAnimaisEmMassa("12", "7", { animais: [1, 2], raca: "Nelore" });
+    await definirAtributos("12", "7", [{ nome: "Marca", valor: "FB 25" }]);
+
+    expect(chamada(fetchMock, 0)).toMatchObject({
+      url: "/properties/12/records/7/animals/31",
+      metodo: "PUT",
+      corpo: { brinco: "471", sexo: "macho", pasto_id: 2 },
+    });
+    expect(chamada(fetchMock, 1)).toMatchObject({
+      url: "/properties/12/records/7/animals",
+      metodo: "PATCH",
+      corpo: { animais: [1, 2], raca: "Nelore" },
+    });
+    expect(chamada(fetchMock, 2)).toMatchObject({
+      url: "/properties/12/records/7/attributes",
+      metodo: "PUT",
+      corpo: { atributos: [{ nome: "Marca", valor: "FB 25" }] },
+    });
+  });
+
+  it("lista, cria, edita, inativa e exclui pastos", async () => {
+    const pasto = { id: 3, nome: "Pasto Novo", area_hectares: null, ativo: true, animais: 0, tem_historico: false };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) =>
+        init?.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json(pasto),
+      );
+
+    await listarPastos("12");
+    await criarPasto("12", { nome: "Pasto Novo", area_hectares: null });
+    await editarPasto("12", 3, { nome: "Pasto Velho", area_hectares: "10.00" });
+    await alterarPastoAtivo("12", 3, false);
+    await excluirPasto("12", 3);
+
+    expect(chamada(fetchMock, 0)).toMatchObject({ url: "/properties/12/pastures?incluir_inativos=true", metodo: "GET" });
+    expect(chamada(fetchMock, 1)).toMatchObject({ url: "/properties/12/pastures", metodo: "POST" });
+    expect(chamada(fetchMock, 2)).toMatchObject({ url: "/properties/12/pastures/3", metodo: "PATCH" });
+    expect(chamada(fetchMock, 3)).toMatchObject({
+      url: "/properties/12/pastures/3/ativo",
+      metodo: "PUT",
+      corpo: { ativo: false },
+    });
+    expect(chamada(fetchMock, 4)).toMatchObject({ url: "/properties/12/pastures/3", metodo: "DELETE" });
   });
 });

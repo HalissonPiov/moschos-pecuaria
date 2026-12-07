@@ -13,6 +13,8 @@ export type LotAnimal = {
   birthDate: string
   approximateDate: boolean
   pasture: string
+  /** Id do pasto na API; ausente nos dados de demonstração. */
+  pastureId?: number | null
   initialWeight: number | null
   currentWeight: number | null
   note: string

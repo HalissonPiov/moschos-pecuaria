@@ -1,26 +1,50 @@
 /*
- * Folha "Pastos" (Etapa 2.7), aberta pelo botão "Pastos" do Rebanho.
+ * Folha "Pastos" (Etapa 2.7, integrada no A3: RF06), aberta pelo botão "Pastos" do Rebanho.
  *
  * Parâmetros de URL (controlados pelo HerdPage):
  *   ?pastos=1                         abre a folha
- *   ?pastos=1&estadoPastos=empty      lista vazia
- *   ?pastos=1&estadoPastos=loading    carregando
- *   ?pastos=1&estadoPastos=error      erro com "Tentar de novo"
  *   ?pastos=1&pastosInativos=1        mostra os pastos inativos
  */
 import { useEffect, useState } from 'react'
 import { Edit3, MapPin, Plus, Power, RotateCcw, Trash2 } from 'lucide-react'
-import { pastures as basePastures } from '@/shared/demo/livestock'
+import { ApiError } from '@/shared/api/client'
+import type { PastoApi } from '@/shared/api/contracts'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
+import {
+  alterarPastoAtivo,
+  criarPasto,
+  editarPasto,
+  excluirPasto,
+} from '@/features/herd/api'
+import { usePastos } from '@/features/herd/hooks'
 
 type Pasture = {
+  id: number
   name: string
   area: string
+  areaValue: string | null
   animals: number
   /** Já teve animais (histórico): só pode ser inativado, não excluído. */
   hasHistory: boolean
   inactive: boolean
 }
+
+function daApi(pasto: PastoApi): Pasture {
+  return {
+    id: pasto.id,
+    name: pasto.nome,
+    area:
+      pasto.area_hectares === null
+        ? 'Área não informada'
+        : `${Number(pasto.area_hectares).toLocaleString('pt-BR')} ha`,
+    areaValue: pasto.area_hectares,
+    animals: pasto.animais,
+    hasHistory: pasto.tem_historico,
+    inactive: !pasto.ativo,
+  }
+}
+
+const MENSAGEM_FALHA = 'Não foi possível concluir agora. Tente de novo em instantes.'
 
 type Dialog =
   | { kind: 'create' }
@@ -33,36 +57,57 @@ type Dialog =
 export default function PastureSheet({
   open,
   onClose,
-  state,
+  propertyId,
   showInactive = false,
   onShowInactive,
-  onRetry,
+  onChanged,
 }: {
   open: boolean
   onClose: () => void
-  /** Estado de demonstração vindo da rota. */
-  state?: 'empty' | 'loading' | 'error' | null
+  propertyId: string
   showInactive?: boolean
   onShowInactive?: (value: boolean) => void
-  onRetry?: () => void
+  /** Avisa que a lista mudou, para o Rebanho atualizar o filtro por pasto. */
+  onChanged?: () => void
 }) {
-  // TODO(integração): buscar e gravar os pastos da propriedade na API.
-  const [list, setList] = useState<Pasture[]>(() =>
-    basePastures.map((pasture) => ({ ...pasture, hasHistory: true, inactive: false })),
-  )
+  const { carga, recarregar, definir } = usePastos(propertyId)
+  const list = carga.estado === 'pronto' ? carga.dados.map(daApi) : []
+  const state = carga.estado === 'carregando' ? 'loading' : carga.estado === 'erro' ? 'error' : null
+  const onRetry = recarregar
   const [dialog, setDialog] = useState<Dialog>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const visible = state === 'empty' ? [] : list.filter((p) => showInactive || !p.inactive)
+  const visible = list.filter((p) => showInactive || !p.inactive)
   const inactiveCount = list.filter((p) => p.inactive).length
 
-  function save(name: string, area: string) {
-    if (dialog?.kind === 'rename') {
-      setList(list.map((p) => (p.name === dialog.pasture.name ? { ...p, name, area: area ? `${area} ha` : p.area } : p)))
-      setToast(`Pasto renomeado para “${name}”.`)
-    } else {
-      setList([...list, { name, area: area ? `${area} ha` : 'Área não informada', animals: 0, hasHistory: false, inactive: false }])
-      setToast(`Pasto “${name}” criado.`)
+  /** Troca um pasto na lista pelo devolvido pela API. */
+  function trocar(pasto: PastoApi) {
+    if (carga.estado !== 'pronto') return
+    const existe = carga.dados.some((item) => item.id === pasto.id)
+    definir(
+      existe
+        ? carga.dados.map((item) => (item.id === pasto.id ? pasto : item))
+        : [...carga.dados, pasto].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    )
+    onChanged?.()
+  }
+
+  async function agir(acao: () => Promise<void>) {
+    try {
+      await acao()
+    } catch (erro) {
+      setToast(erro instanceof ApiError && erro.status !== 0 ? erro.message : MENSAGEM_FALHA)
     }
+  }
+
+  async function save(name: string, area: string) {
+    const dados = { nome: name, area_hectares: area ? area.replace(',', '.') : null }
+    const edicao = dialog?.kind === 'rename' ? dialog.pasture : null
+    // Erros de nome repetido voltam ao formulário, que continua aberto.
+    const pasto = edicao
+      ? await editarPasto(propertyId, edicao.id, dados)
+      : await criarPasto(propertyId, dados)
+    trocar(pasto)
+    setToast(edicao ? `Pasto renomeado para “${name}”.` : `Pasto “${name}” criado.`)
     setDialog(null)
   }
 
@@ -107,10 +152,12 @@ export default function PastureSheet({
                     {pasture.inactive ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          setList(list.map((p) => (p.name === pasture.name ? { ...p, inactive: false } : p)))
-                          setToast(`Pasto “${pasture.name}” reativado.`)
-                        }}
+                        onClick={() =>
+                          agir(async () => {
+                            trocar(await alterarPastoAtivo(propertyId, pasture.id, true))
+                            setToast(`Pasto “${pasture.name}” reativado.`)
+                          })
+                        }
                       >
                         <RotateCcw aria-hidden="true" /> Reativar
                       </button>
@@ -144,7 +191,7 @@ export default function PastureSheet({
               ))}
             </ul>
           )}
-          {(inactiveCount > 0 || showInactive) && state !== 'empty' && (
+          {(inactiveCount > 0 || showInactive) && (
             <label className={`filter-chip ${showInactive ? 'active' : ''}`}>
               <input
                 className="chip-checkbox"
@@ -215,15 +262,20 @@ export default function PastureSheet({
                 variant="danger"
                 icon={dialog.kind === 'delete' ? <Trash2 /> : <Power />}
                 onClick={() => {
-                  const name = dialog.pasture.name
-                  if (dialog.kind === 'delete') {
-                    setList(list.filter((p) => p.name !== name))
-                    setToast(`Pasto “${name}” excluído.`)
-                  } else {
-                    setList(list.map((p) => (p.name === name ? { ...p, inactive: true } : p)))
-                    setToast(`Pasto “${name}” inativado.`)
-                  }
+                  const { id, name } = dialog.pasture
+                  const excluir = dialog.kind === 'delete'
                   setDialog(null)
+                  return agir(async () => {
+                    if (excluir) {
+                      await excluirPasto(propertyId, id)
+                      if (carga.estado === 'pronto') definir(carga.dados.filter((p) => p.id !== id))
+                      onChanged?.()
+                      setToast(`Pasto “${name}” excluído.`)
+                    } else {
+                      trocar(await alterarPastoAtivo(propertyId, id, false))
+                      setToast(`Pasto “${name}” inativado.`)
+                    }
+                  })
                 }}
               >
                 {dialog.kind === 'delete' ? 'Excluir pasto' : 'Inativar pasto'}
@@ -248,16 +300,19 @@ function PastureForm({
   editing: Pasture | null
   names: string[]
   onClose: () => void
-  onSave: (name: string, area: string) => void
+  onSave: (name: string, area: string) => Promise<void>
 }) {
   const [name, setName] = useState('')
   const [area, setArea] = useState('')
   const [submitted, setSubmitted] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [serverError, setServerError] = useState<string | null>(null)
   useEffect(() => {
     if (open) {
       setName(editing?.name ?? '')
-      setArea('')
+      setArea(editing?.areaValue ? String(Number(editing.areaValue)).replace('.', ',') : '')
       setSubmitted(false)
+      setServerError(null)
     }
   }, [open, editing])
   const trimmed = name.trim()
@@ -269,29 +324,40 @@ function PastureForm({
     ? 'Já existe um pasto com este nome.'
     : submitted && !trimmed
       ? 'Informe o nome do pasto.'
-      : undefined
+      : (serverError ?? undefined)
   const areaError = area && !(areaValue > 0) ? 'Informe a área em hectares. Ex.: 12,5' : undefined
   return (
-    <Modal open={open} onClose={onClose} title={editing ? `Renomear ${editing.name}` : 'Novo pasto'}>
+    <Modal open={open} onClose={onClose} title={editing ? `Editar ${editing.name}` : 'Novo pasto'}>
       <form
         className="form-stack"
         noValidate
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
           setSubmitted(true)
           if (!trimmed || duplicate || areaError) return
-          onSave(trimmed, area)
+          setSaving(true)
+          setServerError(null)
+          try {
+            await onSave(trimmed, area)
+          } catch (erro) {
+            setServerError(erro instanceof ApiError && erro.status !== 0 ? erro.message : MENSAGEM_FALHA)
+          } finally {
+            setSaving(false)
+          }
         }}
       >
         <Field
           label="Nome do pasto"
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value)
+            setServerError(null)
+          }}
           error={error}
           placeholder="Ex.: Piquete Novo"
         />
         <Field
-          label={editing ? `Área (opcional · hoje: ${editing.area})` : 'Área (opcional)'}
+          label="Área (opcional)"
           inputMode="decimal"
           value={area}
           onChange={(event) => setArea(event.target.value)}
@@ -302,7 +368,9 @@ function PastureForm({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit">{editing ? 'Salvar nome' : 'Criar pasto'}</Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? 'Salvando...' : editing ? 'Salvar' : 'Criar pasto'}
+          </Button>
         </div>
       </form>
     </Modal>
