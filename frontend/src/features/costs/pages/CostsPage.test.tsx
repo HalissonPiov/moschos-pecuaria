@@ -295,13 +295,60 @@ describe("Custos — partes de outros pacotes ficam ocultas", () => {
     expect(screen.getByRole("tab", { name: "Lançamentos" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("sem filtros por período, pagamento, fornecedor e destino (A9)", async () => {
+});
+
+describe("Custos — filtros dos lançamentos (A9: RF17)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T12:00:00"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const presente = (nome: RegExp) => screen.queryByRole("button", { name: nome });
+
+  it("mostra os seletores de período, pagamento, fornecedor, categoria e destino", async () => {
     await abrir();
 
     await linha(/sal mineral proteinado/i);
-    for (const filtro of ["Período", "Pagamento", "Fornecedor", "Destino"]) {
-      expect(screen.queryByLabelText(filtro)).not.toBeInTheDocument();
+    for (const filtro of ["Período", "Pagamento", "Fornecedor", "Categoria", "Destino"]) {
+      expect(screen.getByLabelText(filtro)).toBeInTheDocument();
     }
+  });
+
+  it("Este mês e Últimos 30 dias usam a data de hoje, não a do protótipo", async () => {
+    const { user } = await abrir();
+    await linha(/sal mineral proteinado/i);
+
+    await user.selectOptions(screen.getByLabelText("Período"), "mes");
+    expect(presente(/sal mineral proteinado/i)).toBeInTheDocument();
+    expect(presente(/ração de crescimento/i)).toBeInTheDocument();
+    expect(presente(/vacina contra clostridiose/i)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Período"), "30");
+    expect(presente(/vacina contra clostridiose/i)).toBeInTheDocument();
+    expect(presente(/ração de recria/i)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Período"), "ano");
+    expect(presente(/ração de recria/i)).toBeInTheDocument();
+  });
+
+  it("filtra por fornecedor e por pagamento, e Limpar filtros volta tudo", async () => {
+    const { user } = await abrir();
+    await linha(/sal mineral proteinado/i);
+
+    await user.selectOptions(screen.getByLabelText("Fornecedor"), "Vet Rural");
+    expect(presente(/vacina contra clostridiose/i)).toBeInTheDocument();
+    expect(presente(/sal mineral proteinado/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
+    await user.selectOptions(screen.getByLabelText("Pagamento"), "vencido");
+    expect(presente(/vacina contra clostridiose/i)).toBeInTheDocument();
+    expect(presente(/ração de crescimento/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /limpar filtros/i }));
+    expect(presente(/ração de crescimento/i)).toBeInTheDocument();
   });
 });
 
