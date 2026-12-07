@@ -1,7 +1,6 @@
 import { apiClient } from "@/shared/api/client";
 import type {
   AnimaisEmMassaApi,
-  AtributoApi,
   DadosDoAnimalEditadoApi,
   DadosDoRegistroApi,
   NovoRegistroApi,
@@ -89,7 +88,7 @@ export async function excluirRegistro(propriedadeId: string, registroId: string)
   await apiClient<void>(caminho(propriedadeId, registroId), { method: "DELETE" });
 }
 
-// Dados dos animais e características (RF06) -------------------------------------------
+// Dados dos animais (RF06) -------------------------------------------
 
 export async function editarAnimal(
   propriedadeId: string,
@@ -114,19 +113,6 @@ export async function editarAnimaisEmMassa(
     await apiClient<RegistroDetalheApi>(`${caminho(propriedadeId, registroId)}/animals`, {
       method: "PATCH",
       body: dados,
-    }),
-  );
-}
-
-export async function definirAtributos(
-  propriedadeId: string,
-  registroId: string,
-  atributos: AtributoApi[],
-): Promise<RegistroDetalhe> {
-  return doApi(
-    await apiClient<RegistroDetalheApi>(`${caminho(propriedadeId, registroId)}/attributes`, {
-      method: "PUT",
-      body: { atributos },
     }),
   );
 }

@@ -11,7 +11,6 @@
 export const recursos = {
   confirmacaoDeEmail: false, // M1
   logoECapaDaPropriedade: false, // M2
-  caracteristicasDoLote: true, // M3 (A3)
   documentosDoLote: false, // M4
   anotacoesDoLote: false, // M5
   corDaCategoria: false, // M6

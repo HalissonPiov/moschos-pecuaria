@@ -2,7 +2,6 @@ import { vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import type {
   AnimalApi,
-  AtributoApi,
   CategoriaApi,
   PastoApi,
   CompraApi,
@@ -244,8 +243,8 @@ export function demoParaRegistro(record: LivestockRecord): RegistroDetalhe {
     custo_alocado: record.allocatedCost.toFixed(2),
     custo_por_cabeca: record.balance > 0 ? record.costPerHead.toFixed(2) : null,
     ...indicadoresDemo(record),
+    observacao: record.notes || null,
     animais: animaisDemo(record),
-    atributos: record.attributes.map((a) => ({ nome: a.name, valor: a.value })),
     aquisicao: record.acquisitionCost.toFixed(2),
     custos_por_categoria: record.costsByCategory
       .filter((linha) => linha.kind === "custo")
@@ -302,7 +301,7 @@ export function fakeHerdApi() {
         diferenca_cotacao: null,
         abaixo_do_equilibrio: false,
         animais: [],
-        atributos: [],
+        observacao: dados.observacao ?? null,
         aquisicao: dados.custo_aquisicao,
         custos_por_categoria: [],
       }),
@@ -330,12 +329,6 @@ export function fakeHerdApi() {
     ),
     editarAnimaisEmMassa: vi.fn(async (propriedadeId: string, registroId: string) =>
       registroDemo(propriedadeId, registroId),
-    ),
-    definirAtributos: vi.fn(
-      async (propriedadeId: string, registroId: string, atributos: AtributoApi[]) => ({
-        ...registroDemo(propriedadeId, registroId),
-        atributos,
-      }),
     ),
     listarPastos: vi.fn(async (): Promise<PastoApi[]> => pastosDemo.map((pasto) => ({ ...pasto }))),
     criarPasto: vi.fn(

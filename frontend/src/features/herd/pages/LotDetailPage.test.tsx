@@ -74,7 +74,7 @@ describe("Detalhe do lote: dados da API (RF04)", () => {
     expect(dados.getByText("Mimoso")).toBeInTheDocument();
     expect(dados.getByText("0047")).toBeInTheDocument();
     expect(dados.getByText("Macho")).toBeInTheDocument();
-    expect(dados.getByText("15/04/2024 · aproximada")).toBeInTheDocument();
+    expect(dados.getByText("2024 · aproximado")).toBeInTheDocument();
   });
 
   it("registro de outra propriedade ou inexistente mostra não encontrado", async () => {
@@ -228,12 +228,13 @@ describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
     expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas"]);
   });
 
-  it("com características livres (A3), mas sem atividade recente, anotações nem documentos", async () => {
+  it("mostra as observações, sem atividade recente, características livres nem documentos", async () => {
     await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
 
     expect(screen.queryByText(/últimos acontecimentos/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/anotações|documentos anexos/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/características livres/i)).toBeInTheDocument();
+    expect(screen.queryByText(/características livres|documentos anexos/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Observações")).toBeInTheDocument();
+    expect(screen.getByText(/bezerros nascidos na propriedade, desmamados em agosto/i)).toBeInTheDocument();
   });
 });
 

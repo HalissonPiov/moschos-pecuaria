@@ -7,7 +7,6 @@ const {
   alterarPastoAtivo,
   cadastrarRegistro,
   criarPasto,
-  definirAtributos,
   editarAnimal,
   editarAnimaisEmMassa,
   editarPasto,
@@ -33,6 +32,7 @@ const daApi = {
   saldo: 10,
   tem_venda: false,
   racas: [],
+  observacao: null,
   peso_medio_kg: "320.00",
   tem_vinculos: false,
   criado_em: "2026-11-20T12:00:00Z",
@@ -116,12 +116,11 @@ describe("adaptador do rebanho", () => {
 });
 
 describe("adaptador do rebanho: animais, características e pastos (A3)", () => {
-  it("edita um animal com PUT, vários com PATCH e as características com PUT", async () => {
+  it("edita um animal com PUT e vários com PATCH", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(daApi));
 
     await editarAnimal("12", "7", 31, { brinco: "471", sexo: "macho", pasto_id: 2 } as never);
     await editarAnimaisEmMassa("12", "7", { animais: [1, 2], raca: "Nelore" });
-    await definirAtributos("12", "7", [{ nome: "Marca", valor: "FB 25" }]);
 
     expect(chamada(fetchMock, 0)).toMatchObject({
       url: "/properties/12/records/7/animals/31",
@@ -132,11 +131,6 @@ describe("adaptador do rebanho: animais, características e pastos (A3)", () => 
       url: "/properties/12/records/7/animals",
       metodo: "PATCH",
       corpo: { animais: [1, 2], raca: "Nelore" },
-    });
-    expect(chamada(fetchMock, 2)).toMatchObject({
-      url: "/properties/12/records/7/attributes",
-      metodo: "PUT",
-      corpo: { atributos: [{ nome: "Marca", valor: "FB 25" }] },
     });
   });
 

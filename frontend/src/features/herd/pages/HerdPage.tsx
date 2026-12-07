@@ -24,7 +24,6 @@ import {
   CircleDot,
   LayoutGrid,
   List,
-  MapPin,
   Plus,
   Power,
   ReceiptText,
@@ -34,6 +33,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react'
+import GrassIcon from '@/features/herd/components/GrassIcon'
 import { motion } from 'motion/react'
 import { daysBetween, decimal, money, type LivestockRecord, type RecordStatus } from '@/shared/demo/data'
 import { recursoLigado } from '@/shared/config/recursos'
@@ -181,7 +181,7 @@ export default function HerdPage() {
           </div>
           <div className="herd-heading-actions">
             {pasturesOn && (
-              <Button variant="secondary" icon={<MapPin />} onClick={() => update('pastos', '1')}>
+              <Button variant="secondary" icon={<GrassIcon />} onClick={() => update('pastos', '1')}>
                 Pastos
               </Button>
             )}
@@ -405,7 +405,7 @@ function HerdCard({
           {item.breed !== '—' && <span>{item.breed}</span>}
           {recursoLigado('pastos') && (
             <span>
-              <MapPin aria-hidden="true" />
+              <GrassIcon aria-hidden="true" />
               {pastureList.length > 1
                 ? `${pastureList.length} pastos`
                 : pastureList[0] ?? 'Sem animais em pasto'}

@@ -4,8 +4,8 @@ import { ApiError } from "@/shared/api/client";
 import {
   alterarAtivo,
   cadastrarRegistro,
-  definirAtributos,
   editarAnimaisEmMassa,
+  editarAnimal,
   editarRegistro,
   listarPastos,
   excluirRegistro,
@@ -50,7 +50,7 @@ function registroSalvo(dados: Partial<ReturnType<typeof demoParaRegistro>> = {})
 }
 
 describe("Cadastro no rebanho (RF03, RN01)", () => {
-  it("começa em lote com 10 cabeças, em quatro passos, e leva o passo para a URL", async () => {
+  it("começa em lote com 10 cabeças, em três passos, e leva o passo para a URL", async () => {
     const { user, router } = await abrirNovo();
 
     expect(screen.getByRole("radio", { name: /um lote de animais/i })).toHaveAttribute(
@@ -58,8 +58,8 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
       "true",
     );
     expect(screen.getByLabelText("Quantas cabeças?")).toHaveValue("10");
-    // Características livres (A3); documentos e anotações (M4 e M5) ficam fora da v1.0.
-    expect(passos()).toEqual(["Como acompanha", "Dados", "Detalhes", "Revisar"]);
+    // Documentos e anotações (M4 e M5) ficam fora da v1.0.
+    expect(passos()).toEqual(["Como acompanha", "Dados", "Revisar"]);
 
     await user.click(screen.getByRole("button", { name: "Continuar" }));
 
@@ -112,7 +112,7 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     expect(await screen.findByRole("option", { name: "Piquete da Serra" })).toBeInTheDocument();
   });
 
-  it("depois de criar o lote, aplica os dados de todos os animais e grava as características (A3)", async () => {
+  it("depois de criar o lote, aplica os dados de todos os animais e as observações (A3)", async () => {
     vi.mocked(cadastrarRegistro).mockResolvedValueOnce({
       ...registroSalvo({ identificacao: "Lote Safra 25", cabecas_total: 2, saldo: 2 }),
       animais: [
@@ -121,8 +121,6 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
       ] as never,
     });
     vi.mocked(editarAnimaisEmMassa).mockResolvedValueOnce(registroSalvo());
-    vi.mocked(definirAtributos).mockResolvedValueOnce(registroSalvo());
-    vi.mocked(obterRegistro).mockResolvedValueOnce(registroSalvo());
     const { user } = await abrirNovo();
 
     const quantidade = screen.getByLabelText("Quantas cabeças?");
@@ -132,23 +130,113 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await preencher(user, await screen.findByLabelText("Identificação"), "Lote Safra 25");
     await user.selectOptions(await screen.findByLabelText("Raça"), "Nelore");
     await user.selectOptions(screen.getByLabelText("Pasto"), "Piquete da Serra");
+    await preencher(user, screen.getByLabelText(/^observações/i), "Lote comprado em Ponte Nova.");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.click(screen.getByRole("button", { name: "Adicionar característica" }));
-    await preencher(user, screen.getByLabelText("Nome"), "Marca");
-    await preencher(user, screen.getByLabelText("Valor"), "FB 25");
-    await user.click(screen.getByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar lote" }));
 
-    await waitFor(() => expect(cadastrarRegistro).toHaveBeenCalled());
-    await waitFor(() => expect(definirAtributos).toHaveBeenCalled());
+    await waitFor(() => expect(editarAnimaisEmMassa).toHaveBeenCalled());
+    expect(vi.mocked(cadastrarRegistro).mock.calls[0][1]).toMatchObject({
+      observacao: "Lote comprado em Ponte Nova.",
+    });
     expect(editarAnimaisEmMassa).toHaveBeenCalledWith("baixada", "novo-registro", {
       animais: [11, 12],
       raca: "Nelore",
       pasto_id: 1,
     });
-    expect(definirAtributos).toHaveBeenCalledWith("baixada", "novo-registro", [
-      { nome: "Marca", valor: "FB 25" },
-    ]);
+  });
+
+  it("não oferece características livres", async () => {
+    await abrirNovo("?passo=2");
+
+    expect(screen.queryByRole("button", { name: "Adicionar característica" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^observações/i)).toHaveAttribute("maxlength", "1000");
+  });
+
+  it("cadastra animal por animal, uma linha para cada cabeça, e envia os dados de cada um", async () => {
+    vi.mocked(cadastrarRegistro).mockResolvedValueOnce({
+      ...registroSalvo({ identificacao: "Lote Safra 25", cabecas_total: 3, saldo: 3 }),
+      animais: [
+        { id: 21, ordem: 1 },
+        { id: 22, ordem: 2 },
+        { id: 23, ordem: 3 },
+      ] as never,
+    });
+    vi.mocked(editarAnimal).mockResolvedValue(registroSalvo());
+    const { user } = await abrirNovo();
+
+    const quantidade = screen.getByLabelText("Quantas cabeças?");
+    await user.clear(quantidade);
+    await user.type(quantidade, "3");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await preencher(user, await screen.findByLabelText("Identificação"), "Lote Safra 25");
+    await user.click(screen.getByRole("radio", { name: /dados de cada animal/i }));
+
+    const lista = screen.getByRole("list", { name: "Animais do lote" });
+    expect(screen.queryByLabelText("Peso médio inicial (opcional)")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /adicionar outro animal/i })).not.toBeInTheDocument();
+    const linhas = within(lista).getAllByRole("listitem");
+    expect(linhas).toHaveLength(3);
+    await preencher(user, within(linhas[0]).getByLabelText("Brinco"), "101");
+    await preencher(user, within(linhas[0]).getByLabelText("Peso inicial"), "310");
+    await user.selectOptions(within(linhas[0]).getByLabelText("Sexo"), "Macho");
+    await preencher(user, within(linhas[2]).getByLabelText("Nome"), "Mimosa");
+
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(await screen.findByText("2 de 3 preenchidos")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cadastrar lote" }));
+
+    await waitFor(() => expect(editarAnimal).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(cadastrarRegistro).mock.calls[0][1]).toMatchObject({
+      quantidade: 3,
+      peso_inicial_kg: null,
+    });
+    expect(vi.mocked(editarAnimal).mock.calls[0].slice(0, 3)).toEqual(["baixada", "novo-registro", 21]);
+    expect(vi.mocked(editarAnimal).mock.calls[0][3]).toMatchObject({
+      brinco: "101",
+      sexo: "macho",
+      peso_inicial_kg: "310.00",
+    });
+    expect(vi.mocked(editarAnimal).mock.calls[1].slice(0, 3)).toEqual(["baixada", "novo-registro", 23]);
+    expect(vi.mocked(editarAnimal).mock.calls[1][3]).toMatchObject({ nome: "Mimosa" });
+  });
+
+  it("brinco repetido entre os animais da lista bloqueia o avanço", async () => {
+    const { user, router } = await abrirNovo("?passo=2");
+
+    await preencher(user, screen.getByLabelText("Identificação"), "Lote Safra 25");
+    await user.click(screen.getByRole("radio", { name: /dados de cada animal/i }));
+    const linhas = within(screen.getByRole("list", { name: "Animais do lote" })).getAllByRole("listitem");
+    await preencher(user, within(linhas[0]).getByLabelText("Brinco"), "101");
+    await preencher(user, within(linhas[1]).getByLabelText("Brinco"), "101");
+
+    expect(within(linhas[1]).getByLabelText("Brinco")).toHaveAccessibleDescription(/repetido no animal #01/i);
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    expect(new URLSearchParams(router.state.location.search).get("passo")).toBe("2");
+  });
+
+  it("data aproximada fica na mesma linha da data e pede só o ano", async () => {
+    const { user } = await abrirNovo("?modo=animal&passo=2");
+
+    const aproximada = screen.getByRole("checkbox", { name: /data aproximada/i });
+    expect(aproximada).toBeEnabled();
+    expect(aproximada.closest(".birth-field")).toContainElement(screen.getByLabelText("Data de nascimento"));
+
+    await user.click(aproximada);
+    expect(screen.queryByLabelText("Data de nascimento")).not.toBeInTheDocument();
+    const ano = screen.getByLabelText("Ano de nascimento (aproximado)");
+    await user.type(ano, "2023");
+    expect(ano).toHaveValue("2023");
+    await user.type(ano, "9");
+    expect(ano).toHaveValue("2023");
+
+    await preencher(user, screen.getByLabelText("Identificação"), "Boi 049");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("button", { name: "Cadastrar animal" }));
+
+    expect(vi.mocked(cadastrarRegistro).mock.calls[0][1].animal).toMatchObject({
+      data_nascimento: "2023-01-01",
+      nascimento_estimado: true,
+    });
   });
 
   it("sem pastos cadastrados, avisa e abre a criação sem sair do cadastro (A3)", async () => {
@@ -160,14 +248,6 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await user.click(criar);
 
     expect(await screen.findByRole("dialog", { name: "Pastos" })).toBeInTheDocument();
-  });
-
-  it("documentos e anotações continuam fora do passo de detalhes (M4, M5)", async () => {
-    await abrirNovo("?passo=3");
-
-    expect(await screen.findByRole("button", { name: "Adicionar característica" })).toBeInTheDocument();
-    expect(screen.queryByText("Anexar documento")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Anotações")).not.toBeInTheDocument();
   });
 
   it("cadastra o lote na API e abre o detalhe com o aviso dos animais criados", async () => {
@@ -184,7 +264,6 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await preencher(user, screen.getByLabelText("Custo de aquisição (opcional)"), "41.800,00");
     await preencher(user, screen.getByLabelText("Peso médio inicial (opcional)"), "320");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.click(await screen.findByRole("button", { name: "Revisar" }));
 
     expect(await screen.findByText("Vamos criar 12 animais neste lote.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cadastrar lote" }));
@@ -194,6 +273,7 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
       data_formacao: "2026-11-20",
       origem: "aquisicao",
       custo_aquisicao: "41800.00",
+      observacao: "",
       modo_registro: "lote",
       quantidade: 12,
       peso_inicial_kg: "320.00",
@@ -219,7 +299,6 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     fireEvent.change(screen.getByLabelText("Data de nascimento"), { target: { value: "2024-04-15" } });
     await user.click(screen.getByRole("checkbox", { name: /data aproximada/i }));
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar animal" }));
 
     expect(cadastrarRegistro).toHaveBeenCalledWith("baixada", {
@@ -236,7 +315,7 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
         sexo: "macho",
         raca: "Nelore",
         cor: "",
-        data_nascimento: "2024-04-15",
+        data_nascimento: "2024-01-01",
         nascimento_estimado: true,
         observacao: "",
         pasto_id: null,
@@ -256,7 +335,6 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await preencher(user, await screen.findByLabelText("Identificação"), "Boi 047");
     await preencher(user, screen.getByLabelText("Brinco"), "0047");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar animal" }));
 
     expect(await screen.findByLabelText(rotulo)).toHaveAccessibleDescription(mensagem);
@@ -270,7 +348,6 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await preencher(user, await screen.findByLabelText("Identificação"), "Lote Safra 25");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar lote" }));
 
     expect(await screen.findByText(/não foi possível salvar agora/i)).toBeInTheDocument();
@@ -289,7 +366,7 @@ describe("Edição de registro do rebanho (RF04, RN04)", () => {
     expect(screen.getByLabelText("Identificação")).toHaveValue("Lote Safra 24");
     expect(screen.getByLabelText("Custo de aquisição (opcional)")).toHaveValue("41.800,00");
     expect(screen.getByText(/o modo e a quantidade não mudam na edição/i)).toBeInTheDocument();
-    expect(passos()).toEqual(["Dados", "Detalhes", "Revisar"]);
+    expect(passos()).toEqual(["Dados", "Revisar"]);
     expect(screen.queryByLabelText("Quantas cabeças?")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Peso médio inicial (opcional)")).not.toBeInTheDocument();
   });
@@ -304,7 +381,6 @@ describe("Edição de registro do rebanho (RF04, RN04)", () => {
     await user.clear(nome);
     await preencher(user, nome, "Bezerros do Sul");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Salvar alterações" }));
 
     expect(editarRegistro).toHaveBeenCalledWith("baixada", "lote-bezerros-sul", {
@@ -312,6 +388,7 @@ describe("Edição de registro do rebanho (RF04, RN04)", () => {
       data_formacao: "2025-12-12",
       origem: "nascimento",
       custo_aquisicao: "0.00",
+      observacao: "Bezerros nascidos na propriedade, desmamados em agosto.",
     });
     expect(await screen.findByText("Alterações salvas.")).toBeInTheDocument();
     expect(pathname()).toBe("/fazenda/baixada/rebanho/lote-bezerros-sul");

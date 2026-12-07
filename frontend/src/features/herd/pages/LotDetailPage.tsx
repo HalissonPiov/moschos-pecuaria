@@ -27,18 +27,17 @@ import {
   FileText,
   Filter,
   LockKeyhole,
-  MapPin,
   MoreHorizontal,
   Power,
   RotateCcw,
   Scale,
   SkipForward,
-  Tag,
   Trash2,
   TrendingDown,
   TrendingUp,
   Wheat,
 } from 'lucide-react'
+import GrassIcon from '@/features/herd/components/GrassIcon'
 import { motion } from 'motion/react'
 import AppShell from '@/shared/layout/AppShell'
 import { Button, Modal, StateView, Toast } from '@/shared/ui/UI'
@@ -328,7 +327,7 @@ function LotDetail({
               <span>Formado em {record.formationDate}</span>
               {recursoLigado('pastos') && record.pasture !== '—' && (
                 <span>
-                  <MapPin aria-hidden="true" />{' '}
+                  <GrassIcon aria-hidden="true" />{' '}
                   {record.pastureCount > 1 ? `${record.pastureCount} pastos` : record.pasture}
                 </span>
               )}
@@ -730,39 +729,18 @@ function Overview({
               <dt>Nascimento</dt>
               <dd>
                 {animal.data_nascimento
-                  ? `${isoParaBr(animal.data_nascimento)}${animal.nascimento_estimado ? ' · aproximada' : ''}`
+                  ? animal.nascimento_estimado
+                    ? `${animal.data_nascimento.slice(0, 4)} · aproximado`
+                    : isoParaBr(animal.data_nascimento)
                   : '—'}
               </dd>
             </div>
-            {animal.observacao && (
-              <div>
-                <dt>Observação</dt>
-                <dd>{animal.observacao}</dd>
-              </div>
-            )}
           </dl>
         )}
-        {recursoLigado('anotacoesDoLote') && (
-          <div className="lot-note">
-            <strong>Anotações</strong>
-            <p>{record.notes || 'Nenhuma anotação.'}</p>
-          </div>
-        )}
-        {recursoLigado('caracteristicasDoLote') && (
-          <div className="free-characteristics">
-            <strong>Características livres</strong>
-            {record.attributes.length === 0 ? (
-              <p className="rb-muted-line">Nenhuma característica cadastrada.</p>
-            ) : (
-              record.attributes.map((attribute) => (
-                <span key={attribute.name}>
-                  <Tag aria-hidden="true" />
-                  {attribute.name}: {attribute.value}
-                </span>
-              ))
-            )}
-          </div>
-        )}
+        <div className="lot-note">
+          <strong>Observações</strong>
+          <p>{record.notes || animal?.observacao || 'Nenhuma observação.'}</p>
+        </div>
         {recursoLigado('documentosDoLote') && (
           <div className="record-documents">
             <strong>Documentos anexos</strong>

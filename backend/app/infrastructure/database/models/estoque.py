@@ -54,21 +54,10 @@ class RegistroEstoque(Base):
         enum_varchar(SituacaoProducao, "ck_registro_situacao_producao"),
         server_default=SituacaoProducao.EM_PRODUCAO.value,
     )
+    observacao: Mapped[str | None] = mapped_column(String(1000))
     ativo: Mapped[bool] = mapped_column(server_default=text("true"))
     criado_em: Mapped[datetime] = criado_em()
     atualizado_em: Mapped[datetime] = atualizado_em()
-
-
-class AtributoRegistro(Base):
-    """Característica livre do registro: nome e valor (RF06, RN06). Não entra nos cálculos."""
-
-    __tablename__ = "atributo_registro"
-    __table_args__ = (UniqueConstraint("registro_estoque_id", "nome", "valor"),)
-
-    id: Mapped[int] = pk_id()
-    registro_estoque_id: Mapped[int] = mapped_column(ForeignKey("registro_estoque.id"))
-    nome: Mapped[str] = mapped_column(String(60))
-    valor: Mapped[str] = mapped_column(String(120))
 
 
 class Pasto(Base):
@@ -117,7 +106,7 @@ class Animal(Base):
     nascimento_estimado: Mapped[bool] = mapped_column(server_default=text("false"))
     peso_inicial_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     pasto_id: Mapped[int | None] = mapped_column(ForeignKey("pasto.id"))
-    observacao: Mapped[str | None] = mapped_column(String(200))
+    observacao: Mapped[str | None] = mapped_column(String(1000))
     movimentacao_entrada_id: Mapped[int | None] = mapped_column(
         ForeignKey("movimentacao_estoque.id")
     )
