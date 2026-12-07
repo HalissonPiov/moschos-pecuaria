@@ -7,6 +7,16 @@
 Controle o rebanho, registre cada gasto e compare o seu custo com a cotação do boi gordo. Pare de decidir no olho: decida com números.
 
 <p align="center">
+  <a href="https://moschos-pecuaria.onrender.com"><img src="https://img.shields.io/badge/ACESSAR%20O%20SISTEMA-moschos--pecuaria.onrender.com-1f6b3a?style=for-the-badge" alt="Acessar o sistema Mo$chos Pecuária"></a>
+</p>
+
+## Acesse agora
+
+O Mo$chos Pecuária está no ar: **[moschos-pecuaria.onrender.com](https://moschos-pecuaria.onrender.com)**. Abra no celular ou no computador, crie a sua conta, cadastre a propriedade e comece a registrar o rebanho e os gastos.
+
+> A hospedagem é gratuita: se o sistema ficou um tempo sem uso, o primeiro acesso pode levar cerca de 1 minuto para carregar. Depois disso, ele responde normalmente.
+
+<p align="center">
   <img src="docs/marketing/img/02-problema.png" alt="O problema: o boleto chega antes do controle, a nota de papel some, ninguém sabe o custo por arroba e a venda sai no olho." width="100%">
 </p>
 
@@ -48,23 +58,27 @@ Com os gastos somados, o sistema mostra quanto custou cada animal e cada lote, q
 
 > As telas acima são ilustrações com dados de exemplo
 
-## Sobre o projeto (⚠️**Está em DESENVOLVIMENTO**⚠️)
+<p align="center">
+  <a href="https://moschos-pecuaria.onrender.com"><img src="https://img.shields.io/badge/Experimente%20agora-moschos--pecuaria.onrender.com-1f6b3a?style=for-the-badge" alt="Experimente o Mo$chos Pecuária"></a>
+</p>
+
+## Sobre o projeto
 
 | | |
 | --- | --- |
 | Para quem | Produtor de pecuária de corte familiar e quem gere a propriedade com ele. Pensado para quem tem pouca afinidade com tecnologia e usa o celular no campo. |
 | Caso real | Propriedade de cerca de 70 ha e 150 cabeças em Piedade de Ponte Nova (MG), com ciclo de produção de 2 a 3 anos. |
-| O que entra na v1.0 | Acesso e propriedades com papéis e convites, rebanho por lote ou por cabeça, notas fiscais por foto e custos com categorias, recorrência e vencimentos, vendas com margens, cotação do boi gordo com simulação e painel de resumo. |
+| O que a v1.0 entrega | Acesso e propriedades com papéis e convites, rebanho por lote ou por cabeça, notas fiscais por foto e custos com categorias, recorrência e vencimentos, vendas com margens, cotação do boi gordo com simulação e painel de resumo. |
 | O que fica para depois | Cotação automática, leitura da nota por OCR, integração com NF-e, DDA e Open Finance, rateio de custos gerais e modo offline. |
 | Tecnologia | React, TypeScript e Vite no front-end; FastAPI, SQLAlchemy, Alembic e PostgreSQL no back-end; Docker e GitHub Actions. |
-| Situação | Em desenvolvimento. O trabalho está sendo realizado gradualmente, dentro do escopo definido até o momento |
+| Situação | Versão 1.0 concluída e publicada em [moschos-pecuaria.onrender.com](https://moschos-pecuaria.onrender.com) |
 | Contexto | Trabalho da disciplina CSI606 Sistemas WEB I, de Hálisson Piovezana |
 
 <br>
 
-## Para quem desenvolve (🚪️Forma de acessar apenas enquanto está em desenvolvimento)
+## Para quem desenvolve
 
-Leia docs/arquitetura.md para entender a estrutura e as decisões adotadas. Os requisitos de negócio estão no arquivo Documento-Requisitos-Moschos-Pecuaria.md, que é a fonte oficial do escopo. Decisões de arquitetura ficam registradas em docs/adr. O modelo relacional está em db/, com a validação em docs/db/modelo-de-dados.md. O escopo da entrega v1.0 e o cronograma estão em docs/gestao.
+Para usar o sistema, basta acessar o endereço publicado acima. As seções a seguir são para quem quer rodar ou evoluir o código. Leia docs/arquitetura.md para entender a estrutura e as decisões adotadas. Os requisitos de negócio estão no arquivo Documento-Requisitos-Moschos-Pecuaria.md, que é a fonte oficial do escopo. Decisões de arquitetura ficam registradas em docs/adr. O modelo relacional está em db/, com a validação em docs/db/modelo-de-dados.md. O escopo da entrega v1.0 e o cronograma estão em docs/gestao.
 
 ## Execução local
 
@@ -118,4 +132,4 @@ cd frontend && pnpm test && pnpm build
 
 ## Fluxo de trabalho
 
-O repositório segue Gitflow: main recebe apenas versões entregues, develop integra o trabalho em andamento e cada funcionalidade nasce em feature/nome-curto a partir de develop. As mensagens de commit seguem Conventional Commits (feat, fix, docs, chore, ci, refactor, test).
+O repositório segue Gitflow: main recebe apenas versões entregues, develop integra as novas alterações e cada funcionalidade nasce em feature/nome-curto a partir de develop. As mensagens de commit seguem Conventional Commits (feat, fix, docs, chore, ci, refactor, test).
