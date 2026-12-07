@@ -42,7 +42,7 @@ import AppShell from '@/shared/layout/AppShell'
 import { ApiError } from '@/shared/api/client'
 import type { SimulacaoApi, VendaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
-import { listarRegistros, type Registro } from '@/features/herd/api'
+import { listarRegistros, obterRegistro, type Registro, type RegistroDetalhe } from '@/features/herd/api'
 import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
 import {
   editarVenda,
@@ -939,7 +939,20 @@ function RegisterSale({
   // Data real de hoje: a venda não pode ser futura (a data fixa do protótipo vale só nas abas ocultas).
   const today = hojeIso()
   const [date, setDate] = useState(editing ? toIso(editing.date) : today)
-  const [selected, setSelected] = useState(range(initialHeads))
+  // RN32 manual (A3): ids dos animais escolhidos, quando o lote tem dados individuais.
+  const [selected, setSelected] = useState<number[]>([])
+  const [detalhe, setDetalhe] = useState<RegistroDetalhe | null>(null)
+  useEffect(() => {
+    // Os animais do lote escolhido, para a seleção manual quando ele tem dados individuais.
+    if (!slug) return
+    let ativo = true
+    obterRegistro(propertyId, slug)
+      .then((registro) => ativo && setDetalhe(registro))
+      .catch(() => ativo && setDetalhe(null))
+    return () => {
+      ativo = false
+    }
+  }, [propertyId, slug])
   const [mode, setMode] = useState<'live' | 'carcass'>(
     editing && !editing.liveWeight ? 'carcass' : 'live',
   )
@@ -1059,8 +1072,13 @@ function RegisterSale({
     expenses,
   })
   const remaining = Math.max(0, headsBefore - quantity)
-  // RN32 automática: a API vincula os animais em estoque na ordem de cadastro.
-  const useAnimalData = false
+  // RN32: sem dados individuais a API vincula os primeiros em estoque, na ordem de cadastro;
+  // com dados individuais e venda parcial, o usuário escolhe os animais (RF06, A3).
+  const stock = detalhe?.id === record.slug ? detalhe.animais.filter((a) => a.situacao === 'em_estoque') : []
+  const stockHasData = stock.some(
+    (a) => a.nome || a.brinco || a.sexo || a.raca || a.cor || a.data_nascimento || a.pasto_id || a.observacao,
+  )
+  const useAnimalData = !editing && !individual && stockHasData && quantity < headsBefore
 
   const quantityError =
     !Number.isInteger(quantity) || quantity < 1
@@ -1111,14 +1129,14 @@ function RegisterSale({
     const heads = Math.min(quantity, next.balance)
     setSlug(nextSlug)
     setQuantity(heads)
-    setSelected(range(heads))
+    setSelected([])
     setLiveWeight(Math.round(heads * (next.avgWeightKg ?? 0)))
     setYieldRate(yieldOf(nextSlug))
     setDirty(true)
   }
   function changeQuantity(value: number) {
     setQuantity(value)
-    setSelected(range(Math.max(0, Math.min(value, 12))))
+    setSelected((atual) => atual.slice(0, Math.max(0, value)))
     setDirty(true)
   }
 
@@ -1139,6 +1157,7 @@ function RegisterSale({
         despesas_descricao: describedFees.map((fee) => fee.name.trim()).filter(Boolean).join(', ') || null,
         observacao: note.trim() || null,
         justificativa: correcting ? justification.trim() : null,
+        ...(useAnimalData ? { animais: selected } : {}),
       }
       const venda = editing
         ? await editarVenda(propertyId, editing.id, dados)
@@ -1148,7 +1167,7 @@ function RegisterSale({
       )
     } catch (erro) {
       setSaving(false)
-      if (erro instanceof ApiError && erro.campo && ['quantidade', 'data_venda'].includes(erro.campo)) {
+      if (erro instanceof ApiError && erro.campo && ['quantidade', 'data_venda', 'animais'].includes(erro.campo)) {
         onStep(1)
       }
       setSaveError(
@@ -1240,6 +1259,48 @@ function RegisterSale({
                 </span>
               </p>
             </div>
+          ) : useAnimalData ? (
+            <fieldset className="manual-selection">
+              <legend>
+                Animais desta venda · {selected.length} de {quantity}
+              </legend>
+              <p className="field-help">Este lote tem dados individuais: escolha quais animais saem.</p>
+              <ul>
+                {stock.map((animal) => {
+                  const checked = selected.includes(animal.id)
+                  return (
+                    <li key={animal.id}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={!checked && selected.length >= quantity}
+                          onChange={(event) => {
+                            setSelected(
+                              event.target.checked
+                                ? [...selected, animal.id]
+                                : selected.filter((id) => id !== animal.id),
+                            )
+                            setDirty(true)
+                          }}
+                        />
+                        <span>
+                          #{String(animal.ordem).padStart(2, '0')}
+                          {' · '}
+                          {animal.nome || (animal.brinco ? `Brinco ${animal.brinco}` : 'Sem identificação')}
+                          {animal.raca ? ` · ${animal.raca}` : ''}
+                        </span>
+                      </label>
+                    </li>
+                  )
+                })}
+              </ul>
+              {submitted && selectionError && (
+                <p className="field__error" role="alert">
+                  Escolha exatamente {quantity} {quantity === 1 ? 'animal' : 'animais'}.
+                </p>
+              )}
+            </fieldset>
           ) : (
             <div className="automatic-selection">
               <p>
@@ -1591,10 +1652,6 @@ function RegisterShell({
       </section>
     </div>
   )
-}
-
-function range(length: number) {
-  return Array.from({ length: Math.max(0, length) }, (_, index) => index + 1)
 }
 
 // ---------------------------------------------------------------------------
