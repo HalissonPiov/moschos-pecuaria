@@ -4,11 +4,11 @@
  * Rotas: /fazenda/:propriedadeId/rebanho/novo  e  /fazenda/:propriedadeId/rebanho/:registroId/editar
  * Parâmetros de URL:
  *   ?passo=1..4     passo do cadastro (na edição começa no 2; modo e quantidade não mudam).
- *                   O passo 3 traz as características livres (RF06, A3); documentos e anotações
- *                   (M4 e M5) continuam ocultos, e sem nenhum deles a revisão vira o passo 3.
+ *                   O passo 3 (documentos e anotações, M4 e M5) continua oculto, e sem ele a
+ *                   revisão vira o passo 3.
  *   ?modo=animal    começa o cadastro em "Um animal"
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   Beef,
@@ -16,16 +16,14 @@ import {
   FileImage,
   FileSpreadsheet,
   FileText,
-  Plus,
   Power,
   Trash2,
   Upload,
   Users,
-  X,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ApiError } from '@/shared/api/client'
-import type { DadosDoAnimalApi, OrigemRegistro, PastoApi, Sexo } from '@/shared/api/contracts'
+import type { DadosDoAnimalApi, DadosDoAnimalEditadoApi, OrigemRegistro, PastoApi, Sexo } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
 import { propertyNotFoundCopy, useActiveProperty } from '@/shared/routing/navigation'
 import AppShell from '@/shared/layout/AppShell'
@@ -34,12 +32,13 @@ import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import {
   alterarAtivo,
   cadastrarRegistro,
-  definirAtributos,
   editarAnimaisEmMassa,
+  editarAnimal,
   editarRegistro,
   excluirRegistro,
   type RegistroDetalhe,
 } from '@/features/herd/api'
+import BirthDateField from '@/features/herd/components/BirthDateField'
 import PastureSheet from '@/features/herd/components/PastureSheet'
 import { usePastos, useRegistro } from '@/features/herd/hooks'
 import {
@@ -50,7 +49,6 @@ import {
   padraoDecimal,
 } from '@/features/herd/model'
 
-type Attribute = { id: number; name: string; value: string }
 type Attachment = {
   id: number
   name: string
@@ -97,6 +95,15 @@ const emptyAnimal: AnimalFields = {
 }
 
 const breedOptions = ['Nelore', 'Cruzado', 'Angus x Nelore']
+
+/** Linha da lista "animal por animal" do cadastro de lote. */
+type AnimalRow = { uid: number; fields: AnimalFields }
+
+function animalHasData(a: AnimalFields) {
+  return Boolean(
+    a.nome.trim() || a.brinco.trim() || a.sexo || a.raca || a.cor || a.nascimento || a.peso.trim() || a.pasto || a.observacao.trim(),
+  )
+}
 
 export default function AnimalFormPage() {
   const location = useLocation()
@@ -152,10 +159,9 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
   const [params, setParams] = useSearchParams()
   const { id: propertyId, base } = useActiveProperty()
   const editing = Boolean(record)
-  const attributesOn = recursoLigado('caracteristicasDoLote')
   const documentsOn = recursoLigado('documentosDoLote')
   const notesOn = recursoLigado('anotacoesDoLote')
-  const detailsOn = attributesOn || documentsOn || notesOn
+  const detailsOn = documentsOn || notesOn
   const bulkOn = recursoLigado('edicaoDosAnimais')
   const pasturesOn = recursoLigado('pastos')
   const { carga: cargaPastos, recarregar: recarregarPastos } = usePastos(propertyId)
@@ -198,13 +204,10 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
   const [weight, setWeight] = useState('')
   const [animal, setAnimal] = useState<AnimalFields>(emptyAnimal)
   const [notes, setNotes] = useState('')
-  const [attributes, setAttributes] = useState<Attribute[]>(() =>
-    (record?.atributos ?? []).map((item, index) => ({
-      id: index + 1,
-      name: item.nome,
-      value: item.valor,
-    })),
-  )
+  const [observation, setObservation] = useState(record?.observacao ?? '')
+  const [dataMode, setDataMode] = useState<'todos' | 'cada'>('todos')
+  const [rows, setRows] = useState<AnimalRow[]>([])
+  const nextUid = useRef(1)
   const [bulk, setBulk] = useState({ pasto: '', raca: '', sexo: '' as '' | Sexo })
   const [files, setFiles] = useState<Attachment[]>([])
   const [submitted, setSubmitted] = useState(false)
@@ -218,6 +221,38 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
   }
 
   const noun = mode === 'lot' ? 'lote' : 'animal'
+  const perAnimal = !editing && mode === 'lot' && dataMode === 'cada'
+  const rowList: AnimalRow[] = Array.from(
+    { length: perAnimal ? Math.max(0, quantity) : 0 },
+    (_, index) => rows[index] ?? { uid: -(index + 1), fields: emptyAnimal },
+  )
+  function setRow(index: number, fields: AnimalFields) {
+    setRows(rowList.map((row, i) => (i === index ? { ...row, fields } : row)))
+  }
+  // Dá um id estável a cada linha assim que ela existe, para a edição não remontar o campo.
+  useEffect(() => {
+    if (perAnimal && rowList.some((row) => row.uid < 0)) {
+      setRows(rowList.map((row) => (row.uid < 0 ? { ...row, uid: nextUid.current++ } : row)))
+    }
+  })
+  function rowErrors(fields: AnimalFields, index: number) {
+    const brinco = fields.brinco.trim().toLowerCase()
+    const repetido = brinco
+      ? rowList.findIndex((other, i) => i !== index && other.fields.brinco.trim().toLowerCase() === brinco)
+      : -1
+    return {
+      tag: repetido >= 0 ? `Brinco repetido no animal #${String(repetido + 1).padStart(2, '0')}.` : undefined,
+      birth: fields.nascimento && fields.nascimento > today ? 'A data de nascimento não pode ser futura.' : undefined,
+      weight:
+        fields.peso && (!padraoDecimal.test(fields.peso.trim()) || Number(decimalParaApi(fields.peso)) <= 0)
+          ? 'Informe o peso em kg. Ex.: 320'
+          : undefined,
+    }
+  }
+  const rowsInvalid = rowList.some((row, index) => {
+    const erros = rowErrors(row.fields, index)
+    return Boolean(erros.tag || erros.birth || erros.weight)
+  })
   const futureDate = formationDate > today
   const quantityError =
     serverErrors.quantidade ??
@@ -254,12 +289,28 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
     !formationDate ||
     Boolean(acquisitionError) ||
     (!editing && Boolean(weightError)) ||
-    (!editing && mode === 'individual' && (Boolean(birthError) || Boolean(tagError)))
+    (!editing && mode === 'individual' && (Boolean(birthError) || Boolean(tagError))) ||
+    rowsInvalid
 
   function next2() {
     setSubmitted(true)
     if (step2Invalid) return
     setStep(afterData)
+  }
+
+  function animalEditPayload(a: AnimalFields): DadosDoAnimalEditadoApi {
+    return {
+      nome: a.nome.trim(),
+      brinco: a.brinco.trim(),
+      sexo: a.sexo || null,
+      raca: a.raca,
+      cor: a.cor.trim(),
+      data_nascimento: a.nascimento || null,
+      nascimento_estimado: Boolean(a.nascimento) && a.estimado,
+      peso_inicial_kg: a.peso.trim() ? decimalParaApi(a.peso) : null,
+      pasto_id: pasturesOn ? (pastoId(a.pasto) ?? null) : null,
+      observacao: a.observacao.trim(),
+    }
   }
 
   function animalPayload(): DadosDoAnimalApi {
@@ -287,6 +338,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
       data_formacao: formationDate,
       origem: origin,
       custo_aquisicao: origin === 'aquisicao' && acquisition ? decimalParaApi(acquisition) : '0.00',
+      ...(mode === 'lot' ? { observacao: observation.trim() } : {}),
     }
     setSaving(true)
     try {
@@ -296,12 +348,12 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
             ...dados,
             modo_registro: mode === 'lot' ? 'lote' : 'individual',
             quantidade: mode === 'lot' ? quantity : 1,
-            peso_inicial_kg: weightText ? decimalParaApi(weightText) : null,
+            peso_inicial_kg: weightText && !perAnimal ? decimalParaApi(weightText) : null,
             ...(mode === 'individual' ? { animal: animalPayload() } : {}),
           })
       const aviso = record ? 'editado' : mode === 'lot' ? 'lote' : 'animal'
-      // RF06: dados para todos os animais do lote e características, depois de salvar o registro.
-      const todos = bulkOn && !record && mode === 'lot'
+      // RF06: dados dos animais do lote, depois de salvar o registro.
+      const todos = bulkOn && !record && mode === 'lot' && !perAnimal
       const campos = {
         ...(bulk.raca ? { raca: bulk.raca } : {}),
         ...(bulk.sexo ? { sexo: bulk.sexo } : {}),
@@ -314,11 +366,15 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
             ...campos,
           })
         }
-        const itens = attributes
-          .map((item) => ({ nome: item.name.trim(), valor: item.value.trim() }))
-          .filter((item) => item.nome && item.valor)
-        if (attributesOn && (itens.length > 0 || (record && record.atributos.length > 0))) {
-          await definirAtributos(propertyId, saved.id, itens)
+        if (perAnimal) {
+          // Um animal por vez: os dados de cada linha vão para o animal de mesma ordem.
+          const criados = [...saved.animais].sort((a, b) => a.ordem - b.ordem)
+          for (let index = 0; index < rowList.length; index += 1) {
+            const alvo = criados[index]
+            if (alvo && animalHasData(rowList[index].fields)) {
+              await editarAnimal(propertyId, saved.id, alvo.id, animalEditPayload(rowList[index].fields))
+            }
+          }
         }
       } catch {
         // O registro já foi salvo: o usuário completa os dados na tela do lote.
@@ -582,6 +638,81 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                       </>
                     )}
                     {!editing && mode === 'lot' && (
+                      <div
+                        className="role-choices data-mode-choices"
+                        role="radiogroup"
+                        aria-label="Como preencher os dados dos animais"
+                      >
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={dataMode === 'todos'}
+                          className={dataMode === 'todos' ? 'active' : ''}
+                          onClick={() => setDataMode('todos')}
+                        >
+                          <Users aria-hidden="true" />
+                          <span>
+                            <strong>Os mesmos dados para todos</strong>
+                            <small>Peso, raça, sexo e pasto valem para o lote inteiro.</small>
+                          </span>
+                          <i aria-hidden="true">{dataMode === 'todos' && <Check />}</i>
+                        </button>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={dataMode === 'cada'}
+                          className={dataMode === 'cada' ? 'active' : ''}
+                          onClick={() => setDataMode('cada')}
+                        >
+                          <Beef aria-hidden="true" />
+                          <span>
+                            <strong>Dados de cada animal</strong>
+                            <small>Preencha um por um: brinco, nascimento, peso e mais.</small>
+                          </span>
+                          <i aria-hidden="true">{dataMode === 'cada' && <Check />}</i>
+                        </button>
+                      </div>
+                    )}
+                    {perAnimal && (
+                      <div className="animal-rows">
+                        <div className="animal-rows__head">
+                          <strong>Dados de cada animal</strong>
+                          <small>
+                            {quantity} animais, conforme a quantidade informada. Preencha só o que souber; o que ficar vazio pode ser completado depois.
+                          </small>
+                        </div>
+                        <div
+                          className="animal-rows__list"
+                          role="list"
+                          aria-label="Animais do lote"
+                                          tabIndex={0}
+                        >
+                          {rowList.map((row, index) => {
+                            const erros = rowErrors(row.fields, index)
+                            return (
+                              <div className="animal-row" role="listitem" key={row.uid}>
+                                <div className="animal-row__title">
+                                  <strong>Animal #{String(index + 1).padStart(2, '0')}</strong>
+                                </div>
+                                <IndividualFields
+                                  compact
+                                  value={row.fields}
+                                  onChange={(next) => setRow(index, next)}
+                                  today={today}
+                                  weightError={erros.weight}
+                                  birthError={erros.birth}
+                                  tagError={erros.tag}
+                                  pasturesOn={pasturesOn}
+                                  pastureOptions={pastureOptions}
+                                  onManagePastures={() => setPastosAbertos(true)}
+                                />
+                              </div>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {!editing && mode === 'lot' && !perAnimal && (
                       <>
                         <Field
                           label="Peso médio inicial (opcional)"
@@ -626,6 +757,18 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         )}
                       </>
                     )}
+                    {mode === 'lot' && (
+                      <label className="textarea-field lot-observation">
+                        <span>Observações (opcional)</span>
+                        <textarea
+                          maxLength={1000}
+                          rows={4}
+                          value={observation}
+                          onChange={(event) => setObservation(event.target.value)}
+                        />
+                        <small aria-live="polite">{observation.length}/1000 caracteres</small>
+                      </label>
+                    )}
                     {!editing && mode === 'individual' && (
                       <IndividualFields
                         value={animal}
@@ -667,67 +810,10 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                     <div className="form-section__heading">
                       <span>03</span>
                       <div>
-                        <h2>Características, documentos e anotações</h2>
+                        <h2>Documentos e anotações</h2>
                         <p>Informações opcionais do {noun}.</p>
                       </div>
                     </div>
-                    {attributesOn && (
-                    <div className="attribute-list">
-                      {attributes.map((attribute) => (
-                        <div className="attribute-row" key={attribute.id}>
-                          <label>
-                            <span>Nome</span>
-                            <input
-                              list="attribute-suggestions"
-                              value={attribute.name}
-                              placeholder="Ex.: Marca"
-                              onChange={(event) =>
-                                setAttributes(
-                                  attributes.map((item) =>
-                                    item.id === attribute.id ? { ...item, name: event.target.value } : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <label>
-                            <span>Valor</span>
-                            <input
-                              value={attribute.value}
-                              placeholder="Ex.: FB 24"
-                              onChange={(event) =>
-                                setAttributes(
-                                  attributes.map((item) =>
-                                    item.id === attribute.id ? { ...item, value: event.target.value } : item,
-                                  ),
-                                )
-                              }
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => setAttributes(attributes.filter((item) => item.id !== attribute.id))}
-                            aria-label={`Remover característica ${attribute.name || 'sem nome'}`}
-                          >
-                            <X aria-hidden="true" />
-                          </button>
-                        </div>
-                      ))}
-                      <datalist id="attribute-suggestions">
-                        <option value="Marca" />
-                        <option value="Cor predominante" />
-                        <option value="Linhagem" />
-                      </datalist>
-                      <Button
-                        variant="secondary"
-                        icon={<Plus />}
-                        onClick={() => setAttributes([...attributes, { id: Date.now(), name: '', value: '' }])}
-                      >
-                        Adicionar característica
-                      </Button>
-                    </div>
-                    )}
                     {documentsOn && (
                     <>
                     <button
@@ -822,6 +908,14 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                           {origin === 'aquisicao' && acquisition ? ` · R$ ${acquisition}` : ''}
                         </dd>
                       </div>
+                      {perAnimal && (
+                        <div>
+                          <dt>Dados dos animais</dt>
+                          <dd>
+                            {rowList.filter((row) => animalHasData(row.fields)).length} de {quantity} preenchidos
+                          </dd>
+                        </div>
+                      )}
                       <div>
                         <dt>Quantidade</dt>
                         <dd>
@@ -976,6 +1070,7 @@ function IndividualFields({
   pasturesOn,
   pastureOptions,
   onManagePastures,
+  compact = false,
 }: {
   value: AnimalFields
   onChange: (value: AnimalFields) => void
@@ -986,15 +1081,18 @@ function IndividualFields({
   pasturesOn: boolean
   pastureOptions: string[]
   onManagePastures: () => void
+  compact?: boolean
 }) {
   const set = <K extends keyof AnimalFields>(key: K, next: AnimalFields[K]) =>
     onChange({ ...value, [key]: next })
   return (
-    <div className="individual-fields">
-      <div>
-        <strong>Dados do animal (opcionais)</strong>
-        <small>Nenhum destes campos entra nos cálculos.</small>
-      </div>
+    <div className={compact ? 'individual-fields individual-fields--compact' : 'individual-fields'}>
+      {!compact && (
+        <div>
+          <strong>Dados do animal (opcionais)</strong>
+          <small>Nenhum destes campos entra nos cálculos.</small>
+        </div>
+      )}
       <div className="form-grid">
         <Field label="Nome" maxLength={80} value={value.nome} onChange={(e) => set('nome', e.target.value)} />
         <Field
@@ -1015,23 +1113,12 @@ function IndividualFields({
         </label>
         <SelectField label="Raça" options={breedOptions} value={value.raca} onChange={(raca) => set('raca', raca)} />
         <Field label="Cor" maxLength={40} value={value.cor} onChange={(e) => set('cor', e.target.value)} />
-        <Field
-          label="Data de nascimento"
-          type="date"
-          max={today}
-          value={value.nascimento}
-          onChange={(e) => set('nascimento', e.target.value)}
+        <BirthDateField
+          value={{ data: value.nascimento, estimado: value.estimado }}
+          onChange={(next) => onChange({ ...value, nascimento: next.data, estimado: next.estimado })}
+          today={today}
           error={birthError}
         />
-        <label className="approximate-check">
-          <input
-            type="checkbox"
-            checked={value.estimado}
-            disabled={!value.nascimento}
-            onChange={(e) => set('estimado', e.target.checked)}
-          />
-          Data aproximada
-        </label>
         <Field
           label="Peso inicial"
           inputMode="decimal"
@@ -1052,12 +1139,12 @@ function IndividualFields({
       <label className="textarea-field">
         <span>Observação</span>
         <textarea
-          maxLength={200}
-          rows={3}
+          maxLength={1000}
+          rows={4}
           value={value.observacao}
           onChange={(e) => set('observacao', e.target.value)}
         />
-        <small aria-live="polite">{value.observacao.length}/200 caracteres</small>
+        <small aria-live="polite">{value.observacao.length}/1000 caracteres</small>
       </label>
     </div>
   )
