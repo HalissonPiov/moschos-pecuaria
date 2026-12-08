@@ -14,6 +14,7 @@ from app.api.schemas.auth import (
     SessaoOut,
     UsuarioOut,
 )
+from app.application.demo.fazenda_de_teste import agendar_no_cadastro, criar_no_cadastro
 from app.application.identity.casos_de_uso import (
     CredenciaisInvalidas,
     EmailJaCadastrado,
@@ -68,7 +69,9 @@ def _abrir_sessao(response: Response, usuario: Usuario) -> SessaoOut:
     status_code=status.HTTP_201_CREATED,
     summary="Cria a conta e já abre a sessão",
 )
-def register(dados: CadastroIn, response: Response, db: DbSession) -> SessaoOut:
+def register(
+    dados: CadastroIn, response: Response, segundo_plano: BackgroundTasks, db: DbSession
+) -> SessaoOut:
     try:
         usuario = cadastrar_usuario(db, dados.nome, dados.email, dados.senha)
     except EmailJaCadastrado:
@@ -76,6 +79,9 @@ def register(dados: CadastroIn, response: Response, db: DbSession) -> SessaoOut:
             status_code=status.HTTP_409_CONFLICT,
             detail="Já existe uma conta com este e-mail. Entre ou use outro e-mail.",
         ) from None
+    if get_settings().fazenda_de_teste_no_cadastro:
+        agendar_no_cadastro(usuario.id)
+        segundo_plano.add_task(criar_no_cadastro, usuario.id)
     return _abrir_sessao(response, usuario)
 
 

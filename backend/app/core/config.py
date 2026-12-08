@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     # Fuso das datas de negócio ("hoje"): o produtor está no Brasil (app/core/datas.py).
     fuso_horario: str = "America/Sao_Paulo"
+    # Cada conta nova recebe a sua cópia da fazenda de teste (app/application/demo).
+    fazenda_de_teste_no_cadastro: bool = False
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

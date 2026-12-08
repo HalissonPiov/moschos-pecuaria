@@ -8,11 +8,13 @@ from app.api.deps import CurrentMembership, CurrentUser, DbSession, Storage
 from app.api.erros import executar
 from app.api.schemas.properties import (
     DadosDaPropriedadeIn,
+    FazendaDeTesteOut,
     NovaPropriedadeIn,
     ParametrosIn,
     PropriedadeCriadaOut,
     PropriedadeOut,
 )
+from app.application.demo.fazenda_de_teste import em_criacao
 from app.application.properties.casos_de_uso import (
     DadosDaPropriedade,
     NovaPropriedade,
@@ -35,6 +37,15 @@ router = APIRouter(prefix="/properties")
 @router.get("", summary="Lista as propriedades ativas do usuário")
 def list_properties(usuario: CurrentUser, db: DbSession) -> list[PropriedadeOut]:
     return [PropriedadeOut.de(membro) for membro in listar_propriedades(db, usuario.id)]
+
+
+@router.get(
+    "/fazenda-de-teste",
+    summary="Diz se a fazenda de teste da conta ainda está sendo criada",
+)
+def test_farm_status(usuario: CurrentUser) -> FazendaDeTesteOut:
+    # Antes de "/{property_id}": senão o texto cairia na rota do id.
+    return FazendaDeTesteOut(criando=em_criacao(usuario.id))
 
 
 @router.post(

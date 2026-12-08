@@ -16,6 +16,10 @@ def _texto(tamanho: int) -> StringConstraints:
 UF = Literal[UFS]  # type: ignore[valid-type]
 
 
+class FazendaDeTesteOut(BaseModel):
+    criando: bool
+
+
 class ParametrosIn(BaseModel):
     """A2: parâmetros da propriedade (RN13, RN18, RN27)."""
 

@@ -27,6 +27,8 @@ services:
       UPLOAD_DIR: /app/uploads
       # Endereço do app nos links dos e-mails de recuperação de senha.
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}
+      # Cada conta nova recebe a sua cópia da fazenda de teste.
+      FAZENDA_DE_TESTE_NO_CADASTRO: ${FAZENDA_DE_TESTE_NO_CADASTRO:-true}
     volumes:
       - fotos-notas:/app/uploads
     depends_on:
