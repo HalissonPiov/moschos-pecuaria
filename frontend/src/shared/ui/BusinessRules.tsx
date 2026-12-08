@@ -273,6 +273,137 @@ export function ReferenceQuote({
   )
 }
 
+type QuoteHelpTopic = 'quote' | 'cost' | 'breakEven' | 'status'
+
+type QuoteHelp = {
+  name: string
+  summary: string
+  steps: { title: string; text: string }[]
+  example: string
+  note?: string
+}
+
+/** Explicações do comparativo com a cotação (RF27, RN24, RN25, RN28): texto claro e um exemplo. */
+const QUOTE_HELP: Record<QuoteHelpTopic, QuoteHelp> = {
+  quote: {
+    name: 'Cotação de referência',
+    summary:
+      'É o preço da arroba no mercado hoje. Usamos a cotação mais recente que você registrou em Mercado, para a praça configurada na propriedade.',
+    steps: [
+      {
+        title: 'Você registra',
+        text: 'Em Mercado, informe o preço da arroba da sua região, por exemplo o boi gordo em Minas Gerais.',
+      },
+      {
+        title: 'Usamos a mais recente',
+        text: `A última cotação registrada vira a referência dos comparativos. Com mais de ${QUOTE_STALE_DAYS} dias, avisamos que ela pode estar desatualizada.`,
+      },
+      {
+        title: 'Comparamos com o seu custo',
+        text: 'O valor fica ao lado do ponto de equilíbrio para mostrar se vender agora compensa.',
+      },
+    ],
+    example:
+      'Hoje você registrou a arroba de Minas Gerais a R$ 310,00. Esse é o valor de referência de todos os seus lotes, até você registrar outro.',
+  },
+  cost: {
+    name: 'Custo por arroba',
+    summary:
+      'É quanto o lote custou, em média, para cada arroba que ainda tem no pasto. Conta só o que ainda não saiu com vendas.',
+    steps: [
+      {
+        title: 'Pegamos o custo do saldo',
+        text: 'O custo acumulado (aquisição e custos confirmados) menos o que já saiu com as vendas.',
+      },
+      {
+        title: 'Estimamos as arrobas',
+        text: 'Peso atual dos animais (última pesagem ou peso inicial) × rendimento de carcaça ÷ 15. O padrão é 50%.',
+      },
+      { title: 'Dividimos um pelo outro', text: 'Custo do saldo ÷ arrobas estimadas.' },
+    ],
+    example:
+      'Lote de 10 bois, R$ 40.000,00 de custo e 480 kg cada. São 4.800 kg × 50% = 2.400 kg de carcaça ÷ 15 = 160 @. Então R$ 40.000,00 ÷ 160 @ = R$ 250,00 por arroba.',
+  },
+  breakEven: {
+    name: 'Ponto de equilíbrio do saldo',
+    summary:
+      'É o menor preço de arroba que você pode aceitar sem ter prejuízo sobre os custos diretos do lote.',
+    steps: [
+      {
+        title: 'Partimos do custo por arroba',
+        text: 'É o mesmo valor do quadro ao lado.',
+      },
+      {
+        title: 'Somamos as despesas de venda',
+        text: 'Frete, comissão e taxas por arroba. O saldo ainda não foi vendido, então essas despesas não entram aqui: o equilíbrio do saldo é igual ao custo por arroba. Na venda registrada, elas entram.',
+      },
+    ],
+    example:
+      'O custo por arroba é R$ 250,00. Ao vender, você paga R$ 800,00 de frete e comissão pelas 160 @ (R$ 5,00 por @). O equilíbrio dessa venda sobe para R$ 255,00: abaixo disso, você perde dinheiro.',
+  },
+  status: {
+    name: 'Cotação contra o ponto de equilíbrio',
+    summary:
+      'Compara a cotação de referência com o seu ponto de equilíbrio. A diferença é a folga, por arroba, que o mercado paga sobre o seu custo.',
+    steps: [
+      {
+        title: 'Calculamos a diferença',
+        text: 'Cotação de referência menos o ponto de equilíbrio do saldo.',
+      },
+      {
+        title: 'Mostramos o resultado',
+        text: 'Acima: vender hoje dá lucro sobre os custos diretos. Abaixo: vender hoje dá prejuízo. Igual: não há lucro nem prejuízo.',
+      },
+    ],
+    example:
+      'Cotação de R$ 310,00 e equilíbrio de R$ 250,00: a cotação está R$ 60,00 / @ acima. Com 160 @ no saldo, a folga estimada é de R$ 9.600,00 (60 × 160). Se a cotação fosse R$ 230,00, ficaria R$ 20,00 / @ abaixo, um prejuízo de R$ 3.200,00.',
+    note: 'A comparação considera só os custos ligados ao lote. Custos gerais da propriedade ainda não entram.',
+  },
+}
+
+export function QuoteHelpContent({ topic }: { topic: QuoteHelpTopic }) {
+  const help = QUOTE_HELP[topic]
+  return (
+    <div className="calculation-help">
+      <h3>{help.name}</h3>
+      <p>{help.summary}</p>
+      <ol>
+        {help.steps.map((step, index) => (
+          <li key={step.title}>
+            <span>{index + 1}</span>
+            <div>
+              <strong>{step.title}</strong>
+              <p>{step.text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <div className="help-example">
+        <strong>Exemplo prático</strong>
+        <p>{help.example}</p>
+      </div>
+      {help.note ? (
+        <div className="help-note">
+          <AlertTriangle /> {help.note}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function QuoteHelpButton({ label, onOpen }: { label: string; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className="icon-button quote-help-button"
+      aria-label={`Como calculamos: ${label}`}
+      onClick={onOpen}
+    >
+      <CircleHelp aria-hidden="true" />
+    </button>
+  )
+}
+
 export function QuoteComparison({
   costPerArroba,
   breakEven,
@@ -287,6 +418,7 @@ export function QuoteComparison({
   quoteValue?: number
   breakEvenLabel?: string
 }) {
+  const [helpTopic, setHelpTopic] = useState<QuoteHelpTopic | null>(null)
   const cost = record ? record.costPerArroba : costPerArroba
   const even = record ? record.breakEven : breakEven
   if (cost == null || even == null) return null
@@ -294,39 +426,55 @@ export function QuoteComparison({
   const tone = difference < 0 ? 'loss' : difference > 0 ? 'gain' : 'even'
   const Icon = tone === 'loss' ? AlertTriangle : tone === 'gain' ? TrendingUp : CircleDot
   return (
-    <section className="quote-comparison" aria-label="Comparativo com a cotação de referência">
-      <div>
-        <span>Cotação de referência</span>
-        <strong>{money(quoteValue)} / @</strong>
-      </div>
-      <div>
-        <span>Custo por arroba</span>
-        <strong>{money(cost)} / @</strong>
-      </div>
-      <div>
-        <span>{breakEvenLabel}</span>
-        <strong>{money(even)} / @</strong>
-      </div>
-      <div className={`quote-${tone}`}>
-        <Icon aria-hidden="true" />
-        <span>
-          <strong>
-            {tone === 'loss'
-              ? `${money(Math.abs(difference))} / @ abaixo`
-              : tone === 'gain'
-                ? `${money(difference)} / @ acima`
-                : 'Empatada'}
-          </strong>
-          <small>
-            {tone === 'loss'
-              ? `A cotação está ${money(Math.abs(difference))} / @ abaixo do seu ponto de equilíbrio. Vender agora dá prejuízo.`
-              : tone === 'gain'
-                ? `A cotação está ${money(difference)} / @ acima do seu ponto de equilíbrio.`
-                : 'A cotação está igual ao seu ponto de equilíbrio. Vender agora não dá lucro.'}
-          </small>
-        </span>
-      </div>
-    </section>
+    <>
+      <section className="quote-comparison" aria-label="Comparativo com a cotação de referência">
+        <div>
+          <span>
+            Cotação de referência
+            <QuoteHelpButton label="Cotação de referência" onOpen={() => setHelpTopic('quote')} />
+          </span>
+          <strong>{money(quoteValue)} / @</strong>
+        </div>
+        <div>
+          <span>
+            Custo por arroba
+            <QuoteHelpButton label="Custo por arroba" onOpen={() => setHelpTopic('cost')} />
+          </span>
+          <strong>{money(cost)} / @</strong>
+        </div>
+        <div>
+          <span>
+            {breakEvenLabel}
+            <QuoteHelpButton label={breakEvenLabel} onOpen={() => setHelpTopic('breakEven')} />
+          </span>
+          <strong>{money(even)} / @</strong>
+        </div>
+        <div className={`quote-${tone}`}>
+          <Icon aria-hidden="true" />
+          <span>
+            <strong>
+              {tone === 'loss'
+                ? `${money(Math.abs(difference))} / @ abaixo`
+                : tone === 'gain'
+                  ? `${money(difference)} / @ acima`
+                  : 'Empatada'}
+            </strong>
+            <small>
+              {tone === 'loss'
+                ? `A cotação está ${money(Math.abs(difference))} / @ abaixo do seu ponto de equilíbrio. Vender agora dá prejuízo.`
+                : tone === 'gain'
+                  ? `A cotação está ${money(difference)} / @ acima do seu ponto de equilíbrio.`
+                  : 'A cotação está igual ao seu ponto de equilíbrio. Vender agora não dá lucro.'}
+            </small>
+          </span>
+          <QuoteHelpButton label="status da cotação" onOpen={() => setHelpTopic('status')} />
+        </div>
+      </section>
+    {/* Fora da seção: as regras de `.quote-comparison > div` pintariam o fundo do modal. */}
+    <Modal open={helpTopic !== null} onClose={() => setHelpTopic(null)} title="Como calculamos">
+      {helpTopic ? <QuoteHelpContent topic={helpTopic} /> : null}
+    </Modal>
+    </>
   )
 }
 

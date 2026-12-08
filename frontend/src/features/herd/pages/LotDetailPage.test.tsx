@@ -673,3 +673,20 @@ describe("Detalhe do lote: correções com justificativa (A13: RN05)", () => {
     expect(screen.queryByRole("heading", { name: "Correções com justificativa" })).not.toBeInTheDocument();
   });
 });
+
+describe("Detalhe do lote: ajuda do comparativo com a cotação", () => {
+  it.each([
+    ["Cotação de referência", "É o preço da arroba no mercado hoje."],
+    ["Custo por arroba", "É quanto o lote custou, em média, para cada arroba"],
+    ["Ponto de equilíbrio do saldo", "É o menor preço de arroba que você pode aceitar"],
+    ["status da cotação", "Compara a cotação de referência com o seu ponto de equilíbrio."],
+  ])("o botão de %s abre o Como calculamos com texto e exemplo", async (rotulo, texto) => {
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24");
+
+    await user.click(await screen.findByRole("button", { name: `Como calculamos: ${rotulo}` }));
+
+    const dialogo = within(await screen.findByRole("dialog", { name: "Como calculamos" }));
+    expect(dialogo.getByText(new RegExp(texto.replace(/[()]/g, "\\$&")))).toBeInTheDocument();
+    expect(dialogo.getByText("Exemplo prático")).toBeInTheDocument();
+  });
+});
