@@ -370,9 +370,28 @@ ul.member-list {
 .manual-history .quote-period button.active {
   color: var(--navy);
 }
-.registered-quote-chart svg {
+/* O gráfico é filho direto de .manual-history: sem isto herdava a grade das linhas da lista. */
+.manual-history > div.registered-quote-chart.registered-quote-chart {
+  border-top: 0;
+  display: block;
+  min-height: 0;
+  padding: 15px;
+}
+.registered-quote-chart > svg {
+  display: block;
   height: auto;
-  max-height: 220px;
+  margin: 0 auto;
+  /* O desenho tem 760 de largura: acima disso o texto cresceria junto. */
+  max-width: 760px;
+  width: 100%;
+}
+.quote-history__legend li svg {
+  flex: none;
+  height: 12px;
+  width: 34px;
+}
+.quote-history__legend li {
+  white-space: nowrap;
 }
 .quote-history__grid line {
   stroke: var(--line);
