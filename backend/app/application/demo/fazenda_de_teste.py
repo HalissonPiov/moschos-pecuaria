@@ -1,24 +1,15 @@
 """Fazenda de teste: "Fazenda da Baixada (Dados Fictícios para Teste)".
 
-Cada conta nova recebe a sua própria cópia, criada em segundo plano logo após o cadastro, quando
-FAZENDA_DE_TESTE_NO_CADASTRO está ligada. Assim quem entra pela primeira vez já vê todas as telas
-com dados, e o que fizer na fazenda de teste não afeta outra conta (RNF05).
+Monta a fazenda chamando os endpoints da própria API em processo, então valem as mesmas regras
+de negócio do uso normal. As datas são relativas ao dia da montagem: a fazenda tem cerca de um
+ano de histórico, vendas, custos pagos e a pagar, previstos e cotações.
 
-Os dados passam pelos endpoints da própria API, chamados em processo, então valem as mesmas
-regras de negócio do uso normal. As datas são relativas ao dia da criação: a fazenda tem cerca
-de um ano de histórico, vendas, custos pagos e a pagar, previstos e cotações.
-
-Também pode ser criada para uma conta existente, a partir de backend/:
-
-    python -m app.application.demo.fazenda_de_teste --email voce@exemplo.com
+São umas 300 chamadas: com pouca CPU (Render gratuita) leva minutos. Por isso a fazenda é montada
+uma vez só, como modelo, e cada conta nova recebe uma cópia dele (app/application/demo/modelo.py).
 """
 
-import argparse
 import json
-import logging
 import struct
-import sys
-import threading
 import zlib
 from contextvars import ContextVar
 from datetime import date, timedelta
@@ -26,16 +17,9 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select
-from sqlalchemy.engine import make_url
 
-from app.core.config import get_settings
 from app.core.datas import hoje
 from app.core.security import criar_token
-from app.infrastructure.database.models import Propriedade, Usuario, UsuarioPropriedade
-from app.infrastructure.database.session import SessionLocal
-
-log = logging.getLogger("moschos.fazenda_de_teste")
 
 NOME_DA_FAZENDA = "Fazenda da Baixada (Dados Fictícios para Teste)"
 _hoje: ContextVar[date] = ContextVar("hoje_da_fazenda_de_teste")
@@ -114,26 +98,6 @@ class Api:
     def patch(self, caminho: str, corpo: Any) -> Any:
         r = self.cliente.patch(self.base + caminho, json=corpo, headers=self.cabecalhos)
         return self._checar(r, "PATCH", caminho)
-
-
-def preparar(email: str) -> int:
-    """Confere o usuário e que a fazenda ainda não existe para ele. Devolve o id do usuário."""
-    with SessionLocal() as db:
-        usuario = db.scalar(select(Usuario).where(func.lower(Usuario.email) == email.lower()))
-        if usuario is None:
-            sys.exit(f"Nenhuma conta com o e-mail {email} neste banco. Cadastre-se no app antes.")
-        ja_existe = db.scalar(
-            select(Propriedade.id)
-            .join(UsuarioPropriedade, UsuarioPropriedade.propriedade_id == Propriedade.id)
-            .where(
-                UsuarioPropriedade.usuario_id == usuario.id,
-                Propriedade.nome == NOME_DA_FAZENDA,
-                Propriedade.ativa.is_(True),
-            )
-        )
-        if ja_existe:
-            sys.exit(f"A conta já tem a fazenda de teste (id {ja_existe}). Nada foi criado.")
-        return usuario.id
 
 
 def criar_fazenda(api: Api) -> dict[str, Any]:
@@ -782,58 +746,3 @@ def criar_fazenda_de_teste(usuario_id: int) -> int:
     criar_notas(api, rebanho, cat)
     criar_vendas(api, rebanho)
     return fazenda["id"]
-
-
-# Contas com a fazenda de teste sendo montada, para a tela mostrar a espera. Fica na memória do
-# processo: a API roda num processo só (Render gratuita). Se ele reiniciar no meio, a marca some.
-_em_criacao: set[int] = set()
-_trava = threading.Lock()
-
-
-def agendar_no_cadastro(usuario_id: int) -> None:
-    """Marca a conta antes da resposta do cadastro, para a primeira consulta já ver a espera."""
-    with _trava:
-        _em_criacao.add(usuario_id)
-
-
-def em_criacao(usuario_id: int) -> bool:
-    with _trava:
-        return usuario_id in _em_criacao
-
-
-def criar_no_cadastro(usuario_id: int) -> None:
-    """Tarefa em segundo plano do cadastro: a falha é registrada e não afeta a conta."""
-    try:
-        fazenda_id = criar_fazenda_de_teste(usuario_id)
-    except Exception:
-        log.exception("Falha ao criar a fazenda de teste do usuário %s.", usuario_id)
-    else:
-        log.info("Fazenda de teste %s criada para o usuário %s.", fazenda_id, usuario_id)
-    finally:
-        with _trava:
-            _em_criacao.discard(usuario_id)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    parser.add_argument(
-        "--email", required=True, help="E-mail da conta que será a proprietária da fazenda."
-    )
-    args = parser.parse_args()
-
-    config = get_settings()
-    destino = make_url(config.database_url)
-    print(f"Banco: {destino.host}/{destino.database} · fotos: {config.photo_storage}")
-
-    usuario_id = preparar(args.email)
-    try:
-        fazenda_id = criar_fazenda_de_teste(usuario_id)
-    except FalhaNaFazendaDeTeste as erro:
-        sys.exit(f"Falhou: {erro}")
-    print(f"Pronto: {NOME_DA_FAZENDA} (id {fazenda_id}) criada para {args.email}.")
-
-
-if __name__ == "__main__":
-    main()

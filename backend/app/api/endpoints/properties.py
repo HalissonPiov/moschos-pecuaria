@@ -14,7 +14,7 @@ from app.api.schemas.properties import (
     PropriedadeCriadaOut,
     PropriedadeOut,
 )
-from app.application.demo.fazenda_de_teste import em_criacao
+from app.application.demo.modelo import em_criacao
 from app.application.properties.casos_de_uso import (
     DadosDaPropriedade,
     NovaPropriedade,

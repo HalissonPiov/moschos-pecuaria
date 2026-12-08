@@ -14,7 +14,7 @@ from app.api.schemas.auth import (
     SessaoOut,
     UsuarioOut,
 )
-from app.application.demo.fazenda_de_teste import agendar_no_cadastro, criar_no_cadastro
+from app.application.demo.modelo import agendar_no_cadastro, criar_no_cadastro
 from app.application.identity.casos_de_uso import (
     CredenciaisInvalidas,
     EmailJaCadastrado,
