@@ -6,6 +6,7 @@
  * Oculto até o pacote: "Simular venda" (A10). A evolução do custo mensal não tem requisito.
  * Parâmetro de URL: ?nova=<n> mostra o aviso de propriedade recém-cadastrada.
  */
+import { CowIcon } from '@/features/herd/components/CattleIcons'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
@@ -587,7 +588,7 @@ export default function DashboardPage() {
                 <ArrowRight />
               </button>
               <button onClick={() => navigate(`${base}/rebanho/novo`)}>
-                <Beef />
+                <CowIcon />
                 <span>
                   <strong>Novo lote</strong>
                   <small>Comece um novo acompanhamento</small>

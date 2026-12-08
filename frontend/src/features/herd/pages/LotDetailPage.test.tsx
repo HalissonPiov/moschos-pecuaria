@@ -223,7 +223,7 @@ describe("Detalhe do lote: cotação de referência (pacote 8: RF27, RN27, RN28)
 });
 
 describe("Detalhe do lote: abas e partes de outros pacotes", () => {
-  it("lote tem as sete abas; uma aba desconhecida abre a Visão geral", async () => {
+  it("lote tem as seis abas; uma aba desconhecida abre a Visão geral", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=pesagens");
 
     expect(abas()).toEqual([
@@ -233,7 +233,6 @@ describe("Detalhe do lote: abas e partes de outros pacotes", () => {
       "Painel",
       "Vendas",
       "Movimentações",
-      "Histórico",
     ]);
     expect(screen.getByRole("tab", { name: "Visão geral" })).toHaveAttribute("aria-selected", "true");
   });
@@ -241,7 +240,7 @@ describe("Detalhe do lote: abas e partes de outros pacotes", () => {
   it("animal individual não tem a aba Animais", async () => {
     await abrir("boi-047", "Boi 047", "?aba=animais");
 
-    expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas", "Movimentações", "Histórico"]);
+    expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas", "Movimentações"]);
   });
 
   it("mostra as observações e a atividade recente, sem características livres nem documentos", async () => {
@@ -501,8 +500,8 @@ describe("Detalhe do lote: movimentações e histórico (A4: RF07)", () => {
     await abrirMovimentacoes("lote-descarte-22", "Lote Descarte 22");
 
     expect(listarMovimentacoes).toHaveBeenCalledWith("baixada", "lote-descarte-22");
-    expect(await screen.findByText("Formação do lote · 5 animais")).toBeInTheDocument();
-    expect(screen.getByText("Baixa por descarte")).toBeInTheDocument();
+    expect(await screen.findByText("Lote formado com 5 animais")).toBeInTheDocument();
+    expect(screen.getByText("Baixa por descarte · 5 animais")).toBeInTheDocument();
     expect(screen.getByText(/lançado por Ana Batista/)).toBeInTheDocument();
   });
 
@@ -625,7 +624,7 @@ describe("Detalhe do lote: movimentações e histórico (A4: RF07)", () => {
   });
 
   it("o histórico reúne formação, baixa e status vindos da API, com filtro por tipo", async () => {
-    const { user } = await abrir("lote-descarte-22", "Lote Descarte 22", "?aba=historico");
+    const { user } = await abrir("lote-descarte-22", "Lote Descarte 22", "?aba=movimentacoes");
 
     expect(await screen.findByText("Lote formado com 5 animais")).toBeInTheDocument();
     expect(screen.getByText("Baixa por descarte · 5 animais")).toBeInTheDocument();

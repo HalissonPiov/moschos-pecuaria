@@ -3,7 +3,7 @@
  *
  * Rota: /fazenda/:propriedadeId/rebanho/:registroId
  * Parâmetros de URL (abrem direto por link):
- *   ?aba=geral | animais | custos | painel | vendas | movimentacoes | historico
+ *   ?aba=geral | animais | custos | painel | vendas | movimentacoes (o histórico fica dentro dela)
  *        Na v1.0 aparecem Visão geral e Animais (4). Custos (5), Painel e Vendas (7),
  *        Movimentações e Histórico (A4) ficam ocultas até o pacote delas (recursos.ts).
  *   ?salvo=lote | animal | editado   aviso de quem acabou de salvar o registro
@@ -53,7 +53,7 @@ import {
 } from '@/shared/ui/BusinessRules'
 import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
-import { History, useHistorico, type HistoryEvent } from '@/features/herd/components/LotHistory'
+import { useHistorico, type HistoryEvent } from '@/features/herd/components/LotHistory'
 import LotCorrections from '@/features/herd/components/LotCorrections'
 import { alterarAtivo, alterarSituacao, type RegistroDetalhe } from '@/features/herd/api'
 import { usePastos, useRegistro } from '@/features/herd/hooks'
@@ -78,12 +78,11 @@ const allTabs = [
   ['painel', 'Painel'],
   ['vendas', 'Vendas'],
   ['movimentacoes', 'Movimentações'],
-  ['historico', 'Histórico'],
 ] as const
 
 /** Abas visíveis na v1.0: cada uma aparece quando o pacote dela é integrado. */
 function tabOn(key: (typeof allTabs)[number][0]) {
-  if (key === 'movimentacoes' || key === 'historico') return recursoLigado('movimentacoes')
+  if (key === 'movimentacoes') return recursoLigado('movimentacoes')
   return true
 }
 
@@ -178,7 +177,9 @@ function LotDetail({
   const individual = record.kind === 'Individual'
   const noun = individual ? 'animal' : 'lote'
   const tabs = allTabs.filter(([key]) => tabOn(key) && !(individual && key === 'animais'))
-  const requested = params.get('aba') || 'geral'
+  const abaPedida = params.get('aba') || 'geral'
+  // O histórico virou parte das Movimentações: links antigos continuam funcionando.
+  const requested = abaPedida === 'historico' ? 'movimentacoes' : abaPedida
   const tab = tabs.some(([key]) => key === requested) ? requested : 'geral'
   const historico = useHistorico(propertyId, registro, recursoLigado('movimentacoes'))
   const eventos = historico.estado === 'pronto' ? historico.eventos : []
@@ -449,9 +450,14 @@ function LotDetail({
             />
           )}
           {tab === 'movimentacoes' && (
-            <LotMovements key={record.slug} registro={registro} record={record} onChange={onChange} />
+            <LotMovements
+              key={record.slug}
+              registro={registro}
+              record={record}
+              historico={historico}
+              onChange={onChange}
+            />
           )}
-          {tab === 'historico' && <History individual={individual} carga={historico} />}
         </motion.div>
 
         {(canBuy || canSell) && (
@@ -696,7 +702,7 @@ function Overview({
               <span className="eyebrow">ATIVIDADE RECENTE</span>
               <h2>Últimos acontecimentos</h2>
             </div>
-            <button type="button" className="text-link" onClick={() => onTab('historico')}>
+            <button type="button" className="text-link" onClick={() => onTab('movimentacoes')}>
               Ver histórico
             </button>
           </div>

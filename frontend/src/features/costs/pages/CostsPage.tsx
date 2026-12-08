@@ -29,6 +29,7 @@ import {
   CircleHelp,
   Edit3,
   FileText,
+  Filter,
   Info,
   Lock,
   MoreHorizontal,
@@ -1080,16 +1081,20 @@ function FilterSelect({
   value,
   onChange,
   options,
+  icon,
 }: {
   label: string
+  /** Quando informado, o filtro aparece só como ícone (o nome fica no tooltip e para leitores de tela). */
+  icon?: ReactNode
   value: string
   onChange: (value: string | null) => void
   options: (readonly [string, string])[]
 }) {
   return (
-    <label className={`filter-chip ${value ? 'active' : ''}`}>
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange(event.target.value || null)}>
+    <label className={`filter-chip ${value ? 'active' : ''} ${icon ? 'filter-chip--icon' : ''}`} title={label}>
+      {icon}
+      <span className={icon ? 'sr-only' : undefined}>{label}</span>
+      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value || null)}>
         <option value="">Todos</option>
         {options.map(([optionValue, optionLabel]) => (
           <option key={optionValue} value={optionValue}>
@@ -1483,6 +1488,7 @@ function ReceiptsTab({
         </div>
         <FilterSelect
           label="Pagamento dos lançamentos"
+          icon={<WalletCards aria-hidden="true" />}
           value={situation}
           onChange={(value) => setParam('situacao', value)}
           options={[
@@ -2396,7 +2402,7 @@ function PayablesTab({ entries, onPay }: { entries: Entry[]; onPay: (id: string)
         </div>
       </section>
       <p className="payable-note">
-        <Info aria-hidden="true" /> Já está no custo do lote; aqui é só para não esquecer de pagar.
+        <Info aria-hidden="true" /> Já está no custo do lote: aqui é só para não esquecer de pagar.
       </p>
       <div className="payable-groups">
         {groups.map(([title, list]) => (
@@ -2577,9 +2583,10 @@ function ProjectionTab({ propertyId }: { propertyId: string }) {
             </button>
           ))}
         </div>
-        <label className="filter-chip">
+        <label className={`filter-chip filter-chip--icon ${lot ? 'active' : ''}`} title="Filtrar por lote">
+          <Filter aria-hidden="true" />
           <span className="sr-only">Lote</span>
-          <select value={lot} onChange={(event) => update({ lote: event.target.value })}>
+          <select aria-label="Lote" value={lot} onChange={(event) => update({ lote: event.target.value })}>
             <option value="">Todos os lotes</option>
             {lots.map((record) => (
               <option key={record.id} value={record.id}>

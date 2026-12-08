@@ -733,3 +733,23 @@
   font-size: 13px;
   line-height: 1.5;
 }
+.timeline__action {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--green-dark);
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 700;
+  gap: 5px;
+  justify-self: start;
+  margin-top: -14px;
+  min-height: 32px;
+  padding: 0;
+}
+.timeline__action svg {
+  width: 14px;
+}
+.movements-tab .full-panel {
+  margin-top: 16px;
+}

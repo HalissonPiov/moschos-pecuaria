@@ -37,6 +37,8 @@ export type HistoryEvent = {
   text: string
   icon: typeof Wheat
   badge?: string
+  /** Id da baixa que ainda pode ser estornada. */
+  estornavel?: number
 }
 
 type Dados = {
@@ -96,6 +98,7 @@ export function montarEventos(registro: RegistroDetalhe, dados: Dados): HistoryE
           : 'Custo mantido no lote') + autor,
       icon: ArrowDownLeft,
       badge: mov.estornada_em ? 'Estornada' : undefined,
+      estornavel: mov.estornada_em ? undefined : mov.id,
     })
     if (mov.estornada_em) {
       add({
@@ -255,7 +258,16 @@ function diasAte(iso: string, hoje: string) {
   return Math.round((new Date(`${hoje}T12:00:00`).getTime() - new Date(`${iso}T12:00:00`).getTime()) / 86400000)
 }
 
-export function History({ individual, carga }: { individual: boolean; carga: Carga }) {
+export function History({
+  individual,
+  carga,
+  onEstornar,
+}: {
+  individual: boolean
+  carga: Carga
+  /** Quando informado, as baixas ativas ganham o botão "Estornar baixa". */
+  onEstornar?: (movimentacaoId: number) => void
+}) {
   const [params, setParams] = useSearchParams()
   const filter = params.get('tipo') || 'Todos'
   const period = params.get('periodo') || 'Todo o período'
@@ -321,7 +333,7 @@ export function History({ individual, carga }: { individual: boolean; carga: Car
         />
       ) : (
         <ol className="timeline">
-          {events.map(({ id, date, title, text, icon: Icon, badge }) => (
+          {events.map(({ id, date, title, text, icon: Icon, badge, estornavel }) => (
             <li key={id} className={badge === 'Estornada' ? 'is-reversed' : ''}>
               <time>{date}</time>
               <span aria-hidden="true">
@@ -345,6 +357,12 @@ export function History({ individual, carga }: { individual: boolean; carga: Car
                 </strong>
                 <small>{text}</small>
               </p>
+              {onEstornar && estornavel !== undefined && (
+                <button type="button" className="timeline__action" onClick={() => onEstornar(estornavel)}>
+                  <RotateCcw aria-hidden="true" />
+                  Estornar baixa
+                </button>
+              )}
             </li>
           ))}
         </ol>

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import {
   BarChart3,
-  Beef,
   Building2,
   Camera,
   ChevronDown,
@@ -19,6 +18,7 @@ import { Brand, Button } from '@/shared/ui/UI'
 import { useActiveProperty } from '@/shared/routing/navigation'
 import type { PropertyId, PropertyInfo } from '@/shared/demo/data'
 import { useSair } from '@/features/auth/session'
+import { CowIcon } from '@/features/herd/components/CattleIcons'
 import { Toast } from '@/shared/ui/UI'
 
 const BRAND_MARK = '/assets/mochos-marca-verde.png'
@@ -74,7 +74,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const accountRef = useRef<HTMLDivElement>(null)
   const navItems = [
     { to: `${base}/resumo`, label: 'Resumo', icon: BarChart3 },
-    { to: `${base}/rebanho`, label: 'Rebanho', icon: Beef },
+    { to: `${base}/rebanho`, label: 'Rebanho', icon: CowIcon },
     { to: `${base}/custos`, label: 'Custos', icon: ReceiptText },
     { to: `${base}/vendas`, label: 'Vendas', icon: ShoppingBag },
     { to: `${base}/mercado`, label: 'Mercado', icon: Store },

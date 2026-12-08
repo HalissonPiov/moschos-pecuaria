@@ -619,3 +619,113 @@ button.projection-column:focus-visible {
 .category-manager > div > .button:last-child {
   min-width: 112px;
 }
+
+/* Projeção e Notas: tamanhos de texto no padrão do restante do sistema (mínimo de 12 px). */
+.projection-hero p,
+.period-switch button,
+.projection-column strong,
+.projection-legend,
+.projection-explanation p,
+.recurring-list > div > span,
+.recurring-list b {
+  font-size: 13px;
+}
+.projection-column small,
+.projection-explanation small,
+.recurring-list small,
+.support-copy {
+  font-size: 12px;
+}
+.projection-explanation p {
+  line-height: 1.5;
+}
+.projection-hero h2 {
+  font-size: 48px;
+}
+.gallery-toolbar p {
+  font-size: 14px;
+}
+.gallery-actions .filter-chip {
+  font-size: 13px;
+}
+.receipt-card__image > span {
+  font-size: 12px;
+}
+.receipt-card__body p strong,
+.receipt-card__body b {
+  font-size: 14px;
+}
+.receipt-card__body small {
+  font-size: 12px;
+}
+.receipt-card__body {
+  min-height: 92px;
+}
+
+/* Compra salva: mais ar entre o texto, o resumo e os botões. */
+.purchase-success > p {
+  margin: 4px 0 0;
+}
+.success-summary {
+  margin: 32px 0 0;
+}
+.success-actions {
+  gap: 14px;
+  margin-top: 36px;
+}
+.success-summary small {
+  font-size: 12px;
+}
+.success-summary strong {
+  font-size: 13px;
+}
+
+/* Filtros só com ícone: círculo de 44 px com o ícone no centro (o select transparente cobre o botão). */
+.filter-chip.filter-chip--icon {
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+  width: 44px;
+}
+.filter-chip--icon svg {
+  margin: 0;
+  width: 20px;
+}
+
+/* Atalhos do dia a dia, no Resumo: cartões maiores e com mais destaque. */
+.quick-actions .quick-actions__buttons {
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+}
+.quick-actions .quick-actions__buttons button {
+  background: var(--paper);
+  border-radius: var(--radius-xl);
+  gap: 16px;
+  min-height: 104px;
+  padding: 20px 24px;
+}
+.quick-actions .quick-actions__buttons button > svg:first-child {
+  background: var(--green-soft);
+  border-radius: 50%;
+  box-sizing: content-box;
+  height: 28px;
+  padding: 11px;
+  width: 28px;
+}
+.quick-actions .quick-actions__buttons button > svg:last-child {
+  width: 22px;
+}
+.quick-actions .quick-actions__buttons strong {
+  font-size: 18px;
+}
+.quick-actions .quick-actions__buttons small {
+  font-size: 14px;
+  overflow: visible;
+  white-space: normal;
+}
+@media (max-width: 700px) {
+  .quick-actions .quick-actions__buttons button {
+    min-height: 88px;
+    padding: 14px 16px;
+  }
+}
