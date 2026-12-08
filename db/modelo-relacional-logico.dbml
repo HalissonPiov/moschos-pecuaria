@@ -247,8 +247,10 @@ Table movimentacao_estoque {
   data_movimentacao date [not null]
   quantidade integer [not null, note: 'maior que zero']
   custo_aquisicao numeric(12,2) [not null, default: 0, note: 'apenas para entradas']
+  custo_perdido numeric(12,2) [not null, default: 0, note: 'só baixa por morte: custo médio por cabeça × cabeças que morreram; recalculado com o custo alocado (ADR 0004, A4)']
   observacao varchar(200)
   estornada_em timestamptz [note: 'estorno de baixa (RN34, A1): devolve os animais ao estoque. Entrada não é estornável no MVP']
+  criado_por integer [ref: > usuario.id, note: 'quem lançou a movimentação (A4)']
   criado_em timestamptz [not null, default: `now()`]
 
   indexes {
@@ -259,6 +261,8 @@ Table movimentacao_estoque {
     `tipo IN ('entrada', 'baixa_morte', 'baixa_descarte')` [name: 'ck_movimentacao_tipo']
     `quantidade > 0` [name: 'ck_movimentacao_quantidade']
     `custo_aquisicao >= 0` [name: 'ck_movimentacao_custo_aquisicao']
+    `custo_perdido >= 0` [name: 'ck_movimentacao_custo_perdido']
+    `tipo = 'baixa_morte' OR custo_perdido = 0` [name: 'ck_movimentacao_perda_so_morte']
     `tipo = 'entrada' OR custo_aquisicao = 0` [name: 'ck_movimentacao_custo_so_entrada']
   }
 

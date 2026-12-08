@@ -39,7 +39,7 @@ def test_tabelas_do_modelo(engine: Engine) -> None:
 
 def test_chaves_estrangeiras(engine: Engine) -> None:
     sql = "SELECT count(*) FROM pg_constraint WHERE contype = 'f' AND connamespace = 'public'::regnamespace"
-    assert _contar(engine, sql) == 40
+    assert _contar(engine, sql) == 41
 
 
 def test_checks_tem_os_nomes_do_dbml(engine: Engine) -> None:
@@ -55,7 +55,7 @@ def test_checks_tem_os_nomes_do_dbml(engine: Engine) -> None:
             )
         )
 
-    assert len(checks_banco) == 40
+    assert len(checks_banco) == 42
     assert checks_banco == checks_dbml
 
 

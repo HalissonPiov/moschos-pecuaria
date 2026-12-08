@@ -78,6 +78,8 @@
 | # | Problema | Como foi aplicado | Situação |
 | --- | --- | --- | --- |
 | A1 | Não havia como estornar uma baixa (RN34). | Coluna `estornada_em timestamptz` em movimentacao_estoque. O estorno da baixa limpa `animal.movimentacao_baixa_id`. A entrada não é estornável no MVP (ver seção 5). | Aplicado |
+| A1b | Faltava saber quem lançou a entrada ou a baixa (histórico do lote, A4). | Coluna `criado_por integer` (FK para usuario, nula) em movimentacao_estoque; migration 0007. | Aplicado |
+| A1c | A baixa por morte é prejuízo real e precisava de um valor explícito (A4). | Coluna `custo_perdido numeric(12,2)` em movimentacao_estoque, só para baixa por morte, recalculada com o custo alocado (ADR 0004); 2 CHECKs; migration 0008. | Aplicado |
 | A2 | Não havia como inativar uma propriedade (RN37). | Coluna `ativa boolean not null default true` em propriedade. | Aplicado |
 | A3 | O status do produtor se perdia no estorno: "Parcialmente vendido" sobrescrevia "Pronto para venda". | A coluna `status` virou `situacao_producao`, com apenas `em_producao` ou `pronto_para_venda`. "Parcialmente vendido" e "Vendido" são calculados (regra abaixo). O índice passou a usar a nova coluna. | Aplicado |
 | A4 | O banco aceitava animal de uma propriedade ligado a lote de outra. | `UNIQUE (id, propriedade_id)` em registro_estoque (nome `uq_registro_estoque_id_propriedade`) e FK composta `animal (registro_estoque_id, propriedade_id)`. A FK simples do animal para propriedade foi retirada, porque a composta já a garante. | Aplicado |
