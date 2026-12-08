@@ -14,28 +14,21 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   Beef,
-  CalendarClock,
   Camera,
   CheckCircle2,
-  CircleDot,
   Edit3,
   FileImage,
   FileSpreadsheet,
   FileText,
-  Filter,
   LockKeyhole,
   MoreHorizontal,
   Power,
   RotateCcw,
   Scale,
-  SkipForward,
   Trash2,
   TrendingDown,
   TrendingUp,
-  Wheat,
 } from 'lucide-react'
 import GrassIcon from '@/features/herd/components/GrassIcon'
 import { motion } from 'motion/react'
@@ -43,15 +36,11 @@ import AppShell from '@/shared/layout/AppShell'
 import { Button, Modal, StateView, Toast } from '@/shared/ui/UI'
 import {
   DEFAULT_YIELD,
-  TODAY,
-  daysBetween,
   decimal,
   money,
   referenceQuote,
-  salesForRecord,
   type LivestockRecord,
 } from '@/shared/demo/data'
-import { useCorrections } from '@/shared/demo/corrections'
 import { ApiError } from '@/shared/api/client'
 import type { AnimalApi, CustoApi, VendaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
@@ -67,6 +56,7 @@ import {
 } from '@/shared/ui/BusinessRules'
 import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
+import { History, useHistorico, type HistoryEvent } from '@/features/herd/components/LotHistory'
 import LotCorrections from '@/features/herd/components/LotCorrections'
 import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } from '@/features/herd/api'
 import { usePastos, useRegistro } from '@/features/herd/hooks'
@@ -111,7 +101,6 @@ const savedMessages: Record<string, (registro: RegistroDetalhe) => string> = {
 /** Oferta de comprador da referência, usada no bloco de ofertas da aba Vendas. */
 const lotOffer = { buyer: 'Frigorífico União', price: 312, date: '12/11/2026' }
 
-const sortKey = (date: string) => date.split('/').reverse().join('')
 
 export default function LotDetailPage() {
   const navigate = useNavigate()
@@ -215,7 +204,8 @@ function LotDetail({
   const requested = params.get('aba') || 'geral'
   const tab = tabs.some(([key]) => key === requested) ? requested : 'geral'
   const linked = registro.tem_vinculos
-  const sales = salesForRecord(record.slug)
+  const historico = useHistorico(propertyId, registro, recursoLigado('movimentacoes'))
+  const eventos = historico.estado === 'pronto' ? historico.eventos : []
   const canSell = record.balance > 0 && !record.inactive && !record.locked
   const canBuy = record.balance > 0 && !record.inactive && !record.locked
 
@@ -500,7 +490,13 @@ function LotDetail({
           transition={{ duration: 0.22 }}
         >
           {tab === 'geral' && (
-            <Overview onTab={changeTab} record={record} registro={registro} referencia={referencia} />
+            <Overview
+              onTab={changeTab}
+              record={record}
+              registro={registro}
+              referencia={referencia}
+              eventos={eventos}
+            />
           )}
           {tab === 'custos' && (
             <Costs
@@ -539,8 +535,10 @@ function LotDetail({
               onOffers={() => navigate(`${base}/vendas?aba=ofertas&lote=${record.slug}`)}
             />
           )}
-          {tab === 'movimentacoes' && <LotMovements key={record.slug} record={record} />}
-          {tab === 'historico' && <History record={record} />}
+          {tab === 'movimentacoes' && (
+            <LotMovements key={record.slug} registro={registro} record={record} onChange={onChange} />
+          )}
+          {tab === 'historico' && <History individual={individual} carga={historico} />}
         </motion.div>
 
         {(canBuy || canSell) && (
@@ -648,12 +646,14 @@ function Overview({
   record,
   registro,
   referencia,
+  eventos,
 }: {
   onTab: (tab: string) => void
   record: LivestockRecord
   registro: RegistroDetalhe
   /** RN27; undefined enquanto carrega. */
   referencia: Referencia | undefined
+  eventos: HistoryEvent[]
 }) {
   const individual = record.kind === 'Individual'
   const animal: AnimalApi | undefined = individual ? registro.animais[0] : undefined
@@ -661,7 +661,7 @@ function Overview({
   const lines = [...record.costsByCategory].sort((a, b) =>
     a.kind === b.kind ? b.value - a.value : a.kind === 'aquisicao' ? -1 : 1,
   )
-  const events = useHistoryEvents(record).slice(0, 3)
+  const events = eventos.slice(0, 3)
   const age = individual ? idade(animal?.data_nascimento ?? null) : idadeMedia(registro)
   const weight = record.avgWeightKg
   return (
@@ -1002,6 +1002,15 @@ function LotPanel({
         </strong>
         <p>{record.hasSale ? 'Saiu com os animais vendidos' : 'Nenhuma venda ainda'}</p>
       </section>
+      {(record.deathLoss ?? 0) > 0 && (
+        <section className="detail-panel">
+          <span className="eyebrow">PERDA POR MORTES</span>
+          <strong className="loss-value">
+            <i>R$</i> {decimal(record.deathLoss ?? 0)}
+          </strong>
+          <p>Custo das cabeças que morreram. Segue no lote e entra no custo das que ficaram.</p>
+        </section>
+      )}
       <section className="detail-panel">
         <span className="eyebrow">CUSTO DO SALDO</span>
         <strong>
@@ -1261,231 +1270,5 @@ function Sales({
         </section>
       )}
     </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Histórico
-// ---------------------------------------------------------------------------
-
-type HistoryEvent = {
-  id: string
-  type: string
-  date: string
-  title: string
-  text: string
-  icon: typeof Wheat
-  badge?: string
-}
-
-function useHistoryEvents(record: LivestockRecord): HistoryEvent[] {
-  const corrections = useCorrections(record.slug)
-  const individual = record.kind === 'Individual'
-  const events: HistoryEvent[] = []
-  if (record.original > 0) {
-    events.push({
-      id: 'formacao',
-      type: 'Entradas',
-      date: record.formationDate,
-      title: individual ? 'Animal cadastrado' : `Lote formado com ${record.original} animais`,
-      text:
-        (record.acquisitionCost ? `Aquisição ${money(record.acquisitionCost)} · ` : '') +
-        'lançado por João Batista',
-      icon: ArrowUpRight,
-    })
-  }
-  // Custos e notas entram no Histórico com o A4, a partir da API.
-  for (const sale of salesForRecord(record.slug)) {
-    events.push({
-      id: sale.id,
-      type: 'Vendas',
-      date: sale.date,
-      title: `Venda de ${sale.heads} animais · ${sale.buyer}`,
-      text: `Margem líquida sobre custos diretos: ${sale.netMargin >= 0 ? '+' : '−'} ${money(Math.abs(sale.netMargin))} · lançado por ${sale.author}`,
-      icon: TrendingUp,
-    })
-    events.push({
-      id: `${sale.id}-status`,
-      type: 'Status',
-      date: sale.date,
-      title: 'Status alterado automaticamente',
-      text: sale.closesRecord
-        ? 'Vendido: o saldo chegou a zero com a venda'
-        : `Parcialmente vendido após a venda de ${sale.heads} animais`,
-      icon: CircleDot,
-    })
-  }
-  record.writeOffs.forEach((writeOff, index) => {
-    events.push({
-      id: `baixa-${index}`,
-      type: 'Baixas',
-      date: writeOff.date,
-      title: `Baixa por ${writeOff.type.toLowerCase()} · ${writeOff.heads} animais`,
-      text: 'Custo mantido no lote · lançado por Ana Batista',
-      icon: ArrowDownLeft,
-    })
-  })
-  if (record.status === 'Encerrado' && record.writeOffs.length) {
-    events.push({
-      id: 'status-encerrado',
-      type: 'Status',
-      date: record.writeOffs[record.writeOffs.length - 1].date,
-      title: 'Status alterado automaticamente',
-      text: 'Encerrado: todos os animais saíram por baixa, sem venda',
-      icon: CircleDot,
-    })
-  }
-  if (record.status === 'Pronto para venda') {
-    events.push({
-      id: 'status-pronto',
-      type: 'Status',
-      date: '01/11/2026',
-      title: 'Marcado como pronto para venda',
-      text: 'Alterado por João Batista',
-      icon: CircleDot,
-    })
-  }
-  if (record.slug === 'lote-safra-24') {
-    events.push(
-      {
-        id: 'safra-baixa',
-        type: 'Baixas',
-        date: '22/09/2026',
-        title: 'Baixa por morte · 1 animal',
-        text: 'Lançada por Ana Batista · estornada em 18/11/2026',
-        icon: ArrowDownLeft,
-        badge: 'Estornada',
-      },
-      {
-        id: 'safra-estorno',
-        type: 'Estornos',
-        date: '18/11/2026',
-        title: 'Baixa de 22/09/2026 estornada',
-        text: 'Animal #14 voltou ao saldo · por João Batista',
-        icon: RotateCcw,
-      },
-      {
-        id: 'safra-pulado',
-        type: 'Previstos',
-        date: '05/10/2026',
-        title: 'Ração mensal · previsto de 05/10/2026 pulado',
-        text: 'Recorrência mensal · não entrou no custo · por João Batista',
-        icon: SkipForward,
-        badge: 'Pulado',
-      },
-    )
-  }
-  for (const correction of corrections) {
-    events.push({
-      id: correction.id,
-      type: 'Correções',
-      date: correction.date,
-      title: `Correção com justificativa · ${correction.target}`,
-      text: `Antes: ${correction.before} · Depois: ${correction.after} · “${correction.reason}” · por ${correction.author}`,
-      icon: Edit3,
-      badge: 'Correção',
-    })
-  }
-  return events.sort((a, b) => sortKey(b.date).localeCompare(sortKey(a.date)))
-}
-
-const historyTypes = [
-  'Todos',
-  'Custos',
-  'Notas',
-  'Vendas',
-  'Entradas',
-  'Baixas',
-  'Estornos',
-  'Previstos',
-  'Status',
-  'Correções',
-]
-
-function History({ record }: { record: LivestockRecord }) {
-  const [params, setParams] = useSearchParams()
-  const filter = params.get('tipo') || 'Todos'
-  const period = params.get('periodo') || 'Todo o período'
-  const events = useHistoryEvents(record).filter(
-    (event) =>
-      (filter === 'Todos' || event.type === filter) &&
-      (period === 'Todo o período' ||
-        (period === 'Últimos 30 dias'
-          ? daysBetween(event.date) <= 30
-          : event.date.slice(-4) === TODAY.slice(-4))),
-  )
-  function set(key: string, value: string, fallback: string) {
-    const next = new URLSearchParams(params)
-    if (value === fallback) next.delete(key)
-    else next.set(key, value)
-    setParams(next)
-  }
-  return (
-    <section className="detail-panel full-panel">
-      <div className="history-toolbar">
-        <div>
-          <span className="eyebrow">TUDO EM ORDEM</span>
-          <h2>Histórico do {record.kind === 'Individual' ? 'animal' : 'lote'}</h2>
-        </div>
-        <label>
-          <Filter aria-hidden="true" />
-          Tipo
-          <select value={filter} onChange={(event) => set('tipo', event.target.value, 'Todos')}>
-            {historyTypes.map((type) => (
-              <option key={type}>{type}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <CalendarClock aria-hidden="true" />
-          Período
-          <select
-            value={period}
-            onChange={(event) => set('periodo', event.target.value, 'Todo o período')}
-          >
-            <option>Todo o período</option>
-            <option>Últimos 30 dias</option>
-            <option>Este ano</option>
-          </select>
-        </label>
-      </div>
-      {events.length === 0 ? (
-        <StateView
-          type="empty"
-          title="Nada neste filtro"
-          text="Mude o tipo ou o período para ver outros acontecimentos."
-          actionLabel=""
-        />
-      ) : (
-        <ol className="timeline">
-          {events.map(({ id, date, title, text, icon: Icon, badge }) => (
-            <li key={id} className={badge === 'Estornada' ? 'is-reversed' : ''}>
-              <time>{date}</time>
-              <span aria-hidden="true">
-                <Icon />
-              </span>
-              <p>
-                <strong>
-                  {title}
-                  {badge && (
-                    <em className={`rb-history-badge rb-history-badge--${badge.toLowerCase()}`}>
-                      {badge === 'Pulado' ? (
-                        <SkipForward aria-hidden="true" />
-                      ) : badge === 'Estornada' ? (
-                        <RotateCcw aria-hidden="true" />
-                      ) : (
-                        <Edit3 aria-hidden="true" />
-                      )}
-                      {badge}
-                    </em>
-                  )}
-                </strong>
-                <small>{text}</small>
-              </p>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
   )
 }

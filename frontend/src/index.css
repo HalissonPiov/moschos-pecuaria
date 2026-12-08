@@ -10534,3 +10534,6 @@ button:disabled {
   overflow-wrap: anywhere;
   resize: vertical;
 }
+.detail-panel strong.loss-value {
+  color: var(--danger, #a3392b);
+}
