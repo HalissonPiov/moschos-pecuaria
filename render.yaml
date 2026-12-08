@@ -24,6 +24,17 @@ services:
       # Endereço do front-end, sem barra no final. Com os rewrites a API é chamada na mesma
       # origem, mas a origem fica liberada por segurança.
       - key: FRONTEND_ORIGINS
+        value: https://moschos-pecuaria.onrender.com
+      # Endereço do app nos links dos e-mails de recuperação de senha (RF02).
+      - key: PUBLIC_URL
+        value: https://moschos-pecuaria.onrender.com
+      # Envio de e-mail pelo Brevo (HTTPS; o plano gratuito da Render bloqueia SMTP).
+      # Preencha no painel. SMTP_FROM deve ser um remetente validado no Brevo, ex.:
+      # Mo$chos Pecuária <seu.email@gmail.com>. Com e-mail gratuito, o Brevo troca o remetente
+      # por um endereço dele (brevosend.com).
+      - key: BREVO_API_KEY
+        sync: false
+      - key: SMTP_FROM
         sync: false
 
   - type: web
