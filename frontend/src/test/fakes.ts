@@ -28,6 +28,8 @@ import type {
   NovaVendaApi,
   NovaBaixaApi,
   NovaEntradaApi,
+  NovaPesagemApi,
+  PesagemApi,
   SimulacaoApi,
   VendaApi,
   CotacaoApi,
@@ -183,6 +185,7 @@ function animaisDemo(record: LivestockRecord): AnimalApi[] {
       data_nascimento: animal.birthDate || null,
       nascimento_estimado: animal.approximateDate,
       peso_inicial_kg: animal.initialWeight === null ? null : animal.initialWeight.toFixed(2),
+      peso_atual_kg: animal.currentWeight === null ? null : animal.currentWeight.toFixed(2),
       pasto_id: null,
       observacao: animal.note || null,
       situacao: situacaoDaApi[animal.situation],
@@ -199,6 +202,7 @@ function animaisDemo(record: LivestockRecord): AnimalApi[] {
     data_nascimento: null,
     nascimento_estimado: false,
     peso_inicial_kg: null,
+    peso_atual_kg: null,
     pasto_id: null,
     observacao: null,
     situacao: indice < record.balance ? "em_estoque" : situacao === "em_estoque" ? "vendido" : situacao,
@@ -349,6 +353,20 @@ export function fakeHerdApi() {
     })),
     excluirRegistro: vi.fn(async () => undefined),
     editarAnimal: vi.fn(async (propriedadeId: string, registroId: string) =>
+      registroDemo(propriedadeId, registroId),
+    ),
+    listarPesagens: vi.fn(
+      async (): Promise<PesagemApi[]> => [
+        { id: 1, data_pesagem: "2026-02-15", peso_kg: "418.00", observacao: "Pesagem após manejo." },
+        { id: 2, data_pesagem: "2026-06-18", peso_kg: "452.00", observacao: null },
+        { id: 3, data_pesagem: "2026-11-05", peso_kg: "472.00", observacao: "Última pesagem." },
+      ],
+    ),
+    registrarPesagem: vi.fn(
+      async (propriedadeId: string, registroId: string, _animalId: number, _dados: NovaPesagemApi) =>
+        registroDemo(propriedadeId, registroId),
+    ),
+    excluirPesagem: vi.fn(async (propriedadeId: string, registroId: string) =>
       registroDemo(propriedadeId, registroId),
     ),
     editarAnimaisEmMassa: vi.fn(async (propriedadeId: string, registroId: string) =>

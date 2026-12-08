@@ -7,10 +7,13 @@ import {
   editarAnimaisEmMassa,
   editarAnimal,
   estornarMovimentacao,
+  excluirPesagem,
+  listarPesagens,
   listarMovimentacoes,
   obterRegistro,
   registrarBaixa,
   registrarEntrada,
+  registrarPesagem,
 } from "@/features/herd/api";
 import { listarCustos } from "@/features/costs/api";
 import { listarCorrecoes, listarVendas } from "@/features/sales/api";
@@ -348,7 +351,7 @@ describe("Detalhe do lote: aba Animais (RN01, RN06)", () => {
     expect(tabela.getByText("Fortuna")).toBeInTheDocument();
   });
 
-  it("com seleção, pasto e edição do animal (A3), sem pesagens (C1)", async () => {
+  it("com seleção, pasto e edição do animal (A3)", async () => {
     await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
 
     expect(screen.getAllByRole("checkbox", { name: /selecionar/i }).length).toBeGreaterThan(0);
@@ -357,7 +360,6 @@ describe("Detalhe do lote: aba Animais (RN01, RN06)", () => {
     expect(dialogo.getByLabelText("Brinco (opcional)")).toBeEnabled();
     expect(dialogo.getByRole("button", { name: "Salvar dados do animal" })).toBeInTheDocument();
     expect(dialogo.getByLabelText("Pasto")).toBeInTheDocument();
-    expect(dialogo.queryByRole("region", { name: "Pesagens" })).not.toBeInTheDocument();
   });
 
   it("editar selecionados aplica só os campos preenchidos aos animais escolhidos (A3)", async () => {
@@ -415,19 +417,76 @@ describe("Detalhe do lote: edição dos animais e pesagens (A3 e C1, quando liga
     expect(brinco).toHaveAccessibleDescription(/brinco 471 já está em uso pelo animal #02/i);
   });
 
-  it("pesagens do animal aparecem e uma nova pode ser registrada", async () => {
+  it("pesagens do animal vêm da API e uma nova é gravada com data, peso e observação", async () => {
     const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
 
     const detalhe = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
     const pesagens = within(detalhe.getByRole("region", { name: "Pesagens" }));
+    expect(await pesagens.findByText("18/06/2026")).toBeInTheDocument();
     await user.click(pesagens.getByRole("button", { name: "Registrar pesagem" }));
     const modal = within(await screen.findByRole("dialog", { name: "Registrar pesagem" }));
-    await user.type(modal.getByLabelText("Peso"), "490");
+    await user.type(modal.getByLabelText("Peso"), "490,5");
+    await user.type(modal.getByLabelText("Observação (opcional)"), "Após o pasto");
     await user.click(modal.getByRole("button", { name: "Registrar pesagem" }));
 
     expect(
       await screen.findByText("Pesagem registrada. O peso atual foi atualizado."),
     ).toBeInTheDocument();
+    expect(registrarPesagem).toHaveBeenCalledWith(
+      expect.any(String),
+      "lote-safra-24",
+      expect.any(Number),
+      { data_pesagem: hojeIso(), peso_kg: "490.5", observacao: "Após o pasto" },
+    );
+  });
+
+  it("peso zero é recusado antes de ir à API", async () => {
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
+
+    const detalhe = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
+    await user.click(
+      within(detalhe.getByRole("region", { name: "Pesagens" })).getByRole("button", {
+        name: "Registrar pesagem",
+      }),
+    );
+    const modal = within(await screen.findByRole("dialog", { name: "Registrar pesagem" }));
+    await user.type(modal.getByLabelText("Peso"), "0");
+    await user.click(modal.getByRole("button", { name: "Registrar pesagem" }));
+
+    expect(modal.getByText("Informe um peso maior que zero, em kg.")).toBeInTheDocument();
+    expect(registrarPesagem).not.toHaveBeenCalled();
+  });
+
+  it("recusa da API aparece no modal e a pesagem não é registrada", async () => {
+    vi.mocked(registrarPesagem).mockRejectedValueOnce(
+      new ApiError("A data da pesagem não pode ser futura.", 422),
+    );
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
+
+    const detalhe = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
+    await user.click(
+      within(detalhe.getByRole("region", { name: "Pesagens" })).getByRole("button", {
+        name: "Registrar pesagem",
+      }),
+    );
+    const modal = within(await screen.findByRole("dialog", { name: "Registrar pesagem" }));
+    await user.type(modal.getByLabelText("Peso"), "490");
+    await user.click(modal.getByRole("button", { name: "Registrar pesagem" }));
+
+    expect(await modal.findByRole("alert")).toHaveTextContent("A data da pesagem não pode ser futura.");
+    expect(screen.queryByText("Pesagem registrada. O peso atual foi atualizado.")).not.toBeInTheDocument();
+  });
+
+  it("exclui uma pesagem e recarrega a lista", async () => {
+    const { user } = await abrir("lote-safra-24", "Lote Safra 24", "?aba=animais&animal=01");
+
+    const detalhe = within(await screen.findByRole("dialog", { name: "#01 · Estrela" }));
+    const pesagens = within(detalhe.getByRole("region", { name: "Pesagens" }));
+    await user.click(await pesagens.findByRole("button", { name: "Excluir a pesagem de 18/06/2026" }));
+
+    expect(await screen.findByText("Pesagem excluída. O peso atual foi atualizado.")).toBeInTheDocument();
+    expect(excluirPesagem).toHaveBeenCalledWith(expect.any(String), "lote-safra-24", expect.any(Number), 2);
+    await waitFor(() => expect(listarPesagens).toHaveBeenCalledTimes(2));
   });
 });
 

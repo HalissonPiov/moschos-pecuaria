@@ -4608,8 +4608,25 @@ button:disabled {
   display: grid;
   font-size: 10px;
   gap: 9px;
-  grid-template-columns: 90px 65px 1fr;
+  grid-template-columns: 90px 65px 1fr auto;
   min-height: 46px;
+}
+.weighing-remove {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  display: grid;
+  min-height: 32px;
+  min-width: 32px;
+  place-items: center;
+}
+.weighing-remove svg {
+  height: 16px;
+  width: 16px;
+}
+.weighing-remove:hover {
+  color: var(--danger, #b3261e);
 }
 .weighing-list time,
 .weighing-list span {

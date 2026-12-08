@@ -145,9 +145,25 @@ export type AnimalApi = {
   data_nascimento: string | null;
   nascimento_estimado: boolean;
   peso_inicial_kg: string | null;
+  /** A última pesagem (RF08) ou, sem ela, o peso inicial. */
+  peso_atual_kg: string | null;
   pasto_id: number | null;
   observacao: string | null;
   situacao: SituacaoAnimal;
+};
+
+/** RF08: uma pesagem do animal. */
+export type PesagemApi = {
+  id: number;
+  data_pesagem: string;
+  peso_kg: string;
+  observacao: string | null;
+};
+
+export type NovaPesagemApi = {
+  data_pesagem: string;
+  peso_kg: string;
+  observacao: string | null;
 };
 
 export type CustoPorCategoriaApi = { categoria: string; valor: string };
