@@ -7,21 +7,29 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.application.correcoes import exigir_justificativa, registrar_correcao
 from app.application.erros import Conflito, DadosInvalidos, NaoEncontrado
 from app.domain.correcoes.regras import Acao, Entidade
+from app.domain.herd.enums import TipoMovimentacao
 from app.domain.sales.regras import (
     AcimaDoSaldo,
     AjusteDeAnimais,
     SaldoInsuficiente,
     ajustar_animais,
-    alocar_custos,
     arrobas_do_peso_vivo,
+    percorrer,
     saldos_apos_vendas,
 )
-from app.infrastructure.database.models import Animal, Comprador, RegistroEstoque, Venda
+from app.infrastructure.database.models import (
+    Animal,
+    Comprador,
+    MovimentacaoEstoque,
+    RegistroEstoque,
+    Venda,
+)
 from app.infrastructure.repositories.custos import RecorrenciaRepository
 from app.infrastructure.repositories.registros import RegistroRepository, RegistroResumo
 from app.infrastructure.repositories.vendas import VendaDetalhada, VendaRepository
@@ -58,7 +66,8 @@ def recalcular_custo_alocado(session: Session, registro_id: int) -> None:
     session.flush()
     iniciais, eventos = repositorio.eventos(registro)
     try:
-        alocados = alocar_custos(iniciais, eventos)
+        percurso = percorrer(iniciais, eventos)
+        alocados = percurso.alocados
     except SaldoInsuficiente as erro:
         raise DadosInvalidos(
             "data_venda",
@@ -67,6 +76,14 @@ def recalcular_custo_alocado(session: Session, registro_id: int) -> None:
         ) from None
     for venda in repositorio.vendas_ativas(registro_id):
         venda.custo_alocado = alocados.get(venda.id, Decimal(0))
+    for mov in session.scalars(
+        select(MovimentacaoEstoque).where(
+            MovimentacaoEstoque.registro_estoque_id == registro_id,
+            MovimentacaoEstoque.tipo == TipoMovimentacao.BAIXA_MORTE,
+        )
+    ):
+        # A baixa estornada não fica no percurso: sua perda volta a zero.
+        mov.custo_perdido = percurso.perdas.get(mov.id, Decimal(0))
     session.flush()
 
 
@@ -86,7 +103,9 @@ class NovaVenda:
     """RN32 manual: os animais escolhidos. Sem a lista, saem os primeiros do cadastro."""
 
 
-def _escolhidos(disponiveis: list[Animal], ids: tuple[int, ...], quantidade: int) -> list[Animal]:
+def escolher_animais(
+    disponiveis: list[Animal], ids: tuple[int, ...], quantidade: int
+) -> list[Animal]:
     """RN32: os animais escolhidos devem existir no saldo e ser tantos quanto as cabeças."""
     if len(set(ids)) != len(ids) or len(ids) != quantidade:
         raise DadosInvalidos(
@@ -151,10 +170,10 @@ def registrar_venda(
     repositorio = VendaRepository(session)
     estoque = repositorio.animais_em_estoque(registro_id)
     if dados.animais is not None:
-        vendidos = _escolhidos(estoque, dados.animais, dados.quantidade)
+        vendidos = escolher_animais(estoque, dados.animais, dados.quantidade)
     else:
         vendidos = estoque[: dados.quantidade]
-        if dados.quantidade < len(estoque) and any(_tem_dados(animal) for animal in estoque):
+        if dados.quantidade < len(estoque) and any(animal_tem_dados(animal) for animal in estoque):
             # RN32: com dados individuais, o usuário escolhe quais animais saíram.
             raise Conflito("quantidade", SELECAO_MANUAL)
 
@@ -282,7 +301,7 @@ def editar_venda(
     estoque = repositorio.animais_em_estoque(venda.registro_estoque_id)
     disponiveis = sorted([*vinculados, *estoque], key=lambda animal: animal.id)
     if dados.animais is not None:
-        escolhidos = _escolhidos(disponiveis, dados.animais, dados.quantidade)
+        escolhidos = escolher_animais(disponiveis, dados.animais, dados.quantidade)
         ajuste = AjusteDeAnimais(
             vincular=[animal for animal in escolhidos if animal not in vinculados],
             desvincular=[animal for animal in vinculados if animal not in escolhidos],
@@ -299,7 +318,7 @@ def editar_venda(
         if (
             dados.quantidade != len(vinculados)
             and dados.quantidade < len(disponiveis)
-            and any(_tem_dados(animal) for animal in disponiveis)
+            and any(animal_tem_dados(animal) for animal in disponiveis)
         ):
             raise Conflito("quantidade", SELECAO_MANUAL)
 
@@ -358,7 +377,7 @@ def estornar_venda(
     return _detalhe(session, propriedade_id, venda.id)
 
 
-def _tem_dados(animal: Animal) -> bool:
+def animal_tem_dados(animal: Animal) -> bool:
     """RN06 e RN32: qualquer dado individual preenchido."""
     return any(
         (

@@ -41,6 +41,8 @@ class Evento:
     id: int = 0
     valor: Decimal = Decimal(0)
     cabecas: int = 0
+    morte: bool = False
+    """Só para baixa: por morte, o custo das cabeças que saíram vira perda."""
 
 
 class SaldoInsuficiente(ValueError):
@@ -58,14 +60,17 @@ class Percurso:
     """Custo ainda não alocado depois de todos os eventos."""
     cabecas: int
     """Cabeças no saldo depois de todos os eventos."""
+    perdas: dict[int, Decimal]
+    """Custo perdido em cada baixa por morte (custo médio por cabeça × cabeças que morreram)."""
 
 
-def _percorrer(cabecas_iniciais: int, eventos: Iterable[Evento]) -> Percurso:
+def percorrer(cabecas_iniciais: int, eventos: Iterable[Evento]) -> Percurso:
     """Custo alocado e saldo logo depois de cada venda, na ordem dos eventos."""
     cabecas = cabecas_iniciais
     custo_livre = Decimal(0)
     alocados: dict[int, Decimal] = {}
     saldos: dict[int, int] = {}
+    perdas: dict[int, Decimal] = {}
     for evento in sorted(eventos, key=lambda e: (e.data, e.tipo, e.id)):
         if evento.tipo is Tipo.CUSTO:
             custo_livre += evento.valor
@@ -73,6 +78,13 @@ def _percorrer(cabecas_iniciais: int, eventos: Iterable[Evento]) -> Percurso:
             custo_livre += evento.valor
             cabecas += evento.cabecas
         elif evento.tipo is Tipo.BAIXA:
+            if evento.cabecas > cabecas:
+                # RN03: uma baixa datada antes das cabeças existirem deixaria o saldo negativo.
+                raise SaldoInsuficiente(evento.id, max(cabecas, 0))
+            if evento.morte:
+                perdas[evento.id] = (
+                    _centavos(custo_livre * evento.cabecas / cabecas) if cabecas else Decimal(0)
+                )
             cabecas -= evento.cabecas
         else:
             if evento.cabecas > cabecas or cabecas <= 0:
@@ -85,7 +97,7 @@ def _percorrer(cabecas_iniciais: int, eventos: Iterable[Evento]) -> Percurso:
             custo_livre -= alocado
             cabecas -= evento.cabecas
             saldos[evento.id] = cabecas
-    return Percurso(alocados, saldos, custo_livre, cabecas)
+    return Percurso(alocados, saldos, custo_livre, cabecas, perdas)
 
 
 def alocar_custos(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, Decimal]:
@@ -96,12 +108,22 @@ def alocar_custos(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int,
     cabeças sem levar custo (o custo fica com quem resta). A venda que zera o saldo leva todo
     o custo restante, para os centavos não sobrarem nem faltarem.
     """
-    return _percorrer(cabecas_iniciais, eventos).alocados
+    return percorrer(cabecas_iniciais, eventos).alocados
+
+
+def perdas_por_morte(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, Decimal]:
+    """RF07: custo perdido em cada baixa por morte, na ordem dos eventos.
+
+    É o custo médio por cabeça do momento vezes as cabeças que morreram. É só um indicador: o
+    custo continua no registro e as vendas seguintes o absorvem (RN17), então não é somado
+    ao custo alocado de novo.
+    """
+    return percorrer(cabecas_iniciais, eventos).perdas
 
 
 def saldos_apos_vendas(cabecas_iniciais: int, eventos: Iterable[Evento]) -> dict[int, int]:
     """Cabeças que ficaram no registro logo depois de cada venda ativa (RF22)."""
-    return _percorrer(cabecas_iniciais, eventos).saldos
+    return percorrer(cabecas_iniciais, eventos).saldos
 
 
 def custo_alocado_simulado(
@@ -116,7 +138,7 @@ def custo_alocado_simulado(
     É a mesma conta da venda real: proporcional às cabeças, e a venda do saldo inteiro leva
     todo o custo restante. Nada é gravado (RN29).
     """
-    percurso = _percorrer(cabecas_iniciais, eventos)
+    percurso = percorrer(cabecas_iniciais, eventos)
     if quantidade > percurso.cabecas or percurso.cabecas <= 0:
         raise SaldoInsuficiente(0, max(percurso.cabecas, 0))
     custo_livre = percurso.custo_livre + custo_previsto
