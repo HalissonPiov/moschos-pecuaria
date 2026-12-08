@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router'
 import {
   BarChart3,
   Beef,
+  Building2,
   Camera,
   ChevronDown,
   Check,
@@ -21,6 +22,16 @@ import { useSair } from '@/features/auth/session'
 import { Toast } from '@/shared/ui/UI'
 
 const BRAND_MARK = '/assets/mochos-marca-verde.png'
+
+/** Avatar da propriedade na barra: o logo, ou um ícone quando não há logo (a marca verde some no fundo verde). */
+function AvatarDaPropriedade({ logo, size }: { logo: string; size: number }) {
+  if (logo) return <img src={logo} width={size} height={size} alt="" />
+  return (
+    <span className="property-switch__avatar" style={{ height: size, width: size }} aria-hidden="true">
+      <Building2 />
+    </span>
+  )
+}
 
 /** Fecha um menu com Esc e com clique fora do elemento. */
 function useDismiss(open: boolean, close: () => void, ...refs: React.RefObject<HTMLElement | null>[]) {
@@ -69,7 +80,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
     { to: `${base}/mercado`, label: 'Mercado', icon: Store },
     { to: `${base}/configuracoes`, label: 'Configurações', icon: Settings },
   ]
-  const logo = property.logo || BRAND_MARK
 
   useDismiss(Boolean(switchOpen), () => setSwitchOpen(null), sidebarSwitchRef, mobileSwitchRef)
   useDismiss(mobileMenuOpen, () => setMobileMenuOpen(false), accountRef)
@@ -125,7 +135,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             aria-expanded={switchOpen === 'sidebar'}
             aria-label={collapsed ? `Propriedade: ${property.name}. Trocar propriedade` : undefined}
           >
-            <img src={logo} width={44} height={44} alt="" />
+            <AvatarDaPropriedade logo={property.logo} size={44} />
             {!collapsed && (
               <span>
                 <small>Propriedade · {property.role}</small>
@@ -179,7 +189,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             aria-haspopup="true"
             aria-expanded={switchOpen === 'mobile'}
           >
-            <img src={logo} width={42} height={42} alt="" />
+            <AvatarDaPropriedade logo={property.logo} size={42} />
             <span>
               <small>Propriedade · {property.role}</small>
               {property.name}

@@ -1743,6 +1743,19 @@ button:disabled {
   padding: 4px;
   width: 44px;
 }
+.property-switch .property-switch__avatar {
+  align-items: center;
+  background: var(--green);
+  border-radius: 50%;
+  color: white;
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: center;
+}
+.property-switch .property-switch__avatar svg {
+  height: 22px;
+  width: 22px;
+}
 .property-switch span {
   display: flex;
   flex: 1;
