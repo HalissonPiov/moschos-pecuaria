@@ -2679,9 +2679,6 @@ button:disabled {
   .properties-header__user div {
     display: none;
   }
-  .properties-header__user .icon-button {
-    display: none;
-  }
   .properties-content {
     padding: 40px 18px 70px;
   }

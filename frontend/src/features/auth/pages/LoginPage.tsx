@@ -490,7 +490,12 @@ export default function LoginPage() {
             <SupportView
               icon={<MailCheck />}
               title="Confira seu e-mail"
-              text={`Se houver uma conta com ${sentTo}, enviamos um link para criar uma nova senha. Ele vence em 1 hora, por segurança. Confira também a caixa de spam.`}
+              text={
+                <>
+                  Se houver uma conta com {sentTo}, enviamos um link para criar uma nova senha.{' '}
+                  <strong>Ele vence em 1 hora</strong>, por segurança. Confira também a caixa de spam.
+                </>
+              }
             >
               <Button onClick={() => changeView('form')}>Voltar para entrar</Button>
               <Button variant="ghost" onClick={() => changeView('recover')}>
@@ -592,7 +597,7 @@ function SupportView({
 }: {
   icon: React.ReactNode
   title: string
-  text: string
+  text: React.ReactNode
   children: React.ReactNode
 }) {
   return (
