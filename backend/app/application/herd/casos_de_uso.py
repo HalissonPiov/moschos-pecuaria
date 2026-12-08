@@ -16,6 +16,7 @@ from app.domain.herd.regras import (
     status_manual,
 )
 from app.infrastructure.database.models import Animal, RegistroEstoque
+from app.infrastructure.repositories.pastos import PastoRepository
 from app.infrastructure.repositories.registros import (
     AnimalDoRegistro,
     CustoPorCategoria,
@@ -41,6 +42,7 @@ class DadosDoAnimal:
     cor: str | None = None
     data_nascimento: date | None = None
     nascimento_estimado: bool = False
+    pasto_id: int | None = None
     observacao: str | None = None
 
 
@@ -147,6 +149,13 @@ def cadastrar_registro(
     if animal.data_nascimento and animal.data_nascimento > hoje:
         raise DadosInvalidos("data_nascimento", "A data de nascimento não pode ser futura.")
 
+    if animal.pasto_id is not None:
+        pasto = PastoRepository(session).obter(propriedade_id, animal.pasto_id)
+        if pasto is None:
+            raise DadosInvalidos("pasto_id", "Pasto não encontrado.")
+        if not pasto.ativo:
+            raise DadosInvalidos("pasto_id", "Este pasto está inativo.")
+
     repositorio = RegistroRepository(session)
     _identificacao_livre(repositorio, propriedade_id, dados.identificacao)
     if animal.brinco and repositorio.brinco_em_uso(propriedade_id, animal.brinco):
@@ -171,6 +180,7 @@ def cadastrar_registro(
             cor=animal.cor,
             data_nascimento=animal.data_nascimento,
             nascimento_estimado=animal.nascimento_estimado,
+            pasto_id=animal.pasto_id,
             observacao=animal.observacao,
             peso_inicial_kg=dados.peso_inicial_kg,
         )

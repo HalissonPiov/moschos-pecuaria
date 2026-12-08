@@ -66,6 +66,7 @@ def _animal(dados: DadosDoAnimalIn | None) -> DadosDoAnimal:
         cor=_vazio_vira_nulo(dados.cor),
         data_nascimento=dados.data_nascimento,
         nascimento_estimado=dados.nascimento_estimado and dados.data_nascimento is not None,
+        pasto_id=dados.pasto_id,
         observacao=_vazio_vira_nulo(dados.observacao),
     )
 

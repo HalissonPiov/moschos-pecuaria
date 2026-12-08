@@ -35,6 +35,7 @@ class DadosDoAnimalIn(BaseModel):
     cor: Annotated[str, _opcional(40)] | None = None
     data_nascimento: date | None = None
     nascimento_estimado: bool = False
+    pasto_id: int | None = Field(default=None, gt=0)
     observacao: Annotated[str, _opcional(1000)] | None = None
 
 
