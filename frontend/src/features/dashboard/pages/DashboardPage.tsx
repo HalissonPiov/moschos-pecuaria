@@ -7,7 +7,7 @@
  * Parâmetro de URL: ?nova=<n> mostra o aviso de propriedade recém-cadastrada.
  */
 import { CowIcon } from '@/features/herd/components/CattleIcons'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   AlertTriangle,
@@ -66,6 +66,17 @@ const statusDaApi: Record<RecordStatus, StatusRegistro> = {
 
 function plural(count: number, one: string, many: string) {
   return `${count} ${count === 1 ? one : many}`
+}
+
+/**
+ * O miolo da rosca cresce com o texto do total (o anel mantém 30 px): o valor nunca encosta na borda.
+ * Largura estimada do número a 21 px (≈ 9,2 px por caractere); o miolo precisa caber o texto mais a
+ * linha "Total" acima dele, por isso entra a corda do círculo a ±20 px do centro.
+ */
+function donutSize(text: string) {
+  const largura = text.length * 9.2 + 20
+  const miolo = Math.min(200, Math.max(112, Math.ceil(Math.hypot(largura, 40))))
+  return { '--donut-inner': `${miolo}px`, '--donut-size': `${miolo + 60}px` } as CSSProperties
 }
 
 const donutColors = ['var(--green-dark)', 'var(--green)', 'var(--sand)', '#bec9b9']
@@ -548,7 +559,7 @@ export default function DashboardPage() {
               <div className="donut-layout">
                 <div
                   className="donut"
-                  style={donutGradient ? { background: donutGradient } : undefined}
+                  style={{ ...(donutGradient ? { background: donutGradient } : {}), ...donutSize(money(confirmedTotal)) }}
                   role="img"
                   aria-label={`${money(confirmedTotal)} em custos confirmados, por categoria`}
                 >
