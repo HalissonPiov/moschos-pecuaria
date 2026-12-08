@@ -121,6 +121,18 @@ _custo_alocado = (
     .scalar_subquery()
 )
 
+# RF07: custo perdido nas baixas por morte não estornadas (gravado com o custo alocado).
+_perda_por_mortes = (
+    select(func.coalesce(func.sum(MovimentacaoEstoque.custo_perdido), 0))
+    .where(
+        MovimentacaoEstoque.registro_estoque_id == RegistroEstoque.id,
+        MovimentacaoEstoque.tipo == TipoMovimentacao.BAIXA_MORTE.value,
+        MovimentacaoEstoque.estornada_em.is_(None),
+    )
+    .correlate(RegistroEstoque)
+    .scalar_subquery()
+)
+
 _vendas_ativas = and_(Venda.registro_estoque_id == RegistroEstoque.id, Venda.estornada_em.is_(None))
 # RN19: receita de cada venda arredondada em centavos, como no resultado da venda.
 _receita = (
@@ -186,6 +198,7 @@ class RegistroResumo:
     tem_vinculos: bool
     custo_acumulado: Decimal
     custo_alocado: Decimal
+    perda_por_mortes: Decimal
     aquisicao_entradas: Decimal
     receita: Decimal
     despesas_venda: Decimal
@@ -224,6 +237,7 @@ class RegistroRepository:
             _vinculos.label("vinculos"),
             CUSTO_ACUMULADO_SQL.label("custo_acumulado"),
             _custo_alocado.label("custo_alocado"),
+            _perda_por_mortes.label("perda_por_mortes"),
             _aquisicao_entradas.label("aquisicao_entradas"),
             _receita.label("receita"),
             _despesas.label("despesas"),
@@ -246,6 +260,7 @@ class RegistroRepository:
             tem_vinculos=linha.vinculos,
             custo_acumulado=Decimal(linha.custo_acumulado),
             custo_alocado=Decimal(linha.custo_alocado),
+            perda_por_mortes=Decimal(linha.perda_por_mortes).quantize(Decimal("0.01")),
             aquisicao_entradas=Decimal(linha.aquisicao_entradas),
             receita=Decimal(linha.receita),
             despesas_venda=Decimal(linha.despesas),

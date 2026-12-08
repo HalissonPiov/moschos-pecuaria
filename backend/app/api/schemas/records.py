@@ -120,6 +120,9 @@ class RegistroOut(BaseModel):
     custo_alocado: Decimal = Field(
         description="Custo que saiu com as vendas não estornadas (RN17)."
     )
+    perda_por_mortes: Decimal = Field(
+        description="RF07: custo das cabeças que morreram (baixas por morte não estornadas)."
+    )
     custo_por_cabeca: Decimal | None = Field(description="Custo do saldo ÷ cabeças no saldo.")
     receita: Decimal = Field(description="Soma das receitas das vendas não estornadas (RN19).")
     margem_bruta: Decimal | None = Field(description="RN20 e RN23; nula sem venda.")
@@ -171,6 +174,7 @@ class RegistroOut(BaseModel):
             criado_em=r.criado_em,
             custo_acumulado=resumo.custo_acumulado,
             custo_alocado=resumo.custo_alocado,
+            perda_por_mortes=resumo.perda_por_mortes,
             custo_por_cabeca=custo_por_cabeca(
                 resumo.custo_acumulado, resumo.custo_alocado, resumo.saldo
             ),

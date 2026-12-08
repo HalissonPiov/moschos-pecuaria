@@ -6,11 +6,16 @@ import {
   alterarSituacao,
   editarAnimaisEmMassa,
   editarAnimal,
+  estornarMovimentacao,
+  listarMovimentacoes,
   obterRegistro,
+  registrarBaixa,
+  registrarEntrada,
 } from "@/features/herd/api";
 import { listarCustos } from "@/features/costs/api";
 import { listarCorrecoes, listarVendas } from "@/features/sales/api";
 import { cotacaoDeReferencia } from "@/features/market/api";
+import { hojeIso } from "@/features/herd/model";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
@@ -214,24 +219,32 @@ describe("Detalhe do lote: cotação de referência (pacote 8: RF27, RN27, RN28)
   });
 });
 
-describe("Detalhe do lote: partes de outros pacotes ficam ocultas", () => {
-  it("lote tem Visão geral, Animais, Custos, Painel e Vendas; aba oculta abre a Visão geral", async () => {
-    await abrir("lote-safra-24", "Lote Safra 24", "?aba=historico");
+describe("Detalhe do lote: abas e partes de outros pacotes", () => {
+  it("lote tem as sete abas; uma aba desconhecida abre a Visão geral", async () => {
+    await abrir("lote-safra-24", "Lote Safra 24", "?aba=pesagens");
 
-    expect(abas()).toEqual(["Visão geral", "Animais", "Custos", "Painel", "Vendas"]);
+    expect(abas()).toEqual([
+      "Visão geral",
+      "Animais",
+      "Custos",
+      "Painel",
+      "Vendas",
+      "Movimentações",
+      "Histórico",
+    ]);
     expect(screen.getByRole("tab", { name: "Visão geral" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("animal individual não tem a aba Animais", async () => {
     await abrir("boi-047", "Boi 047", "?aba=animais");
 
-    expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas"]);
+    expect(abas()).toEqual(["Visão geral", "Custos", "Painel", "Vendas", "Movimentações", "Histórico"]);
   });
 
-  it("mostra as observações, sem atividade recente, características livres nem documentos", async () => {
+  it("mostra as observações e a atividade recente, sem características livres nem documentos", async () => {
     await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
 
-    expect(screen.queryByText(/últimos acontecimentos/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/últimos acontecimentos/i)).toBeInTheDocument();
     expect(screen.queryByText(/características livres|documentos anexos/i)).not.toBeInTheDocument();
     expect(screen.getByText("Observações")).toBeInTheDocument();
     expect(screen.getByText(/bezerros nascidos na propriedade, desmamados em agosto/i)).toBeInTheDocument();
@@ -425,37 +438,152 @@ describe("Detalhe do lote: edição dos animais e pesagens (A3 e C1, quando liga
   });
 });
 
-describe("Detalhe do lote: abas de outros pacotes (quando ligadas)", () => {
-  comRecursos("movimentacoes");
+describe("Detalhe do lote: movimentações e histórico (A4: RF07)", () => {
+  async function abrirMovimentacoes(slug: string, nome: string) {
+    const view = await abrir(slug, nome, "?aba=movimentacoes");
+    await screen.findByText(/não levam custo/i);
+    return view;
+  }
 
-  it("lote volta a ter as sete abas", async () => {
-    await abrir("lote-safra-24", "Lote Safra 24", "?aba=custos");
+  it("lista a formação e as baixas vindas da API", async () => {
+    await abrirMovimentacoes("lote-descarte-22", "Lote Descarte 22");
 
-    expect(abas()).toEqual([
-      "Visão geral",
-      "Animais",
-      "Custos",
-      "Painel",
-      "Vendas",
-      "Movimentações",
-      "Histórico",
-    ]);
-    expect(screen.getByRole("tab", { name: "Custos" })).toHaveAttribute("aria-selected", "true");
+    expect(listarMovimentacoes).toHaveBeenCalledWith("baixada", "lote-descarte-22");
+    expect(await screen.findByText("Formação do lote · 5 animais")).toBeInTheDocument();
+    expect(screen.getByText("Baixa por descarte")).toBeInTheDocument();
+    expect(screen.getByText(/lançado por Ana Batista/)).toBeInTheDocument();
   });
 
-  it("baixa maior que o saldo mostra erro e não é registrada (A4)", async () => {
-    const { user } = await abrir("lote-bezerros-sul", "Lote Bezerros Sul", "?aba=movimentacoes");
+  it("registra uma entrada com custo e confirma pela API", async () => {
+    const { user } = await abrirMovimentacoes("lote-bezerros-sul", "Lote Bezerros Sul");
 
-    await user.click(screen.getByRole("button", { name: /baixa de animais/i }));
+    await user.click(await screen.findByRole("button", { name: /entrada de animais/i }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Entrada de animais" }));
+    await user.click(dialogo.getByLabelText("Custo de aquisição (opcional)"));
+    await user.paste("5.200,00");
+    await user.click(dialogo.getByRole("button", { name: "Salvar entrada" }));
+
+    await waitFor(() => expect(registrarEntrada).toHaveBeenCalled());
+    expect(registrarEntrada).toHaveBeenCalledWith("baixada", "lote-bezerros-sul", {
+      data_movimentacao: hojeIso(),
+      quantidade: 5,
+      custo_aquisicao: "5200.00",
+      observacao: null,
+    });
+    expect(await screen.findByText("5 animais criados no lote.")).toBeInTheDocument();
+  });
+
+  it("entrada com dados de cada animal grava os dados nos animais criados", async () => {
+    vi.mocked(registrarEntrada).mockResolvedValueOnce({
+      id: 902,
+      tipo: "entrada",
+      data_movimentacao: hojeIso(),
+      quantidade: 5,
+      custo_aquisicao: "0.00",
+      custo_perdido: "0.00",
+      observacao: null,
+      estornada_em: null,
+      autor: "João Batista",
+      animais: [1, 2, 3, 4, 5],
+      criado_em: "2026-11-20T12:00:00Z",
+    });
+    const { user } = await abrirMovimentacoes("lote-bezerros-sul", "Lote Bezerros Sul");
+
+    await user.click(await screen.findByRole("button", { name: /entrada de animais/i }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Entrada de animais" }));
+    await user.click(dialogo.getByRole("radio", { name: /dados de cada animal/i }));
+    const brincos = dialogo.getAllByLabelText("Brinco");
+    expect(brincos).toHaveLength(5);
+    await user.click(brincos[0]);
+    await user.paste("777");
+    await user.click(dialogo.getByRole("button", { name: "Salvar entrada" }));
+
+    await waitFor(() => expect(editarAnimal).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(editarAnimal).mock.calls[0][3]).toMatchObject({ brinco: "777" });
+    expect(await screen.findByText("5 animais criados no lote.")).toBeInTheDocument();
+  });
+
+  it("entrada não existe para animal individual", async () => {
+    await abrirMovimentacoes("boi-047", "Boi 047");
+
+    expect(screen.queryByRole("button", { name: /entrada de animais/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /baixa de animal/i })).toBeInTheDocument();
+  });
+
+  it("baixa sem dados individuais escolhe os animais pela ordem de cadastro", async () => {
+    const { user } = await abrirMovimentacoes("lote-bezerros-sul", "Lote Bezerros Sul");
+
+    await user.click(await screen.findByRole("button", { name: /baixa de animais/i }));
     const dialogo = within(await screen.findByRole("dialog", { name: "Baixa de animais" }));
-    const quantidade = dialogo.getByLabelText("Quantidade");
-    await user.clear(quantidade);
-    await user.type(quantidade, "23");
+    expect(dialogo.getByText(/pela ordem de cadastro/i)).toBeInTheDocument();
+    await user.click(dialogo.getByRole("button", { name: "Registrar baixa" }));
 
-    expect(quantidade).toHaveAccessibleDescription("O saldo é de 22 animais.");
+    await waitFor(() => expect(registrarBaixa).toHaveBeenCalled());
+    expect(registrarBaixa).toHaveBeenCalledWith("baixada", "lote-bezerros-sul", {
+      tipo: "morte",
+      data_movimentacao: hojeIso(),
+      quantidade: 1,
+      animais: null,
+      observacao: null,
+    });
+    expect(await screen.findByText(/baixa registrada/i)).toBeInTheDocument();
+  });
+
+  it("baixa de lote com dados individuais pede a escolha dos animais (RN32)", async () => {
+    const { user } = await abrirMovimentacoes("lote-safra-24", "Lote Safra 24");
+
+    await user.click(await screen.findByRole("button", { name: /baixa de animais/i }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Baixa de animais" }));
+    expect(dialogo.getByText("0 de 1 selecionados")).toBeInTheDocument();
+    await user.click(dialogo.getByRole("button", { name: "Registrar baixa" }));
+    expect(registrarBaixa).not.toHaveBeenCalled();
+    expect(await dialogo.findByRole("alert")).toHaveTextContent(/selecione exatamente 1 animal/i);
+
+    await user.click(dialogo.getAllByRole("checkbox")[0]);
+    await user.click(dialogo.getByRole("button", { name: "Registrar baixa" }));
+
+    await waitFor(() => expect(registrarBaixa).toHaveBeenCalled());
+    const dados = vi.mocked(registrarBaixa).mock.calls[0][2];
+    expect(dados.animais).toHaveLength(1);
+  });
+
+  it("a recusa da API aparece no campo e a baixa não some do formulário", async () => {
+    vi.mocked(registrarBaixa).mockRejectedValueOnce(
+      new ApiError("Na data desta baixa o registro tinha só 3 cabeças.", 422, "data_movimentacao"),
+    );
+    const { user } = await abrirMovimentacoes("lote-bezerros-sul", "Lote Bezerros Sul");
+
+    await user.click(await screen.findByRole("button", { name: /baixa de animais/i }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Baixa de animais" }));
+    await user.click(dialogo.getByRole("button", { name: "Registrar baixa" }));
+
+    expect(await dialogo.findByText(/tinha só 3 cabeças/i)).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Baixa de animais" })).toBeInTheDocument();
+  });
+
+  it("estorna a baixa e avisa que os animais voltaram ao saldo (RN34)", async () => {
+    const { user } = await abrirMovimentacoes("lote-descarte-22", "Lote Descarte 22");
+
+    await user.click(await screen.findByRole("button", { name: /estornar baixa/i }));
+    const dialogo = within(await screen.findByRole("dialog", { name: "Estornar esta baixa?" }));
+    await user.click(dialogo.getByRole("button", { name: "Estornar baixa" }));
+
+    await waitFor(() => expect(estornarMovimentacao).toHaveBeenCalledWith("baixada", "lote-descarte-22", 1));
+    expect(await screen.findByText("Baixa estornada. Os animais voltaram ao saldo.")).toBeInTheDocument();
+  });
+
+  it("o histórico reúne formação, baixa e status vindos da API, com filtro por tipo", async () => {
+    const { user } = await abrir("lote-descarte-22", "Lote Descarte 22", "?aba=historico");
+
+    expect(await screen.findByText("Lote formado com 5 animais")).toBeInTheDocument();
+    expect(screen.getByText("Baixa por descarte · 5 animais")).toBeInTheDocument();
+    expect(screen.getByText(/encerrado: todos os animais saíram por baixa/i)).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Tipo"), "Baixas");
+    expect(screen.queryByText("Lote formado com 5 animais")).not.toBeInTheDocument();
+    expect(screen.getByText("Baixa por descarte · 5 animais")).toBeInTheDocument();
   });
 });
-
 
 describe("Detalhe do lote: correções com justificativa (A13: RN05)", () => {
   it("lote vendido lista as correções da API com os valores de antes", async () => {

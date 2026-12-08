@@ -33,6 +33,7 @@ const registro: Registro = {
   criado_em: "2026-11-20T12:00:00Z",
   custo_acumulado: "48000.00",
   custo_alocado: "12000.00",
+  perda_por_mortes: "0.00",
   custo_por_cabeca: "5142.86",
   receita: "60000.00",
   margem_bruta: "48000.00",

@@ -18,7 +18,7 @@ export const recursos = {
   graficoDeCotacoes: false, // A11
   pastos: true, // A3: pastos e filtros por pasto
   edicaoDosAnimais: true, // A3: dados individuais na edição, em massa e seleção
-  movimentacoes: false, // A4: movimentações, histórico e atividade recente do lote
+  movimentacoes: true, // A4: movimentações, histórico e atividade recente do lote
   custosPrevistos: true, // A6: Lançar previsto e aba A confirmar
   recorrencia: true, // A7
   projecaoDeSaidas: true, // A8

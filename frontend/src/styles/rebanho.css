@@ -48,7 +48,8 @@
   border-left: 2px solid var(--green-soft);
   display: grid;
   gap: 13px;
-  grid-template-columns: 44px 1fr;
+  /* O ícone é absoluto: o texto ocupa a linha inteira. */
+  grid-template-columns: minmax(0, 1fr);
   min-height: 85px;
   padding-left: 28px;
   position: relative;

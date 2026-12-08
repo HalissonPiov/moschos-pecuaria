@@ -39,6 +39,15 @@ import {
   type RegistroDetalhe,
 } from '@/features/herd/api'
 import BirthDateField from '@/features/herd/components/BirthDateField'
+import {
+  type AnimalFields,
+  IndividualFields,
+  PastureField,
+  SelectField,
+  animalHasData,
+  breedOptions,
+  emptyAnimal,
+} from '@/features/herd/components/AnimalFieldsForm'
 import PastureSheet from '@/features/herd/components/PastureSheet'
 import { usePastos, useRegistro } from '@/features/herd/hooks'
 import {
@@ -56,20 +65,6 @@ type Attachment = {
   type: 'image' | 'pdf' | 'sheet'
 }
 
-/** Dados opcionais do animal no cadastro individual (RF03, RN06). */
-type AnimalFields = {
-  nome: string
-  brinco: string
-  sexo: '' | Sexo
-  raca: string
-  cor: string
-  nascimento: string
-  estimado: boolean
-  peso: string
-  pasto: string
-  observacao: string
-}
-
 /** Campos que a API pode recusar, com o passo onde cada um aparece. */
 type ServerField = 'quantidade' | 'identificacao' | 'data_formacao' | 'custo_aquisicao' | 'brinco' | 'data_nascimento'
 const stepOfField: Record<ServerField, number> = {
@@ -81,29 +76,8 @@ const stepOfField: Record<ServerField, number> = {
   data_nascimento: 2,
 }
 
-const emptyAnimal: AnimalFields = {
-  nome: '',
-  brinco: '',
-  sexo: '',
-  raca: '',
-  cor: '',
-  nascimento: '',
-  estimado: false,
-  peso: '',
-  pasto: '',
-  observacao: '',
-}
-
-const breedOptions = ['Nelore', 'Cruzado', 'Angus x Nelore']
-
 /** Linha da lista "animal por animal" do cadastro de lote. */
 type AnimalRow = { uid: number; fields: AnimalFields }
-
-function animalHasData(a: AnimalFields) {
-  return Boolean(
-    a.nome.trim() || a.brinco.trim() || a.sexo || a.raca || a.cor || a.nascimento || a.peso.trim() || a.pasto || a.observacao.trim(),
-  )
-}
 
 export default function AnimalFormPage() {
   const location = useLocation()
@@ -1008,144 +982,5 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
       )}
       <Toast message={toast} tone="error" onClose={() => setToast(null)} />
     </AppShell>
-  )
-}
-
-/** Pasto com atalho para criar ou gerenciar pastos sem sair do cadastro. */
-function PastureField({
-  options,
-  value,
-  onChange,
-  onManage,
-}: {
-  options: string[]
-  value?: string
-  onChange: (value: string) => void
-  onManage: () => void
-}) {
-  return (
-    <div className="pasture-field">
-      <SelectField label="Pasto" options={options} value={value} onChange={onChange} />
-      <p className="field-help">
-        {options.length === 0 ? 'Nenhum pasto cadastrado. ' : ''}
-        <button type="button" className="text-button" onClick={onManage}>
-          {options.length === 0 ? 'Criar pasto' : 'Gerenciar pastos'}
-        </button>
-      </p>
-    </div>
-  )
-}
-
-function SelectField({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string
-  options: string[]
-  value?: string
-  onChange?: (value: string) => void
-}) {
-  return (
-    <label className="select-field">
-      <span>{label}</span>
-      <select value={value} onChange={(event) => onChange?.(event.target.value)}>
-        <option value="">Não informar</option>
-        {options.map((option) => (
-          <option key={option}>{option}</option>
-        ))}
-      </select>
-    </label>
-  )
-}
-
-function IndividualFields({
-  value,
-  onChange,
-  today,
-  weightError,
-  birthError,
-  tagError,
-  pasturesOn,
-  pastureOptions,
-  onManagePastures,
-  compact = false,
-}: {
-  value: AnimalFields
-  onChange: (value: AnimalFields) => void
-  today: string
-  weightError?: string
-  birthError?: string
-  tagError?: string
-  pasturesOn: boolean
-  pastureOptions: string[]
-  onManagePastures: () => void
-  compact?: boolean
-}) {
-  const set = <K extends keyof AnimalFields>(key: K, next: AnimalFields[K]) =>
-    onChange({ ...value, [key]: next })
-  return (
-    <div className={compact ? 'individual-fields individual-fields--compact' : 'individual-fields'}>
-      {!compact && (
-        <div>
-          <strong>Dados do animal (opcionais)</strong>
-          <small>Nenhum destes campos entra nos cálculos.</small>
-        </div>
-      )}
-      <div className="form-grid">
-        <Field label="Nome" maxLength={80} value={value.nome} onChange={(e) => set('nome', e.target.value)} />
-        <Field
-          label="Brinco"
-          inputMode="numeric"
-          maxLength={40}
-          value={value.brinco}
-          onChange={(e) => set('brinco', e.target.value)}
-          error={tagError}
-        />
-        <label className="select-field">
-          <span>Sexo</span>
-          <select value={value.sexo} onChange={(e) => set('sexo', e.target.value as AnimalFields['sexo'])}>
-            <option value="">Não informar</option>
-            <option value="macho">Macho</option>
-            <option value="femea">Fêmea</option>
-          </select>
-        </label>
-        <SelectField label="Raça" options={breedOptions} value={value.raca} onChange={(raca) => set('raca', raca)} />
-        <Field label="Cor" maxLength={40} value={value.cor} onChange={(e) => set('cor', e.target.value)} />
-        <BirthDateField
-          value={{ data: value.nascimento, estimado: value.estimado }}
-          onChange={(next) => onChange({ ...value, nascimento: next.data, estimado: next.estimado })}
-          today={today}
-          error={birthError}
-        />
-        <Field
-          label="Peso inicial"
-          inputMode="decimal"
-          value={value.peso}
-          onChange={(e) => set('peso', e.target.value)}
-          error={weightError}
-          suffix={<span className="field-suffix">kg</span>}
-        />
-        {pasturesOn && (
-          <PastureField
-            options={pastureOptions}
-            value={value.pasto}
-            onChange={(pasto) => set('pasto', pasto)}
-            onManage={onManagePastures}
-          />
-        )}
-      </div>
-      <label className="textarea-field">
-        <span>Observação</span>
-        <textarea
-          maxLength={1000}
-          rows={4}
-          value={value.observacao}
-          onChange={(e) => set('observacao', e.target.value)}
-        />
-        <small aria-live="polite">{value.observacao.length}/1000 caracteres</small>
-      </label>
-    </div>
   )
 }

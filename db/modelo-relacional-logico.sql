@@ -125,13 +125,17 @@ CREATE TABLE "movimentacao_estoque" (
   "data_movimentacao" date NOT NULL,
   "quantidade" integer NOT NULL,
   "custo_aquisicao" numeric(12,2) NOT NULL DEFAULT 0,
+  "custo_perdido" numeric(12,2) NOT NULL DEFAULT 0,
   "observacao" varchar(200),
   "estornada_em" timestamptz,
+  "criado_por" integer,
   "criado_em" timestamptz NOT NULL DEFAULT (now()),
   CONSTRAINT "ck_movimentacao_tipo" CHECK (tipo IN ('entrada', 'baixa_morte', 'baixa_descarte')),
   CONSTRAINT "ck_movimentacao_quantidade" CHECK (quantidade > 0),
   CONSTRAINT "ck_movimentacao_custo_aquisicao" CHECK (custo_aquisicao >= 0),
-  CONSTRAINT "ck_movimentacao_custo_so_entrada" CHECK (tipo = 'entrada' OR custo_aquisicao = 0)
+  CONSTRAINT "ck_movimentacao_custo_so_entrada" CHECK (tipo = 'entrada' OR custo_aquisicao = 0),
+  CONSTRAINT "ck_movimentacao_custo_perdido" CHECK (custo_perdido >= 0),
+  CONSTRAINT "ck_movimentacao_perda_so_morte" CHECK (tipo = 'baixa_morte' OR custo_perdido = 0)
 );
 
 CREATE TABLE "pesagem" (
@@ -439,6 +443,9 @@ COMMENT ON COLUMN "movimentacao_estoque"."tipo" IS 'entrada | baixa_morte | baix
 COMMENT ON COLUMN "movimentacao_estoque"."quantidade" IS 'maior que zero';
 
 COMMENT ON COLUMN "movimentacao_estoque"."custo_aquisicao" IS 'apenas para entradas';
+COMMENT ON COLUMN "movimentacao_estoque"."custo_perdido" IS 'só baixa por morte: custo médio por cabeça × cabeças que morreram; recalculado com o custo alocado (ADR 0004, A4)';
+
+COMMENT ON COLUMN "movimentacao_estoque"."criado_por" IS 'quem lançou a movimentação (A4)';
 
 COMMENT ON COLUMN "movimentacao_estoque"."estornada_em" IS 'estorno de baixa (RN34, A1): devolve os animais ao estoque. Entrada não é estornável no MVP';
 
@@ -545,6 +552,8 @@ ALTER TABLE "animal" ADD FOREIGN KEY ("venda_id") REFERENCES "venda" ("id") DEFE
 ALTER TABLE "animal" ADD FOREIGN KEY ("movimentacao_baixa_id") REFERENCES "movimentacao_estoque" ("id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "movimentacao_estoque" ADD FOREIGN KEY ("registro_estoque_id") REFERENCES "registro_estoque" ("id") DEFERRABLE INITIALLY IMMEDIATE;
+
+ALTER TABLE "movimentacao_estoque" ADD FOREIGN KEY ("criado_por") REFERENCES "usuario" ("id") DEFERRABLE INITIALLY IMMEDIATE;
 
 ALTER TABLE "pesagem" ADD FOREIGN KEY ("animal_id") REFERENCES "animal" ("id") DEFERRABLE INITIALLY IMMEDIATE;
 
