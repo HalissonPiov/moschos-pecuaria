@@ -5,23 +5,19 @@
  *                               rola direto até a seção (link compartilhável)
  *   ?cadastro=pasto | fornecedor | comprador | categoria   aba aberta em Cadastros
  *   ?acao=convidar              abre "Convidar pessoa"
- *   ?relatorio=custos | margens tipo do relatório; ?lote=<slug> filtra a prévia por lote
  * Demonstração de estados:
  *   ?estado=vazio | carregando | erro      listas de Cadastros, Membros e Convites
- *   ?relatorio-estado=vazio | erro         "Nenhum dado neste período" / a geração falha (com "Tentar de novo")
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Calculator,
   Check,
   ChevronRight,
   Clipboard,
-  Download,
   Edit3,
   FileSpreadsheet,
   KeyRound,
   Link2,
-  LoaderCircle,
   LogOut,
   MapPin,
   MessageCircle,
@@ -46,17 +42,11 @@ import { iniciais, useSair, useSessao } from '@/features/auth/session'
 import { usePropriedadeAtiva } from '@/features/properties/components/PropriedadeAtivaRoute'
 import { alterarParametros } from '@/features/properties/api'
 import { listarCotacoes } from '@/features/market/api'
+import ReportsSection from '@/features/reports/components/ReportsSection'
 import { ApiError } from '@/shared/api/client'
 import {
   costCategories,
-  decimal,
-  money,
   parseBrDate,
-  recordsForProperty,
-  REPORT_PERIODS,
-  reportRowsFor,
-  type ReportPeriod,
-  type ReportRow,
   referenceQuote,
   TODAY,
   user,
@@ -175,7 +165,6 @@ type Invite = {
 
 type DirectoryItem = { id: string; name: string; kind: DirectoryKind; active: boolean; links: number }
 
-type ReportState = 'idle' | 'generating' | 'ready' | 'error' | 'empty'
 type ModalName =
   | 'profile'
   | 'password'
@@ -305,24 +294,6 @@ export default function SettingsPage() {
   const [inviteDays, setInviteDays] = useState('7')
   const [inviteLink, setInviteLink] = useState<string | null>(null)
 
-  // Relatórios
-  const reportType = params.get('relatorio') === 'margens' ? 'Margens por lote' : 'Custos por lote'
-  const reportLot = params.get('lote') || 'todos'
-  const forcedReport = params.get('relatorio-estado') as 'vazio' | 'erro' | null
-  const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('Este ano')
-  const [reportFormat, setReportFormat] = useState('CSV')
-  const [reportState, setReportState] = useState<ReportState>('idle')
-  const [reportFailures, setReportFailures] = useState(forcedReport === 'erro' ? 1 : 0)
-  const propertyRecords = useMemo(() => recordsForProperty(id), [id])
-  const reportRows =
-    forcedReport === 'vazio'
-      ? []
-      : reportRowsFor(id, {
-          type: reportType === 'Margens por lote' ? 'margens' : 'custos',
-          period: reportPeriod,
-          lot: reportLot,
-        })
-
   // Senha e perfil
   const [newPassword, setNewPassword] = useState('')
   const [formErrors, setFormErrors] = useState<Record<string, string | undefined>>({})
@@ -396,27 +367,6 @@ export default function SettingsPage() {
     } finally {
       setSavingParams(false)
     }
-  }
-
-  function generateReport() {
-    // TODO(integração): gerar e armazenar o arquivo no backend.
-    setReportState('generating')
-    window.setTimeout(() => {
-      if (reportFailures > 0) {
-        setReportFailures(reportFailures - 1)
-        setReportState('error')
-        return
-      }
-      if (reportRows.length === 0) {
-        setReportState('empty')
-        return
-      }
-      setReportState('ready')
-      notify(`Relatório pronto (${reportFormat}).`, {
-        label: 'Baixar',
-        onClick: () => notify(`Download do ${reportFormat} iniciado.`),
-      })
-    }, 700)
   }
 
   // Membros
@@ -901,101 +851,9 @@ export default function SettingsPage() {
               id="relatorios"
               icon={<FileSpreadsheet aria-hidden="true" />}
               title="Relatórios"
-              text="Confira a prévia antes de baixar."
+              text="Custos e margens por registro e período, em CSV ou PDF."
             >
-              <div className="report-filters">
-                <label className="select-field" htmlFor="report-type">
-                  <span>Tipo</span>
-                  <select
-                    id="report-type"
-                    value={reportType}
-                    onChange={(event) => {
-                      updateParams({
-                        relatorio: event.target.value === 'Margens por lote' ? 'margens' : 'custos',
-                      })
-                      setReportState('idle')
-                    }}
-                  >
-                    <option>Custos por lote</option>
-                    <option>Margens por lote</option>
-                  </select>
-                </label>
-                <label className="select-field" htmlFor="report-period">
-                  <span>Período</span>
-                  <select
-                    id="report-period"
-                    value={reportPeriod}
-                    onChange={(event) => {
-                      setReportPeriod(event.target.value as ReportPeriod)
-                      setReportState('idle')
-                    }}
-                  >
-                    {REPORT_PERIODS.map((period) => (
-                      <option key={period}>{period}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="select-field" htmlFor="report-lot">
-                  <span>Lotes</span>
-                  <select
-                    id="report-lot"
-                    value={reportLot}
-                    onChange={(event) => {
-                      updateParams({ lote: event.target.value === 'todos' ? null : event.target.value })
-                      setReportState('idle')
-                    }}
-                  >
-                    <option value="todos">Todos os lotes e animais</option>
-                    {propertyRecords.map((record) => (
-                      <option key={record.slug} value={record.slug}>
-                        {record.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="select-field" htmlFor="report-format">
-                  <span>Formato</span>
-                  <select
-                    id="report-format"
-                    value={reportFormat}
-                    onChange={(event) => {
-                      setReportFormat(event.target.value)
-                      if (reportState === 'ready') setReportState('idle')
-                    }}
-                  >
-                    <option>CSV</option>
-                    <option>PDF</option>
-                  </select>
-                </label>
-              </div>
-              <ReportPreview type={reportType} period={reportPeriod} state={reportState} rows={reportRows} />
-              <div className="settings-actions">
-                <Button
-                  icon={
-                    reportState === 'generating' ? (
-                      <LoaderCircle className="spin" aria-hidden="true" />
-                    ) : (
-                      <Download aria-hidden="true" />
-                    )
-                  }
-                  disabled={reportState === 'generating'}
-                  onClick={() => {
-                    if (reportState === 'ready') {
-                      notify(`Download do ${reportFormat} iniciado.`)
-                      return
-                    }
-                    generateReport()
-                  }}
-                >
-                  {reportState === 'generating'
-                    ? 'Preparando seu relatório…'
-                    : reportState === 'ready'
-                      ? `Baixar ${reportFormat}`
-                      : reportState === 'error'
-                        ? 'Tentar de novo'
-                        : 'Gerar relatório'}
-                </Button>
-              </div>
+              <ReportsSection propertyId={id} onNotify={notify} />
             </SettingsSection>
 
             <SettingsSection
@@ -1461,96 +1319,5 @@ function AlertOnce() {
         <small>O link é de uso único e expira conforme a validade escolhida.</small>
       </p>
     </aside>
-  )
-}
-
-function ReportPreview({
-  type,
-  period,
-  state,
-  rows,
-}: {
-  type: string
-  period: ReportPeriod
-  state: ReportState
-  rows: ReportRow[]
-}) {
-  if (state === 'generating')
-    return <StateView type="loading" title="Preparando seu relatório…" text="Leva só um instante." />
-  if (state === 'error')
-    return (
-      <div className="report-state error" role="alert">
-        <strong>Não foi possível gerar o relatório</strong>
-        <small>Sua conexão pode ter oscilado. Use "Tentar de novo" abaixo.</small>
-      </div>
-    )
-  if (state === 'empty' || rows.length === 0)
-    return (
-      <div className="report-state">
-        <strong>Nenhum dado neste período</strong>
-        <small>Escolha outro período ou outros lotes.</small>
-      </div>
-    )
-  const costs = type.startsWith('Custos')
-  return (
-    <div className="report-preview">
-      <table>
-        <caption className="sr-only">Prévia do relatório {type.toLowerCase()}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Lote / animal</th>
-            {costs ? (
-              <>
-                <th scope="col">Saldo</th>
-                <th scope="col">Custo acumulado</th>
-                <th scope="col">Custo por cabeça</th>
-              </>
-            ) : (
-              <>
-                <th scope="col">Margem líquida</th>
-                <th scope="col">Observação</th>
-              </>
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((record) => (
-            <tr key={record.slug}>
-              <th scope="row">{record.name}</th>
-              {costs ? (
-                <>
-                  <td>
-                    {record.balance} de {record.original}
-                  </td>
-                  <td>{money(record.accumulatedCost)}</td>
-                  <td>{record.balance ? money(record.costPerHead) : '—'}</td>
-                </>
-              ) : (
-                <>
-                  <td>{record.netMargin === null ? 'Sem venda' : money(record.netMargin)}</td>
-                  <td>
-                    {record.netMargin === null
-                      ? '—'
-                      : `sobre custos diretos${record.marginPartial ? ' · parcial' : ''}`}
-                  </td>
-                </>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="report-preview__period">
-        {period}:{' '}
-        {costs
-          ? 'lotes e animais que estiveram na propriedade no período, com o custo acumulado até hoje.'
-          : 'margem líquida das vendas feitas no período.'}
-      </p>
-      {state === 'ready' && (
-        <p>
-          <Check aria-hidden="true" /> Relatório pronto para baixar ({decimal(rows.length, 0)}{' '}
-          {rows.length === 1 ? 'linha' : 'linhas'}).
-        </p>
-      )}
-    </div>
   )
 }

@@ -29,6 +29,8 @@ import type {
   NovaBaixaApi,
   NovaEntradaApi,
   NovaPesagemApi,
+  ConsultaRelatorioApi,
+  RelatorioApi,
   PesagemApi,
   SimulacaoApi,
   VendaApi,
@@ -1009,5 +1011,99 @@ export function fakeDashboardApi() {
         ],
       };
     }),
+  };
+}
+
+/** Relatório de demonstração: dois registros, com custos e margens. */
+export function relatorioDemo(consulta: ConsultaRelatorioApi): RelatorioApi {
+  if (consulta.tipo === "margens") {
+    return {
+      tipo: "margens",
+      titulo: "Margens por registro",
+      de: consulta.de,
+      ate: consulta.ate,
+      colunas: [
+        { chave: "registro", rotulo: "Registro", formato: "texto" },
+        { chave: "vendas", rotulo: "Vendas", formato: "inteiro" },
+        { chave: "cabecas", rotulo: "Cabeças vendidas", formato: "inteiro" },
+        { chave: "receita", rotulo: "Receita", formato: "dinheiro" },
+        { chave: "custo_alocado", rotulo: "Custo alocado", formato: "dinheiro" },
+        { chave: "margem_bruta", rotulo: "Margem bruta", formato: "dinheiro" },
+        { chave: "despesas", rotulo: "Despesas de venda", formato: "dinheiro" },
+        { chave: "margem_liquida", rotulo: "Margem líquida", formato: "dinheiro" },
+      ],
+      linhas: [
+        {
+          registro: "Lote Safra 24",
+          vendas: 1,
+          cabecas: 3,
+          receita: "14310.00",
+          custo_alocado: "3150.00",
+          margem_bruta: "11160.00",
+          despesas: "100.00",
+          margem_liquida: "11060.00",
+        },
+      ],
+      totais: {
+        vendas: 1,
+        cabecas: 3,
+        receita: "14310.00",
+        custo_alocado: "3150.00",
+        margem_bruta: "11160.00",
+        despesas: "100.00",
+        margem_liquida: "11060.00",
+      },
+    };
+  }
+  return {
+    tipo: "custos",
+    titulo: "Custos por registro",
+    de: consulta.de,
+    ate: consulta.ate,
+    colunas: [
+      { chave: "registro", rotulo: "Registro", formato: "texto" },
+      { chave: "modo", rotulo: "Modo", formato: "texto" },
+      { chave: "status", rotulo: "Status", formato: "texto" },
+      { chave: "saldo", rotulo: "Saldo (cabeças)", formato: "inteiro" },
+      { chave: "aquisicao", rotulo: "Aquisição no período", formato: "dinheiro" },
+      { chave: "custos", rotulo: "Custos no período", formato: "dinheiro" },
+      { chave: "total", rotulo: "Total no período", formato: "dinheiro" },
+      { chave: "acumulado", rotulo: "Custo acumulado", formato: "dinheiro" },
+      { chave: "por_cabeca", rotulo: "Custo por cabeça", formato: "dinheiro" },
+    ],
+    linhas: [
+      {
+        registro: "Lote Safra 24",
+        modo: "Lote",
+        status: "Em produção",
+        saldo: 10,
+        aquisicao: "10000.00",
+        custos: "500.00",
+        total: "10500.00",
+        acumulado: "10500.00",
+        por_cabeca: "1050.00",
+      },
+      {
+        registro: "Boi 047",
+        modo: "Individual",
+        status: "Em produção",
+        saldo: 1,
+        aquisicao: "0.00",
+        custos: "200.00",
+        total: "200.00",
+        acumulado: "200.00",
+        por_cabeca: null,
+      },
+    ],
+    totais: { aquisicao: "10000.00", custos: "700.00", total: "10700.00" },
+  };
+}
+
+export function fakeReportsApi() {
+  return {
+    obterRelatorio: vi.fn(async (_propriedadeId: string, consulta: ConsultaRelatorioApi) =>
+      relatorioDemo(consulta),
+    ),
+    baixarRelatorio: vi.fn(async () => new Blob(["Registro;Modo"], { type: "text/csv" })),
   };
 }
