@@ -29,19 +29,21 @@ async function cartao(nome: string, timeout?: number) {
 }
 
 describe("minhas propriedades", () => {
-  it("conta nova espera a fazenda de teste com o carregamento e a legenda", async () => {
+  it("a fazenda de teste é criada sem travar a tela: só um cartão fica carregando", async () => {
     vi.mocked(fazendaDeTesteEmCriacao).mockResolvedValueOnce(true);
     renderRoute("/propriedades");
 
-    expect(
-      await screen.findByText(/estamos criando uma propriedade para você testar a aplicação/i),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("status")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /adicionar propriedade/i })).not.toBeInTheDocument();
-    expect(listarPropriedades).not.toHaveBeenCalled();
+    const legenda = await screen.findByText(/estamos criando uma propriedade para você testar a aplicação/i);
+    expect(legenda.closest(".property-card--skeleton")).toHaveAttribute("role", "status");
+    // O resto da tela segue liberado.
+    expect(await cartao("Fazenda da Baixada")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /adicionar propriedade/i })[0]).toBeEnabled();
 
-    expect(await cartao("Fazenda da Baixada", 5000)).toBeInTheDocument();
-    expect(screen.queryByText(/estamos criando uma propriedade/i)).not.toBeInTheDocument();
+    // Quando a criação termina, o cartão some e a lista é buscada de novo.
+    await waitFor(() => expect(screen.queryByText(/estamos criando uma propriedade/i)).not.toBeInTheDocument(), {
+      timeout: 5000,
+    });
+    await waitFor(() => expect(listarPropriedades).toHaveBeenCalledTimes(2));
   });
 
   it.each([

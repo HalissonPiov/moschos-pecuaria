@@ -1,15 +1,20 @@
 """Fazenda de teste criada no cadastro, uma cópia por conta."""
 
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select, update
+from sqlalchemy.orm import Session
 
 from app.api.deps import get_storage
-from app.application.demo import fazenda_de_teste
+from app.application.demo import modelo
 from app.application.demo.fazenda_de_teste import NOME_DA_FAZENDA
 from app.core.config import get_settings
+from app.core.datas import hoje
+from app.infrastructure.database.models import Cotacao, Propriedade
 from app.infrastructure.storage.fotos import LocalPhotoStorage
 from app.main import app
 
@@ -71,8 +76,8 @@ def test_a_tela_sabe_quando_a_fazenda_de_teste_esta_sendo_criada(
     consultas: list[bool] = []
 
     def criar_e_consultar(usuario_id: int) -> None:
-        consultas.append(fazenda_de_teste.em_criacao(usuario_id))
-        fazenda_de_teste.criar_no_cadastro(usuario_id)
+        consultas.append(modelo.em_criacao(usuario_id))
+        modelo.criar_no_cadastro(usuario_id)
 
     monkeypatch.setattr(auth, "criar_no_cadastro", criar_e_consultar)
     conta = cadastrar(api, "dora@exemplo.com")
@@ -85,3 +90,44 @@ def test_a_tela_sabe_quando_a_fazenda_de_teste_esta_sendo_criada(
 
 def test_status_da_fazenda_de_teste_pede_login(api: TestClient) -> None:
     assert api.get("/properties/fazenda-de-teste").status_code == 401
+
+
+def test_o_modelo_e_montado_uma_vez_fica_oculto_e_a_copia_anda_as_datas(
+    api: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "fazenda_de_teste_no_cadastro", True)
+    cadastrar(api, "eva@exemplo.com")
+    modelo_id = session.scalar(
+        select(Propriedade.id).where(Propriedade.nome == modelo.NOME_DO_MODELO)
+    )
+    assert modelo_id is not None
+    assert session.get(Propriedade, modelo_id).ativa is False
+
+    # O modelo foi montado há 10 dias: a cópia de hoje traz as datas 10 dias para a frente.
+    dez_dias = timedelta(days=10)
+    session.execute(
+        update(Propriedade)
+        .where(Propriedade.id == modelo_id)
+        .values(criado_em=Propriedade.criado_em - dez_dias)
+    )
+    session.execute(
+        update(Cotacao)
+        .where(Cotacao.propriedade_id == modelo_id)
+        .values(data_cotacao=Cotacao.data_cotacao - dez_dias)
+    )
+    session.flush()
+
+    conta = cadastrar(api, "fabio@exemplo.com")
+    montagens = session.scalar(
+        select(func.count())
+        .select_from(Propriedade)
+        .where(Propriedade.nome == modelo.NOME_DO_MODELO)
+    )
+    assert montagens == 1
+    (fazenda,) = api.get("/properties", headers=conta).json()
+    cotacoes = api.get(f"/properties/{fazenda['id']}/quotes", headers=conta).json()
+    assert max(c["data_cotacao"] for c in cotacoes) == hoje().isoformat()
+    assert api.get(f"/properties/{fazenda['id']}/cover", headers=conta).status_code == 200
+    (nota, *_) = api.get(f"/properties/{fazenda['id']}/invoices", headers=conta).json()
+    foto = api.get(f"/properties/{fazenda['id']}/invoices/{nota['id']}/photo", headers=conta)
+    assert foto.status_code == 200

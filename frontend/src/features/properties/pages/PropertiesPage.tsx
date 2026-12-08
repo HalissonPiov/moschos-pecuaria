@@ -68,11 +68,7 @@ type PropertyCardData = Pick<
 
 type CardAction = 'edit' | 'owner' | 'inactive'
 
-type Load =
-  | { status: 'loading' }
-  | { status: 'creating' }
-  | { status: 'error' }
-  | { status: 'ready' }
+type Load = { status: 'loading' } | { status: 'error' } | { status: 'ready' }
 
 /** Intervalo entre as consultas enquanto a fazenda de teste é montada. */
 const ESPERA_DA_FAZENDA_DE_TESTE_MS = 2500
@@ -113,36 +109,56 @@ export default function PropertiesPage() {
   const actionEnabled = enabledActions()
   const cardMenuEnabled = Object.values(actionEnabled).some(Boolean)
 
+  /** Conta nova: a fazenda de teste é criada no servidor enquanto a tela segue liberada. */
+  const [creatingTestFarm, setCreatingTestFarm] = useState(false)
+  /** Sobe quando a fazenda de teste fica pronta, para buscar a lista de novo sem piscar. */
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    if (refresh === 0) setLoad({ status: 'loading' })
+    listarPropriedades()
+      .then((items) => {
+        if (!active) return
+        const lastUsed = sessao.usuario ? lerUltimaPropriedade(sessao.usuario.id) : null
+        // Mantém o que já foi editado nesta tela (capa, inativação) ao buscar de novo.
+        setList((current) =>
+          items.map((item) => ({
+            ...paraPropertyInfo(item, lastUsed),
+            inactive: current.find((old) => old.id === item.id)?.inactive ?? false,
+          })),
+        )
+        setLoad({ status: 'ready' })
+      })
+      .catch(() => active && refresh === 0 && setLoad({ status: 'error' }))
+    return () => {
+      active = false
+    }
+  }, [attempt, refresh, sessao.usuario])
+
   useEffect(() => {
     let active = true
     let timer: ReturnType<typeof setTimeout> | undefined
-    setLoad({ status: 'loading' })
+    let waited = false
 
-    /** Conta nova: a fazenda de teste é montada no servidor; a lista só vem quando terminar. */
-    async function carregar() {
-      try {
-        if (await fazendaDeTesteEmCriacao().catch(() => false)) {
-          if (!active) return
-          setLoad({ status: 'creating' })
-          timer = setTimeout(carregar, ESPERA_DA_FAZENDA_DE_TESTE_MS)
-          return
-        }
-        const items = await listarPropriedades()
-        if (!active) return
-        const lastUsed = sessao.usuario ? lerUltimaPropriedade(sessao.usuario.id) : null
-        setList(items.map((item) => ({ ...paraPropertyInfo(item, lastUsed), inactive: false })))
-        setLoad({ status: 'ready' })
-      } catch {
-        if (active) setLoad({ status: 'error' })
+    async function check() {
+      const creating = await fazendaDeTesteEmCriacao().catch(() => false)
+      if (!active) return
+      setCreatingTestFarm(creating)
+      if (creating) {
+        waited = true
+        timer = setTimeout(check, ESPERA_DA_FAZENDA_DE_TESTE_MS)
+      } else if (waited) {
+        setRefresh((value) => value + 1)
       }
     }
 
-    carregar()
+    check()
     return () => {
       active = false
       clearTimeout(timer)
     }
-  }, [attempt, sessao.usuario])
+  }, [sessao.usuario])
 
   const actionId = params.get('id')
   const requestedAction = actionParam[params.get('acao') || '']
@@ -198,7 +214,8 @@ export default function PropertiesPage() {
     navigate(`/fazenda/${property.id}/resumo?nova=${property.categorias_criadas.length}`)
   }
 
-  const state = load.status === 'ready' ? (list.length ? null : 'empty') : load.status
+  const state =
+    load.status === 'ready' ? (list.length || creatingTestFarm ? null : 'empty') : load.status
   const visible = list.filter((property) => !property.inactive || showInactive)
   const inactiveCount = list.filter((property) => property.inactive).length
 
@@ -224,7 +241,7 @@ export default function PropertiesPage() {
             <h1>Minhas propriedades</h1>
             <p>Escolha onde você quer trabalhar hoje.</p>
           </div>
-          {state !== 'empty' && state !== 'creating' && (
+          {state !== 'empty' && (
             <div className="property-page-actions">
               {inactiveCount > 0 && (
                 <label className="inactive-filter">
@@ -263,28 +280,6 @@ export default function PropertiesPage() {
               Cadastrar primeira propriedade
             </Button>
           </section>
-        ) : state === 'creating' ? (
-          <section className="test-farm-loading" role="status" aria-live="polite">
-            <p className="test-farm-loading__caption">
-              <strong>Estamos criando uma propriedade para você testar a aplicação.</strong>
-              <span>
-                A Fazenda da Baixada vem com rebanho, custos, vendas e cotações fictícios. Isso
-                leva alguns segundos.
-              </span>
-            </p>
-            <div className="property-grid" aria-hidden="true">
-              {[0, 1, 2].map((item) => (
-                <div key={item} className="property-card property-card--skeleton">
-                  <i className="skeleton-block skeleton-block--cover" />
-                  <div className="property-card--skeleton__body">
-                    <i className="skeleton-block skeleton-block--title" />
-                    <i className="skeleton-block skeleton-block--line" />
-                    <i className="skeleton-block skeleton-block--line skeleton-block--short" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
         ) : state === 'loading' ? (
           <StateView type="loading" title="Buscando suas propriedades…" />
         ) : state === 'error' ? (
@@ -300,6 +295,25 @@ export default function PropertiesPage() {
             animate="show"
             variants={{ show: { transition: { staggerChildren: 0.08 } } }}
           >
+            {creatingTestFarm && (
+              <div className="property-card property-card--skeleton" role="status" aria-live="polite">
+                <i className="skeleton-block skeleton-block--cover" aria-hidden="true" />
+                <div className="property-card--skeleton__body">
+                  <p className="test-farm-loading__caption">
+                    <strong>Estamos criando uma propriedade para você testar a aplicação.</strong>
+                    <span>
+                      A Fazenda da Baixada vem com rebanho, custos, vendas e cotações fictícios.
+                      Enquanto isso, use o sistema normalmente.
+                    </span>
+                  </p>
+                  <i className="skeleton-block skeleton-block--line" aria-hidden="true" />
+                  <i
+                    className="skeleton-block skeleton-block--line skeleton-block--short"
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+            )}
             {visible.map((property) => {
               const allowed = canManageOwner(property)
               const content = (

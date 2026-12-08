@@ -2477,12 +2477,13 @@ button:disabled {
 .test-farm-loading__caption {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 0 0 22px;
+  gap: 6px;
+  margin: 0 0 4px;
 }
 .test-farm-loading__caption strong {
   color: var(--green-dark);
-  font-size: 16px;
+  font-size: 15px;
+  line-height: 1.35;
 }
 .test-farm-loading__caption span {
   color: var(--muted);
@@ -2506,10 +2507,6 @@ button:disabled {
 .skeleton-block--cover {
   border-radius: 0;
   height: 150px;
-}
-.skeleton-block--title {
-  height: 22px;
-  width: 70%;
 }
 .skeleton-block--short {
   width: 45%;
