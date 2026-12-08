@@ -10606,3 +10606,30 @@ button:disabled {
 .detail-panel strong.loss-value {
   color: var(--danger, #a3392b);
 }
+.market-future {
+  border: 2px dashed var(--line);
+  border-radius: var(--radius-md);
+  margin-top: 26px;
+  padding: 14px;
+}
+.market-future__banner {
+  align-items: center;
+  background: #fff4d6;
+  border-radius: var(--radius-md);
+  color: #5c4300;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 6px 12px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+}
+.market-future__banner strong {
+  background: #5c4300;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  padding: 3px 10px;
+  text-transform: uppercase;
+}
