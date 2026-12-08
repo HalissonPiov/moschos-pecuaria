@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { criarCategoria, obterSugestaoDoFornecedor, registrarCompra, registrarNota } from "@/features/costs/api";
@@ -525,5 +525,122 @@ describe("Registrar compra — com a foto da nota (RF09, RNF06, RNF07)", () => {
     await user.click(screen.getAllByRole("button", { name: /refazer/i }).at(-1)!);
 
     expect(await screen.findByRole("heading", { name: /a nota ajuda você a guardar cada detalhe/i })).toBeInTheDocument();
+  });
+});
+
+describe("Registrar compra — resiliência (A14: RNF10)", () => {
+  const chaveDoRascunho = "moschos:rascunho-compra:baixada";
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("guarda o que foi digitado e oferece continuar ao voltar; a foto não entra", async () => {
+    const primeira = await abrir();
+    await preencher(primeira.user, screen.getByLabelText(/fornecedor/i), "Vet Rural");
+    await waitFor(() => expect(localStorage.getItem(chaveDoRascunho)).toContain("Vet Rural"));
+    expect(localStorage.getItem(chaveDoRascunho)).not.toContain("foto-");
+    primeira.unmount();
+
+    const { user } = await abrir();
+    expect(await screen.findByText(/continuar a compra iniciada hoje às/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/fornecedor/i)).toHaveValue("");
+
+    const faixa = screen.getByText(/continuar a compra iniciada/i).closest("aside")!;
+    await user.click(within(faixa).getByRole("button", { name: "Continuar" }));
+
+    expect(screen.getByLabelText(/fornecedor/i)).toHaveValue("Vet Rural");
+    expect(screen.queryByText(/continuar a compra iniciada/i)).not.toBeInTheDocument();
+  });
+
+  it("descartar apaga o rascunho", async () => {
+    localStorage.setItem(
+      chaveDoRascunho,
+      JSON.stringify({
+        salvoEm: new Date().toISOString(),
+        etapa: 2,
+        teveFoto: false,
+        nota: { supplier: "Vet Rural", number: "", date: "2026-11-20", total: "", payment: { mode: "paid", paidDate: "", dueDate: "" } },
+        itens: [],
+      }),
+    );
+    const { user } = await abrir();
+
+    await user.click(await screen.findByRole("button", { name: "Descartar" }));
+
+    expect(localStorage.getItem(chaveDoRascunho)).toBeNull();
+    expect(screen.getByLabelText(/fornecedor/i)).toHaveValue("");
+  });
+
+  it("salvar a compra apaga o rascunho", async () => {
+    const { user } = await abrir();
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "100");
+    await user.click(screen.getByRole("button", { name: "Alimentação" }));
+    await waitFor(() => expect(localStorage.getItem(chaveDoRascunho)).not.toBeNull());
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
+
+    await screen.findByRole("heading", { name: /tudo certo por aqui/i });
+    expect(localStorage.getItem(chaveDoRascunho)).toBeNull();
+  });
+
+  it("avisa quando a conexão cai, não envia e some quando ela volta", async () => {
+    const { user } = await abrir();
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "100");
+    await user.click(screen.getByRole("button", { name: "Alimentação" }));
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await screen.findByRole("button", { name: /salvar compra/i });
+
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(await screen.findByText(/sem conexão\. nada do que você preencheu foi perdido/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /salvar compra/i }));
+    expect(registrarCompra).not.toHaveBeenCalled();
+
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    await waitFor(() =>
+      expect(screen.queryByText(/nada do que você preencheu foi perdido/i)).not.toBeInTheDocument(),
+    );
+    await user.click(screen.getByRole("button", { name: /salvar compra/i }));
+    await waitFor(() => expect(registrarCompra).toHaveBeenCalledTimes(1));
+  });
+
+  it("falha de rede no envio da foto: os dados ficam e 'Enviar a foto de novo' repete só o envio", async () => {
+    const foto = new File(["foto-original"], "IMG_0001.jpg", { type: "image/jpeg" });
+    vi.mocked(comprimirImagem).mockResolvedValue(new Blob(["foto-reduzida"], { type: "image/jpeg" }));
+    vi.mocked(listarRegistros).mockResolvedValueOnce(registrosComId());
+    vi.mocked(registrarNota).mockRejectedValueOnce(new ApiError("Sem conexão com o servidor.", 0));
+    const tela = renderRoute(compra);
+    await screen.findByRole("heading", { name: /a nota ajuda você a guardar cada detalhe/i });
+    const { user } = tela;
+    await user.upload(screen.getByLabelText("Escolher a foto da nota na galeria"), foto);
+    await screen.findByRole("heading", { name: /confira a foto/i });
+    await user.click(screen.getByRole("button", { name: /usar esta foto/i }));
+    await preencher(user, await screen.findByLabelText("Fornecedor"), "Agropecuária Ponte Nova");
+    await preencher(user, screen.getByLabelText("Valor total"), "100,00");
+    await irParaItens(user);
+    await preencher(user, screen.getByLabelText("Valor"), "100,00");
+    await user.click(screen.getByRole("button", { name: "Suplementos" }));
+    await user.click(screen.getByRole("button", { name: /revisar compra/i }));
+    await user.click(await screen.findByRole("button", { name: /salvar compra/i }));
+
+    expect(await screen.findByText("Não conseguimos enviar a foto.")).toBeInTheDocument();
+    expect(registrarNota).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "Enviar a foto de novo" }));
+
+    await waitFor(() => expect(registrarNota).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(registrarNota).mock.calls[1][1]).toEqual(vi.mocked(registrarNota).mock.calls[0][1]);
+    expect(await screen.findByRole("heading", { name: /tudo certo por aqui/i })).toBeInTheDocument();
+    expect(screen.queryByText("Não conseguimos enviar a foto.")).not.toBeInTheDocument();
   });
 });

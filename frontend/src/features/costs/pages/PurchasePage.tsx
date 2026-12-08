@@ -8,12 +8,10 @@
  *   ?lote=<id>     já escolhe o lote ou animal de destino (vem do detalhe do lote)
  *
  * Pacote 5: compra sem nota, com os itens gravados na API (um custo por item e por lote).
- * Foto da nota (6), pagamento (A2), recorrência (A7), sugestão pelo fornecedor (A12) e
- * rascunho no aparelho (A14) ficam ocultos até o pacote de cada um (shared/config/recursos.ts).
- * Com eles ligados, valem os parâmetros de demonstração do protótipo:
- *   ?conexao=off   faixa "Sem conexão. Nada do que você preencheu foi perdido."
- *   ?foto=falha    falha no envio da foto, com "Enviar a foto de novo" (precisa de origem com foto)
- *   ?rascunho=1    pergunta "Continuar a compra iniciada hoje às 09:42?"
+ * Resiliência (A14, RNF10): o que é digitado vira rascunho no aparelho (rascunho.ts) e a tela
+ * pergunta se quer continuar ao voltar; a faixa "Sem conexão" segue os eventos online/offline do
+ * navegador; se o envio falhar por falta de rede, a foto e os dados seguem na tela e
+ * "Enviar a foto de novo" repete o envio sem refazer o lançamento.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -67,6 +65,8 @@ import {
   registrarNota,
 } from '@/features/costs/api'
 import { listarRegistros } from '@/features/herd/api'
+import { useOnline } from '@/shared/network/useOnline'
+import { apagarRascunho, guardarRascunho, lerRascunho } from '@/features/costs/rascunho'
 import { hojeIso } from '@/features/herd/model'
 import { JustificationField, justificationError } from '@/shared/ui/BusinessRules'
 
@@ -192,11 +192,18 @@ export default function PurchasePage() {
   const rawStep = params.get('etapa')
   const done = rawStep === 'concluida'
   const step = Math.min(Math.max(Number(rawStep) || (hasPhoto ? 1 : 2), hasPhoto ? 1 : 2), 4)
-  const offline = draftOn && params.get('conexao') === 'off'
-  const draftAvailable = draftOn && params.get('rascunho') === '1'
+  const online = useOnline()
+  const offline = draftOn && !online
 
   const [note, setNote] = useState<NoteState>(initialNote)
   const [items, setItems] = useState<Item[]>([newItem(1, '')])
+  // RNF10: rascunho encontrado ao abrir; enquanto o usuário não decide, nada o sobrescreve.
+  const [draft, setDraft] = useState(() =>
+    draftOn ? lerRascunho<NoteState, Item>(propertyId) : null,
+  )
+  const draftAvailable = draft !== null
+  // Falha de rede no envio: a foto e os dados seguem na tela para repetir só o envio.
+  const [sendFailed, setSendFailed] = useState(false)
   const [justification, setJustification] = useState('')
 
   useEffect(() => {
@@ -292,9 +299,12 @@ export default function PurchasePage() {
           justificativa,
         })
       }
+      apagarRascunho(propertyId)
+      setSendFailed(false)
       go({ etapa: 'concluida' })
       setToast({ message: 'Compra salva. O custo já entrou nos destinos escolhidos.' })
     } catch (erro) {
+      if (erro instanceof ApiError && erro.status === 0) setSendFailed(true)
       setToast({
         message:
           erro instanceof ApiError && [0, 409, 422].includes(erro.status)
@@ -323,6 +333,26 @@ export default function PurchasePage() {
     })
     setParams(next)
   }
+
+  // RNF10: guarda o que foi digitado, sem a foto, a cada mudança (depois de decidir o rascunho antigo).
+  const dirty =
+    note.supplier.trim() !== '' ||
+    note.number.trim() !== '' ||
+    note.total.trim() !== '' ||
+    items.some((item) => item.description.trim() !== '' || item.value.trim() !== '' || item.category !== '')
+  useEffect(() => {
+    if (!draftOn || draftAvailable || done || !dirty) return
+    const espera = setTimeout(() => {
+      guardarRascunho(propertyId, {
+        salvoEm: new Date().toISOString(),
+        etapa: step,
+        teveFoto: hasPhoto,
+        nota: note,
+        itens: items,
+      })
+    }, 400)
+    return () => clearTimeout(espera)
+  }, [draftOn, draftAvailable, done, dirty, propertyId, step, hasPhoto, note, items])
 
   function chooseSource(next: Source) {
     if (next === 'sem-nota') {
@@ -361,6 +391,7 @@ export default function PurchasePage() {
   }
 
   function restart() {
+    apagarRascunho(propertyId)
     setPhoto(null)
     setNote(initialNote())
     setItems([newItem(1, destinations?.[0]?.name ?? '')])
@@ -413,17 +444,35 @@ export default function PurchasePage() {
             </div>
           )}
         </header>
-        {draftAvailable && !done && (
+        {draft && !done && (
           <aside className="draft-banner">
             <Save aria-hidden="true" />
             <span>
-              <strong>Continuar a compra iniciada hoje às 09:42?</strong>
-              <small>O rascunho ficou guardado neste aparelho.</small>
+              <strong>
+                Continuar a compra iniciada{' '}
+                {new Date(draft.salvoEm).toLocaleDateString('pt-BR') === new Date().toLocaleDateString('pt-BR')
+                  ? 'hoje'
+                  : `em ${new Date(draft.salvoEm).toLocaleDateString('pt-BR')}`}{' '}
+                às{' '}
+                {new Date(draft.salvoEm).toLocaleTimeString('pt-BR', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                ?
+              </strong>
+              <small>
+                O rascunho ficou guardado neste aparelho.
+                {draft.teveFoto ? ' A foto da nota não fica guardada: anexe de novo se quiser.' : ''}
+              </small>
             </span>
             <Button
               variant="secondary"
               onClick={() => {
-                go({ rascunho: null, origem: 'camera', etapa: '3' })
+                setNote(draft.nota)
+                setItems(draft.itens)
+                setPhoto(null)
+                go({ origem: 'sem-nota', etapa: String(Math.max(2, draft.etapa)) })
+                setDraft(null)
                 setToast({ message: 'Compra retomada de onde você parou.' })
               }}
             >
@@ -432,7 +481,8 @@ export default function PurchasePage() {
             <Button
               variant="ghost"
               onClick={() => {
-                go({ rascunho: null })
+                apagarRascunho(propertyId)
+                setDraft(null)
                 setToast({ message: 'Rascunho descartado.' })
               }}
             >
@@ -446,8 +496,17 @@ export default function PurchasePage() {
             <span>
               <strong>Sem conexão. Nada do que você preencheu foi perdido.</strong>
             </span>
-            <Button variant="secondary" onClick={() => go({ conexao: null })}>
-              Tentar de novo
+          </aside>
+        )}
+        {sendFailed && !done && hasPhoto && (
+          <aside className="upload-error" role="alert">
+            <WifiOff aria-hidden="true" />
+            <span>
+              <strong>Não conseguimos enviar a foto.</strong>
+              <small>Os dados da compra e a foto seguem aqui. Nada foi lançado ainda.</small>
+            </span>
+            <Button variant="secondary" disabled={saving || offline} onClick={() => save()}>
+              Enviar a foto de novo
             </Button>
           </aside>
         )}
