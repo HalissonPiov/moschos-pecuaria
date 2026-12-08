@@ -9,6 +9,7 @@ import type {
   EdicaoDeRecorrenciaApi,
   EdicaoDeNotaApi,
   FornecedorApi,
+  SugestaoDoFornecedorApi,
   NotaApi,
   NotaCriadaApi,
   NovaNotaApi,
@@ -19,15 +20,21 @@ import type {
   RecorrenciaApi,
 } from "@/shared/api/contracts";
 
-const base = (propriedadeId: string) => `/properties/${encodeURIComponent(propriedadeId)}`;
+const base = (propriedadeId: string) =>
+  `/properties/${encodeURIComponent(propriedadeId)}`;
 
 // Categorias (RF11) -----------------------------------------------------------------
 
-export function listarCategorias(propriedadeId: string): Promise<CategoriaApi[]> {
+export function listarCategorias(
+  propriedadeId: string,
+): Promise<CategoriaApi[]> {
   return apiClient<CategoriaApi[]>(`${base(propriedadeId)}/categories`);
 }
 
-export function criarCategoria(propriedadeId: string, nome: string): Promise<CategoriaApi> {
+export function criarCategoria(
+  propriedadeId: string,
+  nome: string,
+): Promise<CategoriaApi> {
   return apiClient<CategoriaApi>(`${base(propriedadeId)}/categories`, {
     method: "POST",
     body: { nome },
@@ -39,10 +46,13 @@ export function renomearCategoria(
   categoriaId: number,
   nome: string,
 ): Promise<CategoriaApi> {
-  return apiClient<CategoriaApi>(`${base(propriedadeId)}/categories/${categoriaId}`, {
-    method: "PATCH",
-    body: { nome },
-  });
+  return apiClient<CategoriaApi>(
+    `${base(propriedadeId)}/categories/${categoriaId}`,
+    {
+      method: "PATCH",
+      body: { nome },
+    },
+  );
 }
 
 export function alterarCategoriaAtiva(
@@ -50,28 +60,57 @@ export function alterarCategoriaAtiva(
   categoriaId: number,
   ativa: boolean,
 ): Promise<CategoriaApi> {
-  return apiClient<CategoriaApi>(`${base(propriedadeId)}/categories/${categoriaId}/ativa`, {
-    method: "PUT",
-    body: { ativa },
+  return apiClient<CategoriaApi>(
+    `${base(propriedadeId)}/categories/${categoriaId}/ativa`,
+    {
+      method: "PUT",
+      body: { ativa },
+    },
+  );
+}
+
+export async function excluirCategoria(
+  propriedadeId: string,
+  categoriaId: number,
+): Promise<void> {
+  await apiClient<void>(`${base(propriedadeId)}/categories/${categoriaId}`, {
+    method: "DELETE",
   });
 }
 
-export async function excluirCategoria(propriedadeId: string, categoriaId: number): Promise<void> {
-  await apiClient<void>(`${base(propriedadeId)}/categories/${categoriaId}`, { method: "DELETE" });
+export function listarFornecedores(
+  propriedadeId: string,
+): Promise<FornecedorApi[]> {
+  return apiClient<FornecedorApi[]>(`${base(propriedadeId)}/suppliers`);
 }
 
-export function listarFornecedores(propriedadeId: string): Promise<FornecedorApi[]> {
-  return apiClient<FornecedorApi[]>(`${base(propriedadeId)}/suppliers`);
+/** RF12: sem lançamento anterior do fornecedor, a API devolve null. */
+export function obterSugestaoDoFornecedor(
+  propriedadeId: string,
+  nome: string,
+): Promise<SugestaoDoFornecedorApi | null> {
+  return apiClient<SugestaoDoFornecedorApi | null>(
+    `${base(propriedadeId)}/suppliers/suggestion?name=${encodeURIComponent(nome)}`,
+  );
 }
 
 // Compras e custos (RF10, RF16) -------------------------------------------------------
 
-export function registrarCompra(propriedadeId: string, compra: CompraApi): Promise<CustoApi[]> {
-  return apiClient<CustoApi[]>(`${base(propriedadeId)}/purchases`, { method: "POST", body: compra });
+export function registrarCompra(
+  propriedadeId: string,
+  compra: CompraApi,
+): Promise<CustoApi[]> {
+  return apiClient<CustoApi[]>(`${base(propriedadeId)}/purchases`, {
+    method: "POST",
+    body: compra,
+  });
 }
 
 /** Custos realizados, inclusive estornados; de um registro só, se informado. */
-export function listarCustos(propriedadeId: string, registroId?: string): Promise<CustoApi[]> {
+export function listarCustos(
+  propriedadeId: string,
+  registroId?: string,
+): Promise<CustoApi[]> {
   const filtros = new URLSearchParams({ incluir_estornados: "true" });
   if (registroId) filtros.set("registro_id", registroId);
   return apiClient<CustoApi[]>(`${base(propriedadeId)}/costs?${filtros}`);
@@ -94,10 +133,13 @@ export function alterarPagamento(
   custoId: number,
   pagamento: PagamentoApi,
 ): Promise<CustoApi> {
-  return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}/pagamento`, {
-    method: "PUT",
-    body: pagamento,
-  });
+  return apiClient<CustoApi>(
+    `${base(propriedadeId)}/costs/${custoId}/pagamento`,
+    {
+      method: "PUT",
+      body: pagamento,
+    },
+  );
 }
 
 /** RF16; em registro vendido por inteiro, só com a justificativa (RN05, A13). */
@@ -106,15 +148,21 @@ export function estornarCusto(
   custoId: number,
   justificativa?: string,
 ): Promise<CustoApi> {
-  return apiClient<CustoApi>(`${base(propriedadeId)}/costs/${custoId}/estorno`, {
-    method: "POST",
-    ...(justificativa ? { body: { justificativa } } : {}),
-  });
+  return apiClient<CustoApi>(
+    `${base(propriedadeId)}/costs/${custoId}/estorno`,
+    {
+      method: "POST",
+      ...(justificativa ? { body: { justificativa } } : {}),
+    },
+  );
 }
 
 // Custos previstos (RF14, RN11; A6) ---------------------------------------------------
 
-export function lancarPrevisto(propriedadeId: string, previsto: NovoPrevistoApi): Promise<CustoApi> {
+export function lancarPrevisto(
+  propriedadeId: string,
+  previsto: NovoPrevistoApi,
+): Promise<CustoApi> {
   return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs`, {
     method: "POST",
     body: previsto,
@@ -123,7 +171,9 @@ export function lancarPrevisto(propriedadeId: string, previsto: NovoPrevistoApi)
 
 /** Previstos do mais próximo ao mais distante, inclusive os cancelados. */
 export function listarPrevistos(propriedadeId: string): Promise<CustoApi[]> {
-  return apiClient<CustoApi[]>(`${base(propriedadeId)}/planned-costs?incluir_cancelados=true`);
+  return apiClient<CustoApi[]>(
+    `${base(propriedadeId)}/planned-costs?incluir_cancelados=true`,
+  );
 }
 
 export function editarPrevisto(
@@ -131,16 +181,25 @@ export function editarPrevisto(
   custoId: number,
   dados: EdicaoDePrevistoApi,
 ): Promise<CustoApi> {
-  return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs/${custoId}`, {
-    method: "PATCH",
-    body: dados,
-  });
+  return apiClient<CustoApi>(
+    `${base(propriedadeId)}/planned-costs/${custoId}`,
+    {
+      method: "PATCH",
+      body: dados,
+    },
+  );
 }
 
-export function cancelarPrevisto(propriedadeId: string, custoId: number): Promise<CustoApi> {
-  return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs/${custoId}/cancelamento`, {
-    method: "POST",
-  });
+export function cancelarPrevisto(
+  propriedadeId: string,
+  custoId: number,
+): Promise<CustoApi> {
+  return apiClient<CustoApi>(
+    `${base(propriedadeId)}/planned-costs/${custoId}/cancelamento`,
+    {
+      method: "POST",
+    },
+  );
 }
 
 /** O previsto passa a realizado com o valor, a data e o pagamento efetivos (RN11). */
@@ -149,23 +208,36 @@ export function confirmarPrevisto(
   custoId: number,
   confirmacao: ConfirmacaoApi,
 ): Promise<CustoApi> {
-  return apiClient<CustoApi>(`${base(propriedadeId)}/planned-costs/${custoId}/confirmacao`, {
-    method: "POST",
-    body: confirmacao,
-  });
+  return apiClient<CustoApi>(
+    `${base(propriedadeId)}/planned-costs/${custoId}/confirmacao`,
+    {
+      method: "POST",
+      body: confirmacao,
+    },
+  );
 }
 
 /** RN14: o previsto da recorrência sai de A confirmar e o seguinte é gerado. */
-export function pularPrevisto(propriedadeId: string, custoId: number): Promise<PuloApi> {
-  return apiClient<PuloApi>(`${base(propriedadeId)}/planned-costs/${custoId}/pulo`, {
-    method: "POST",
-  });
+export function pularPrevisto(
+  propriedadeId: string,
+  custoId: number,
+): Promise<PuloApi> {
+  return apiClient<PuloApi>(
+    `${base(propriedadeId)}/planned-costs/${custoId}/pulo`,
+    {
+      method: "POST",
+    },
+  );
 }
 
 // Recorrências (RF13, RN14; A7) -------------------------------------------------------
 
-export function listarRecorrencias(propriedadeId: string): Promise<RecorrenciaApi[]> {
-  return apiClient<RecorrenciaApi[]>(`${base(propriedadeId)}/recurrences?incluir_encerradas=true`);
+export function listarRecorrencias(
+  propriedadeId: string,
+): Promise<RecorrenciaApi[]> {
+  return apiClient<RecorrenciaApi[]>(
+    `${base(propriedadeId)}/recurrences?incluir_encerradas=true`,
+  );
 }
 
 /** RN14: muda o previsto pendente e as próximas ocorrências, nunca os realizados. */
@@ -174,16 +246,25 @@ export function alterarRecorrencia(
   recorrenciaId: number,
   dados: EdicaoDeRecorrenciaApi,
 ): Promise<RecorrenciaApi> {
-  return apiClient<RecorrenciaApi>(`${base(propriedadeId)}/recurrences/${recorrenciaId}`, {
-    method: "PATCH",
-    body: dados,
-  });
+  return apiClient<RecorrenciaApi>(
+    `${base(propriedadeId)}/recurrences/${recorrenciaId}`,
+    {
+      method: "PATCH",
+      body: dados,
+    },
+  );
 }
 
-export function encerrarRecorrencia(propriedadeId: string, recorrenciaId: number): Promise<RecorrenciaApi> {
-  return apiClient<RecorrenciaApi>(`${base(propriedadeId)}/recurrences/${recorrenciaId}/encerramento`, {
-    method: "POST",
-  });
+export function encerrarRecorrencia(
+  propriedadeId: string,
+  recorrenciaId: number,
+): Promise<RecorrenciaApi> {
+  return apiClient<RecorrenciaApi>(
+    `${base(propriedadeId)}/recurrences/${recorrenciaId}/encerramento`,
+    {
+      method: "POST",
+    },
+  );
 }
 
 // Projeção de saídas (RF19; A8) -------------------------------------------------------
@@ -196,7 +277,9 @@ export function obterProjecao(
 ): Promise<ProjecaoApi> {
   const params = new URLSearchParams({ meses: String(meses) });
   if (registroId) params.set("registro_id", String(registroId));
-  return apiClient<ProjecaoApi>(`${base(propriedadeId)}/cost-projection?${params}`);
+  return apiClient<ProjecaoApi>(
+    `${base(propriedadeId)}/cost-projection?${params}`,
+  );
 }
 
 // Notas fiscais com foto (RF09, RF16, RNF06) ------------------------------------------
@@ -204,7 +287,9 @@ export function obterProjecao(
 function comFoto(foto: Blob, campos: Record<string, string> = {}) {
   const formulario = new FormData();
   formulario.append("foto", foto, "nota.jpg");
-  Object.entries(campos).forEach(([nome, valor]) => formulario.append(nome, valor));
+  Object.entries(campos).forEach(([nome, valor]) =>
+    formulario.append(nome, valor),
+  );
   return formulario;
 }
 
@@ -224,7 +309,10 @@ export function listarNotas(propriedadeId: string): Promise<NotaApi[]> {
   return apiClient<NotaApi[]>(`${base(propriedadeId)}/invoices`);
 }
 
-export function baixarFotoDaNota(propriedadeId: string, notaId: number): Promise<Blob> {
+export function baixarFotoDaNota(
+  propriedadeId: string,
+  notaId: number,
+): Promise<Blob> {
   return baixarArquivo(`${base(propriedadeId)}/invoices/${notaId}/photo`);
 }
 
@@ -239,13 +327,22 @@ export function editarNota(
   });
 }
 
-export function trocarFotoDaNota(propriedadeId: string, notaId: number, foto: Blob): Promise<NotaApi> {
+export function trocarFotoDaNota(
+  propriedadeId: string,
+  notaId: number,
+  foto: Blob,
+): Promise<NotaApi> {
   return apiClient<NotaApi>(`${base(propriedadeId)}/invoices/${notaId}/photo`, {
     method: "PUT",
     body: comFoto(foto),
   });
 }
 
-export async function excluirNota(propriedadeId: string, notaId: number): Promise<void> {
-  await apiClient<void>(`${base(propriedadeId)}/invoices/${notaId}`, { method: "DELETE" });
+export async function excluirNota(
+  propriedadeId: string,
+  notaId: number,
+): Promise<void> {
+  await apiClient<void>(`${base(propriedadeId)}/invoices/${notaId}`, {
+    method: "DELETE",
+  });
 }
