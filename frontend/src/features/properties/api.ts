@@ -20,6 +20,12 @@ export async function listarPropriedades(): Promise<Propriedade[]> {
   return lista.map(doApi);
 }
 
+/** A fazenda de teste da conta nova ainda está sendo montada no servidor. */
+export async function fazendaDeTesteEmCriacao(): Promise<boolean> {
+  const status = await apiClient<{ criando: boolean }>("/properties/fazenda-de-teste");
+  return status.criando;
+}
+
 export async function obterPropriedade(id: string): Promise<Propriedade> {
   return doApi(await apiClient<PropriedadeApi>(`/properties/${encodeURIComponent(id)}`));
 }
