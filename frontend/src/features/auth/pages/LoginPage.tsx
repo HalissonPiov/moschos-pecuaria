@@ -4,7 +4,8 @@
  *   ?modo=cadastro            abre a aba "Criar conta"
  *   ?saiu=1                   toast "Você saiu da sua conta."
  *   ?tela=confirm | confirm-expired | confirmed   confirmação de e-mail (oculta: divergência M1)
- *   ?tela=recover | recover-sent | new-password | reset-invalid   recuperação de senha (oculta até o C4)
+ *   ?tela=recover | recover-sent | new-password | reset-invalid   recuperação de senha (C4, RF02);
+ *   o link do e-mail abre ?tela=new-password&token=<token>
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
@@ -18,7 +19,7 @@ import {
 } from '@/features/properties/components/PropertyRegistration'
 import { ApiError } from '@/shared/api/client'
 import { recursos } from '@/shared/config/recursos'
-import { criarConta, entrar } from '@/features/auth/api'
+import { criarConta, entrar, pedirRedefinicao, redefinirSenha } from '@/features/auth/api'
 import { useSessao } from '@/features/auth/session'
 import { listarPropriedades } from '@/features/properties/api'
 
@@ -48,7 +49,11 @@ function allowedView(view: LoginView): LoginView {
 export default function LoginPage() {
   const [params, setParams] = useSearchParams()
   const initialView = allowedView((params.get('tela') as LoginView) || 'form')
-  const [view, setView] = useState<LoginView>(initialView)
+  // O token do link do e-mail fica só na memória da tela; a URL volta a ser limpa ao sair da etapa.
+  const [resetToken] = useState(() => params.get('token') ?? '')
+  const [view, setView] = useState<LoginView>(
+    initialView === 'new-password' && !params.get('token') ? 'reset-invalid' : initialView,
+  )
   const [tab, setTab] = useState<'login' | 'signup'>(
     params.get('modo') === 'cadastro' ? 'signup' : 'login',
   )
@@ -115,6 +120,16 @@ export default function LoginPage() {
     const timer = window.setTimeout(() => setCountdown((value) => value - 1), 1000)
     return () => window.clearTimeout(timer)
   }, [countdown, view])
+
+  // Tira o token da barra de endereço assim que ele é guardado.
+  useEffect(() => {
+    if (!params.get('token')) return
+    const limpa = new URLSearchParams(params)
+    limpa.delete('token')
+    setParams(limpa, { replace: true })
+    // Roda uma vez, ao abrir o link.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function changeView(next: LoginView) {
     setView(next)
@@ -431,8 +446,9 @@ export default function LoginPage() {
               <form
                 className="form-stack"
                 noValidate
-                onSubmit={(event) => {
+                onSubmit={async (event) => {
                   event.preventDefault()
+                  if (sending) return
                   const email = String(
                     new FormData(event.currentTarget).get('recover-email') || '',
                   ).trim()
@@ -441,8 +457,16 @@ export default function LoginPage() {
                     return
                   }
                   setErrors({})
-                  setSentTo(email)
-                  changeView('recover-sent')
+                  setSending(true)
+                  try {
+                    await pedirRedefinicao(email)
+                    setSentTo(email)
+                    changeView('recover-sent')
+                  } catch (error) {
+                    setErrors({ recover: connectionAlert(error).text })
+                  } finally {
+                    setSending(false)
+                  }
                 }}
               >
                 <Field
@@ -453,7 +477,9 @@ export default function LoginPage() {
                   error={errors.recover}
                   onInput={() => errors.recover && setErrors({})}
                 />
-                <Button type="submit">Enviar link de recuperação</Button>
+                <Button type="submit" disabled={sending}>
+                  {sending ? 'Enviando...' : 'Enviar link de recuperação'}
+                </Button>
                 <Button type="button" variant="ghost" onClick={() => changeView('form')}>
                   Voltar para entrar
                 </Button>
@@ -464,11 +490,11 @@ export default function LoginPage() {
             <SupportView
               icon={<MailCheck />}
               title="Confira seu e-mail"
-              text={`Enviamos para ${sentTo} um link para você criar uma nova senha. Ele vence em 1 hora, por segurança.`}
+              text={`Se houver uma conta com ${sentTo}, enviamos um link para criar uma nova senha. Ele vence em 1 hora, por segurança. Confira também a caixa de spam.`}
             >
-              <Button onClick={() => changeView('new-password')}>Abrir link de recuperação</Button>
-              <Button variant="ghost" onClick={() => changeView('form')}>
-                Voltar para entrar
+              <Button onClick={() => changeView('form')}>Voltar para entrar</Button>
+              <Button variant="ghost" onClick={() => changeView('recover')}>
+                Usar outro e-mail
               </Button>
             </SupportView>
           )}
@@ -481,8 +507,9 @@ export default function LoginPage() {
               <form
                 className="form-stack"
                 noValidate
-                onSubmit={(event) => {
+                onSubmit={async (event) => {
                   event.preventDefault()
+                  if (sending) return
                   const confirm = String(
                     new FormData(event.currentTarget).get('new-password-confirm') || '',
                   )
@@ -492,9 +519,21 @@ export default function LoginPage() {
                     return
                   }
                   setErrors({})
-                  setNewPassword('')
-                  setToast('Senha criada. Entre com a nova senha.')
-                  changeView('form')
+                  setSending(true)
+                  try {
+                    await redefinirSenha(resetToken, newPassword)
+                    setNewPassword('')
+                    setToast('Senha criada. Entre com a nova senha.')
+                    changeView('form')
+                  } catch (error) {
+                    if (error instanceof ApiError && error.status === 400) {
+                      changeView('reset-invalid')
+                    } else {
+                      setErrors({ novaSenha: connectionAlert(error).text })
+                    }
+                  } finally {
+                    setSending(false)
+                  }
                 }}
               >
                 <Field
@@ -520,7 +559,9 @@ export default function LoginPage() {
                     errors.novaConfirmar && setErrors({ ...errors, novaConfirmar: undefined })
                   }
                 />
-                <Button type="submit">Salvar nova senha</Button>
+                <Button type="submit" disabled={sending}>
+                  {sending ? 'Salvando...' : 'Salvar nova senha'}
+                </Button>
               </form>
             </SupportView>
           )}

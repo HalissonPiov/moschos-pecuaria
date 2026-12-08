@@ -27,6 +27,24 @@ export async function entrar(credenciais: Credenciais): Promise<Usuario> {
   return abrir(sessao);
 }
 
+/** RF02: pede o link por e-mail. A resposta é a mesma com ou sem conta (não revela quem tem cadastro). */
+export async function pedirRedefinicao(email: string): Promise<void> {
+  await apiClient<{ detail: string }>("/auth/forgot-password", {
+    method: "POST",
+    body: { email },
+    renovarSessao: false,
+  });
+}
+
+/** RF02: define a nova senha com o token do link. Link vencido ou usado vira ApiError 400. */
+export async function redefinirSenha(token: string, senha: string): Promise<void> {
+  await apiClient<void>("/auth/reset-password", {
+    method: "POST",
+    body: { token, senha },
+    renovarSessao: false,
+  });
+}
+
 /** Retoma a sessão pelo cookie de renovação, ao abrir ou recarregar o app. */
 export async function retomarSessao(): Promise<Usuario | null> {
   const sessao = await renovarSessao();
