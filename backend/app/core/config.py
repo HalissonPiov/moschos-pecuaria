@@ -24,6 +24,18 @@ class Settings(BaseSettings):
     photo_storage: Literal["local", "database"] = "local"
     # O front-end reduz a foto antes do envio (RNF07); o limite barra arquivos fora do comum.
     foto_max_bytes: int = 8 * 1024 * 1024
+    # Recuperação de senha (RF02): o link vale por este tempo e leva ao endereço público do app.
+    reset_token_minutes: int = 60
+    public_url: str = "http://localhost:3000"
+    # E-mail por SMTP. Sem SMTP_HOST, nada é enviado: o link só vai para o log do servidor.
+    # Brevo: envio por HTTPS. Tem prioridade sobre o SMTP. O remetente vem de smtp_from.
+    brevo_api_key: str | None = None
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str = "Mo$chos Pecuária <nao-responda@moschos.local>"
+    smtp_starttls: bool = True
     # Fuso das datas de negócio ("hoje"): o produtor está no Brasil (app/core/datas.py).
     fuso_horario: str = "America/Sao_Paulo"
 
