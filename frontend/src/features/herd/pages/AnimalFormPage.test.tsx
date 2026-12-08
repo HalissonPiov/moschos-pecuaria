@@ -182,7 +182,11 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await preencher(user, within(linhas[2]).getByLabelText("Nome"), "Mimosa");
 
     await user.click(screen.getByRole("button", { name: "Continuar" }));
-    expect(await screen.findByText("2 de 3 preenchidos")).toBeInTheDocument();
+    expect(await screen.findByText(/2 de 3\s+preenchidos/)).toBeInTheDocument();
+    const revisao = within(screen.getByText("REVISE ANTES DE SALVAR").closest("section")!);
+    expect(revisao.getByText("Animal #01")).toBeInTheDocument();
+    expect(revisao.getByText("101")).toBeInTheDocument();
+    expect(revisao.getByText("Mimosa")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cadastrar lote" }));
 
     await waitFor(() => expect(editarAnimal).toHaveBeenCalledTimes(2));
@@ -299,6 +303,12 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     fireEvent.change(screen.getByLabelText("Data de nascimento"), { target: { value: "2024-04-15" } });
     await user.click(screen.getByRole("checkbox", { name: /data aproximada/i }));
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    const revisao = within((await screen.findByText("REVISE ANTES DE SALVAR")).closest("section")!);
+    for (const texto of ["Mimoso", "0048", "Macho", "Nelore", "Nascimento na propriedade"]) {
+      expect(revisao.getByText(texto)).toBeInTheDocument();
+    }
+    expect(revisao.getByText(/01\/01\/2024 \(aproximada\)/)).toBeInTheDocument();
+    expect(revisao.getByText("Dados do animal")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Cadastrar animal" }));
 
     expect(cadastrarRegistro).toHaveBeenCalledWith("baixada", {

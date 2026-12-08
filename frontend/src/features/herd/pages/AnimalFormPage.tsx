@@ -56,6 +56,7 @@ import {
   hojeIso,
   isoParaBr,
   padraoDecimal,
+  rotuloSexo,
 } from '@/features/herd/model'
 
 type Attachment = {
@@ -74,6 +75,39 @@ const stepOfField: Record<ServerField, number> = {
   custo_aquisicao: 2,
   brinco: 2,
   data_nascimento: 2,
+}
+
+const NAO_INFORMADO = 'Não informado'
+type ReviewItem = [string, string]
+
+/** Pares rótulo e valor da revisão final. */
+function ReviewList({ items }: { items: ReviewItem[] }) {
+  return (
+    <dl>
+      {items.map(([rotulo, valor]) => (
+        <div key={rotulo}>
+          <dt>{rotulo}</dt>
+          <dd className={valor === NAO_INFORMADO ? 'review-empty' : undefined}>{valor}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
+/** Todos os dados de um animal na revisão; o peso só entra quando é do animal (cadastro individual). */
+function reviewAnimal(a: AnimalFields, pasturesOn: boolean, comPeso: boolean): ReviewItem[] {
+  const nascimento = a.nascimento ? `${isoParaBr(a.nascimento)}${a.estimado ? ' (aproximada)' : ''}` : ''
+  return [
+    ['Nome', a.nome.trim() || NAO_INFORMADO],
+    ['Brinco', a.brinco.trim() || NAO_INFORMADO],
+    ['Sexo', a.sexo ? rotuloSexo[a.sexo] : NAO_INFORMADO],
+    ['Raça', a.raca || NAO_INFORMADO],
+    ['Cor', a.cor.trim() || NAO_INFORMADO],
+    ['Nascimento', nascimento || NAO_INFORMADO],
+    ...(comPeso ? ([['Peso inicial', a.peso.trim() ? `${a.peso.trim()} kg` : NAO_INFORMADO]] as ReviewItem[]) : []),
+    ...(pasturesOn ? ([['Pasto', a.pasto || NAO_INFORMADO]] as ReviewItem[]) : []),
+    ['Observação', a.observacao.trim() || NAO_INFORMADO],
+  ]
 }
 
 /** Linha da lista "animal por animal" do cadastro de lote. */
@@ -866,37 +900,55 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                   <section className="form-section record-review">
                     <span className="eyebrow">REVISE ANTES DE SALVAR</span>
                     <h2>{identification || 'Sem identificação'}</h2>
-                    <dl>
-                      <div>
-                        <dt>Modo</dt>
-                        <dd>{mode === 'lot' ? 'Lote' : 'Individual'}</dd>
-                      </div>
-                      <div>
-                        <dt>Formação</dt>
-                        <dd>{isoParaBr(formationDate) || '—'}</dd>
-                      </div>
-                      <div>
-                        <dt>Origem</dt>
-                        <dd>
-                          {origin === 'aquisicao' ? 'Compra' : 'Nascimento na propriedade'}
-                          {origin === 'aquisicao' && acquisition ? ` · R$ ${acquisition}` : ''}
-                        </dd>
-                      </div>
-                      {perAnimal && (
-                        <div>
-                          <dt>Dados dos animais</dt>
-                          <dd>
-                            {rowList.filter((row) => animalHasData(row.fields)).length} de {quantity} preenchidos
-                          </dd>
-                        </div>
-                      )}
-                      <div>
-                        <dt>Quantidade</dt>
-                        <dd>
-                          {quantity} {quantity === 1 ? 'animal' : 'animais'}
-                        </dd>
-                      </div>
-                    </dl>
+                    <ReviewList
+                      items={[
+                        ['Modo', mode === 'lot' ? 'Lote' : 'Individual'],
+                        ['Formação', isoParaBr(formationDate) || '—'],
+                        [
+                          'Origem',
+                          `${origin === 'aquisicao' ? 'Compra' : 'Nascimento na propriedade'}${
+                            origin === 'aquisicao' && acquisition ? ` · R$ ${acquisition}` : ''
+                          }`,
+                        ],
+                        ['Quantidade', `${quantity} ${quantity === 1 ? 'animal' : 'animais'}`],
+                        ...(mode === 'lot' && !perAnimal
+                          ? ([['Peso médio inicial', weight.trim() ? `${weight.trim()} kg` : NAO_INFORMADO]] as ReviewItem[])
+                          : []),
+                        ...(mode === 'lot' ? ([['Observação do lote', observation.trim() || NAO_INFORMADO]] as ReviewItem[]) : []),
+                      ]}
+                    />
+                    {!editing && mode === 'individual' && (
+                      <>
+                        <h3>Dados do animal</h3>
+                        <ReviewList items={reviewAnimal(animal, pasturesOn, true)} />
+                      </>
+                    )}
+                    {!editing && mode === 'lot' && !perAnimal && bulkOn && (
+                      <>
+                        <h3>Dados aplicados a todos os animais</h3>
+                        <ReviewList
+                          items={[
+                            ['Raça', bulk.raca || NAO_INFORMADO],
+                            ['Sexo', bulk.sexo ? rotuloSexo[bulk.sexo] : NAO_INFORMADO],
+                            ...(pasturesOn ? ([['Pasto', bulk.pasto || NAO_INFORMADO]] as ReviewItem[]) : []),
+                          ]}
+                        />
+                      </>
+                    )}
+                    {perAnimal && (
+                      <>
+                        <h3>
+                          Dados dos animais ({rowList.filter((row) => animalHasData(row.fields)).length} de {quantity}{' '}
+                          preenchidos)
+                        </h3>
+                        {rowList.map((row, index) => (
+                          <div key={row.uid} className="review-animal">
+                            <strong>Animal #{String(index + 1).padStart(2, '0')}</strong>
+                            <ReviewList items={reviewAnimal(row.fields, pasturesOn, false)} />
+                          </div>
+                        ))}
+                      </>
+                    )}
                     {!editing && (
                       <div className="creation-note">
                         <Users aria-hidden="true" />

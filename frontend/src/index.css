@@ -4331,6 +4331,24 @@ button:disabled {
   grid-template-columns: repeat(4, 1fr);
   margin: 0 0 20px;
 }
+.record-review h3 {
+  border-top: 1px dashed var(--line);
+  font-size: 15px;
+  margin: 8px 0 12px;
+  padding-top: 18px;
+}
+.record-review dd {
+  overflow-wrap: anywhere;
+}
+.record-review .review-empty {
+  color: var(--muted);
+  font-weight: 400;
+}
+.review-animal > strong {
+  display: block;
+  font-size: 12px;
+  margin: 4px 0 2px;
+}
 .record-review dl div {
   border-right: 1px dashed var(--line);
   display: flex;
