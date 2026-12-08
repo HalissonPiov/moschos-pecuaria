@@ -1,7 +1,7 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
-import { criarConta, entrar } from "@/features/auth/api";
+import { criarConta, entrar, pedirRedefinicao, redefinirSenha } from "@/features/auth/api";
 import { listarPropriedades } from "@/features/properties/api";
 import { demoParaPropriedade } from "@/test/fakes";
 import { comRecursos } from "@/test/recursos";
@@ -186,15 +186,8 @@ describe("tela de acesso · criar conta", () => {
   });
 });
 
-describe("tela de acesso · funções ocultas na v1.0", () => {
-  it("não oferece recuperação de senha (C4)", async () => {
-    abrir();
-
-    await screen.findByRole("button", { name: "Entrar" });
-    expect(screen.queryByRole("button", { name: "Esqueci minha senha" })).not.toBeInTheDocument();
-  });
-
-  it.each(["confirm", "confirmed", "recover", "new-password"])(
+describe("tela de acesso · confirmação de e-mail oculta na v1.0 (M1)", () => {
+  it.each(["confirm", "confirmed"])(
     "?tela=%s abre o formulário de acesso",
     async (tela) => {
       abrir(`/entrar?tela=${tela}`);
@@ -228,10 +221,10 @@ describe("tela de acesso · confirmação de e-mail (M1, quando religada)", () =
   });
 });
 
-describe("tela de acesso · recuperação de senha (C4, quando religada)", () => {
+describe("tela de acesso · recuperação de senha (C4: RF02)", () => {
   comRecursos("recuperacaoDeSenha");
 
-  it("recuperar senha valida o e-mail e confirma o envio", async () => {
+  it("recuperar senha valida o e-mail, pede o link à API e confirma sem revelar se há conta", async () => {
     const { user } = abrir();
 
     await user.click(await screen.findByRole("button", { name: "Esqueci minha senha" }));
@@ -239,39 +232,65 @@ describe("tela de acesso · recuperação de senha (C4, quando religada)", () =>
 
     await user.click(screen.getByRole("button", { name: /enviar link de recuperação/i }));
     expect(screen.getByLabelText("E-mail")).toHaveAccessibleDescription(/informe um e-mail válido/i);
+    expect(pedirRedefinicao).not.toHaveBeenCalled();
 
     await preencher(user, screen.getByLabelText("E-mail"), "joao@exemplo.com");
     await user.click(screen.getByRole("button", { name: /enviar link de recuperação/i }));
+
     expect(await screen.findByRole("heading", { name: /confira seu e-mail/i })).toBeInTheDocument();
-    expect(screen.getByText(/joao@exemplo\.com/)).toBeInTheDocument();
+    expect(pedirRedefinicao).toHaveBeenCalledWith("joao@exemplo.com");
+    expect(screen.getByText(/se houver uma conta com joao@exemplo\.com/i)).toBeInTheDocument();
   });
 
-  it("criar nova senha exige senhas iguais e volta ao login com aviso", async () => {
-    const { user } = abrir("/entrar?tela=new-password");
+  it("sem conexão, o pedido mostra o erro e não avança", async () => {
+    vi.mocked(pedirRedefinicao).mockRejectedValueOnce(new ApiError("Sem conexão.", 0));
+    const { user } = abrir("/entrar?tela=recover");
+    await preencher(user, await screen.findByLabelText("E-mail"), "joao@exemplo.com");
+
+    await user.click(screen.getByRole("button", { name: /enviar link de recuperação/i }));
+
+    expect(await screen.findByText(/sem conexão com o servidor/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Recuperar senha" })).toBeInTheDocument();
+  });
+
+  it("o link do e-mail abre a nova senha, que exige senhas iguais e vai à API com o token", async () => {
+    const { user, location } = abrir("/entrar?tela=new-password&token=abc123");
 
     expect(await screen.findByRole("heading", { name: "Criar nova senha" })).toBeInTheDocument();
+    await waitFor(() => expect(location().search).not.toContain("token"));
     await preencher(user, screen.getByLabelText("Nova senha"), "Senha-Nova-1");
     await preencher(user, screen.getByLabelText("Confirmar nova senha"), "Outra-Senha-2");
     await user.click(screen.getByRole("button", { name: "Salvar nova senha" }));
     expect(screen.getByLabelText("Confirmar nova senha")).toHaveAccessibleDescription(
       /as senhas precisam ser iguais/i,
     );
+    expect(redefinirSenha).not.toHaveBeenCalled();
 
     await user.clear(screen.getByLabelText("Confirmar nova senha"));
     await preencher(user, screen.getByLabelText("Confirmar nova senha"), "Senha-Nova-1");
     await user.click(screen.getByRole("button", { name: "Salvar nova senha" }));
 
     expect(await screen.findByRole("heading", { name: /entre na sua fazenda/i })).toBeInTheDocument();
+    expect(redefinirSenha).toHaveBeenCalledWith("abc123", "Senha-Nova-1");
     expect(screen.getByRole("status")).toHaveTextContent(/senha criada/i);
   });
 
-  it("link de recuperação inválido permite pedir outro", async () => {
-    const { user } = abrir("/entrar?tela=reset-invalid");
+  it("link vencido ou já usado (a API recusa) leva a pedir outro", async () => {
+    vi.mocked(redefinirSenha).mockRejectedValueOnce(new ApiError("Este link expirou ou já foi usado.", 400));
+    const { user } = abrir("/entrar?tela=new-password&token=velho");
+    await preencher(user, await screen.findByLabelText("Nova senha"), "Senha-Nova-1");
+    await preencher(user, screen.getByLabelText("Confirmar nova senha"), "Senha-Nova-1");
 
-    expect(
-      await screen.findByRole("heading", { name: /link inválido ou expirado/i }),
-    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar nova senha" }));
+
+    expect(await screen.findByRole("heading", { name: /link inválido ou expirado/i })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Enviar novo link" }));
     expect(screen.getByRole("heading", { name: "Recuperar senha" })).toBeInTheDocument();
+  });
+
+  it("abrir a nova senha sem token mostra o link inválido", async () => {
+    abrir("/entrar?tela=new-password");
+
+    expect(await screen.findByRole("heading", { name: /link inválido ou expirado/i })).toBeInTheDocument();
   });
 });

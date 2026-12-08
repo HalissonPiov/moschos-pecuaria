@@ -25,5 +25,5 @@ export function renderRoute(path: string, { usuario = usuarioDemo }: { usuario?:
       </BackendDataProvider>
     </SessionProvider>,
   );
-  return { ...view, router, user, pathname: () => router.state.location.pathname };
+  return { ...view, router, user, pathname: () => router.state.location.pathname, location: () => router.state.location };
 }

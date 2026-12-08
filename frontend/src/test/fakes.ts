@@ -103,6 +103,8 @@ export function fakeAuthApi() {
       email: dados.email,
     })),
     entrar: vi.fn(async () => usuarioDemo),
+    pedirRedefinicao: vi.fn(async () => undefined),
+    redefinirSenha: vi.fn(async () => undefined),
     retomarSessao: vi.fn(async (): Promise<Usuario | null> => null),
     sair: vi.fn(async () => undefined),
   };

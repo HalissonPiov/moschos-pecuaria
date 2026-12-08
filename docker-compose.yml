@@ -25,6 +25,8 @@ services:
       FRONTEND_ORIGINS: http://localhost:5173,http://localhost:4173,http://localhost:${WEB_PORT:-3000}
       # Fotos das notas: volume privado, nunca servido como arquivo estático (ADR 0006).
       UPLOAD_DIR: /app/uploads
+      # Endereço do app nos links dos e-mails de recuperação de senha.
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:${WEB_PORT:-3000}}
     volumes:
       - fotos-notas:/app/uploads
     depends_on:
