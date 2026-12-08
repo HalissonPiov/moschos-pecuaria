@@ -629,3 +629,11 @@ ul.member-list {
     grid-template-columns: var(--settings-icon) minmax(0, 1fr);
   }
 }
+
+/* Relatórios: fundo claro, como as demais tabelas do sistema. */
+.report-preview {
+  background: var(--paper);
+}
+.report-preview th {
+  background: var(--paper);
+}
