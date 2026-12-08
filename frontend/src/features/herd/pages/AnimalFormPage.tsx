@@ -48,6 +48,7 @@ import {
   breedOptions,
   emptyAnimal,
 } from '@/features/herd/components/AnimalFieldsForm'
+import { CowIcon, HerdIcon } from '@/features/herd/components/CattleIcons'
 import PastureSheet from '@/features/herd/components/PastureSheet'
 import { usePastos, useRegistro } from '@/features/herd/hooks'
 import {
@@ -491,7 +492,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         setQuantity(1)
                       }}
                     >
-                      <Beef aria-hidden="true" />
+                      <CowIcon aria-hidden="true" />
                       <span>
                         <strong>Um animal</strong>
                         <small>Quantidade fixa: 1 animal</small>
@@ -508,7 +509,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                         setQuantity(Math.max(2, quantity))
                       }}
                     >
-                      <Users aria-hidden="true" />
+                      <HerdIcon aria-hidden="true" className="herd-icon" />
                       <span>
                         <strong>Um lote de animais</strong>
                         <small>Cria um animal para cada cabeça</small>

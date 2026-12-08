@@ -301,20 +301,13 @@ describe("Detalhe do lote: venda travada e inativação (RN04)", () => {
     expect(screen.queryByRole("button", { name: "Corrigir com justificativa" })).not.toBeInTheDocument();
   });
 
-  it("menu oferece Inativar (não Excluir) para o lote com histórico", async () => {
-    const { user, pathname } = await abrir("lote-safra-24", "Lote Safra 24");
+  it("o cartão principal tem o status em destaque e não tem o menu de três pontos", async () => {
+    await abrir("lote-bezerros-sul", "Lote Bezerros Sul");
 
-    await user.click(screen.getByRole("button", { name: "Mais opções" }));
-    const menu = within(screen.getByRole("menu"));
-    expect(menu.queryByRole("menuitem", { name: /excluir/i })).not.toBeInTheDocument();
-    await user.click(menu.getByRole("menuitem", { name: "Inativar lote" }));
-    const dialogo = within(await screen.findByRole("dialog", { name: "Inativar Lote Safra 24?" }));
-    expect(dialogo.getByText(/são preservados/i)).toBeInTheDocument();
-    await user.click(dialogo.getByRole("button", { name: "Inativar lote" }));
-
-    expect(alterarAtivo).toHaveBeenCalledWith("baixada", "lote-safra-24", false);
-    expect(await screen.findByText("Lote Safra 24 inativado.")).toBeInTheDocument();
-    expect(pathname()).toBe("/fazenda/baixada/rebanho");
+    const cartao = within(screen.getByRole("heading", { name: "Lote Bezerros Sul", level: 1 }).closest("header")!);
+    expect(cartao.getByRole("button", { name: "Marcar como pronto para venda" })).toBeInTheDocument();
+    expect(cartao.getByText(/no saldo/, { selector: ".balance-tag span" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mais opções" })).not.toBeInTheDocument();
   });
 
   it("Lote Teste 21 inativo abre com aviso e pode ser reativado", async () => {

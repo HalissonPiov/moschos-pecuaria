@@ -39,8 +39,11 @@ export function StatusAction({
   status,
   kind = 'Lote',
   onChange,
+  prominent = false,
 }: {
   status: RecordStatus
+  /** Botão de destaque (primário e maior), para o cartão principal do lote. */
+  prominent?: boolean
   /** Define o sujeito do aviso: "Lote …" ou "Animal …". */
   kind?: 'Lote' | 'Individual'
   /**
@@ -61,10 +64,10 @@ export function StatusAction({
   }
   const next: RecordStatus = current === 'Em produção' ? 'Pronto para venda' : 'Em produção'
   return (
-    <div className="status-action">
+    <div className={`status-action${prominent ? ' status-action--prominent' : ''}`}>
       {!onChange && <StatusBadge status={current} />}
       <Button
-        variant="secondary"
+        variant={prominent ? 'primary' : 'secondary'}
         onClick={async () => {
           if (onChange) {
             if ((await onChange(next)) === false) return

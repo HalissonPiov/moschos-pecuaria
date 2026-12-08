@@ -4369,18 +4369,6 @@ button:disabled {
 .lot-numbers {
   grid-template-columns: repeat(4, 1fr);
 }
-.lot-status-row {
-  display: flex;
-  justify-content: flex-end;
-  margin: 13px 0 -4px;
-}
-.lot-status-row .status-action {
-  align-items: center;
-  border: 0;
-  flex-direction: row;
-  margin: 0;
-  padding: 0;
-}
 .free-characteristics,
 .record-documents {
   border-top: 1px dashed var(--line);
@@ -5057,6 +5045,10 @@ button:disabled {
   color: var(--green-dark);
   height: 37px;
   width: 37px;
+}
+.type-choices button > svg.herd-icon {
+  height: 37px;
+  width: 74px;
 }
 .type-choices button span {
   display: flex;
@@ -10404,14 +10396,6 @@ button:disabled {
   .record-review dl div {
     border-bottom: 1px dashed var(--line);
     border-right: 0;
-  }
-  .lot-status-row {
-    justify-content: stretch;
-  }
-  .lot-status-row .status-action {
-    align-items: stretch;
-    flex-direction: column;
-    width: 100%;
   }
   .animals-heading {
     align-items: stretch;
