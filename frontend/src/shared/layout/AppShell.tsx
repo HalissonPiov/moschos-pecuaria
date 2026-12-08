@@ -137,9 +137,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
           >
             <AvatarDaPropriedade logo={property.logo} size={44} />
             {!collapsed && (
-              <span>
+              <span title={property.name}>
                 <small>Propriedade · {property.role}</small>
-                {property.name}
+                <strong className="property-switch__name">{property.name}</strong>
               </span>
             )}
             {!collapsed && <ChevronDown size={18} aria-hidden="true" />}
@@ -190,9 +190,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
             aria-expanded={switchOpen === 'mobile'}
           >
             <AvatarDaPropriedade logo={property.logo} size={42} />
-            <span>
+            <span title={property.name}>
               <small>Propriedade · {property.role}</small>
-              {property.name}
+              <strong className="property-switch__name">{property.name}</strong>
             </span>
             <ChevronDown size={18} aria-hidden="true" />
           </button>
