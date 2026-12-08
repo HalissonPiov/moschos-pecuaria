@@ -24,6 +24,7 @@ from app.api.schemas.costs import (
     ProjecaoOut,
     PuloOut,
     RecorrenciaOut,
+    SugestaoDoFornecedorOut,
 )
 from app.application.costs.casos_de_uso import (
     DadosDoCusto,
@@ -39,6 +40,7 @@ from app.application.costs.casos_de_uso import (
     listar_fornecedores,
     registrar_compra,
     renomear_categoria,
+    sugerir_pelo_fornecedor,
 )
 from app.application.costs.previstos import (
     cancelar_previsto,
@@ -107,6 +109,24 @@ def delete_category(category_id: Id, membro: CurrentMembership, db: DbSession) -
 @router.get("/suppliers", summary="Lista os fornecedores já usados nas compras")
 def list_suppliers(membro: CurrentMembership, db: DbSession) -> list[FornecedorOut]:
     return [FornecedorOut.de(f) for f in listar_fornecedores(db, membro.propriedade.id)]
+
+
+@router.get(
+    "/suppliers/suggestion",
+    summary="Sugere descrição e categoria pelo último lançamento do fornecedor (RF12, RN15)",
+)
+def supplier_suggestion(
+    membro: CurrentMembership,
+    db: DbSession,
+    name: Annotated[str, Query(min_length=1, max_length=120)],
+) -> SugestaoDoFornecedorOut | None:
+    achada = sugerir_pelo_fornecedor(db, membro.propriedade.id, name)
+    if achada is None:
+        return None
+    descricao, categoria = achada
+    return SugestaoDoFornecedorOut(
+        descricao=descricao, categoria_id=categoria.id, categoria=categoria.nome
+    )
 
 
 # Compras e lançamentos (RF10, RF16, RN05, RN07 a RN10) -----------------------
