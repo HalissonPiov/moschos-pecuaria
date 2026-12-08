@@ -286,7 +286,12 @@ describe("Mercado · mapa ilustrativo", () => {
     expect(
       screen.getByRole("img", { name: "Mapa do Brasil com cotações ilustrativas por praça" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("BRASIL · DADOS ILUSTRATIVOS")).toBeInTheDocument();
+    expect(screen.getByText("IMPLEMENTAÇÃO FUTURA · DADOS ILUSTRATIVOS")).toBeInTheDocument();
+    expect(screen.getByText("Implementação futura")).toBeInTheDocument();
+    // As cotações registradas vêm antes do mapa ilustrativo.
+    const registradas = screen.getByRole("heading", { name: "Cotações registradas" });
+    const mapa = screen.getByRole("heading", { name: "Preço da arroba por praça" });
+    expect(registradas.compareDocumentPosition(mapa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // A10: o atalho leva a cotação de referência ao simulador.
     expect(screen.getByRole("button", { name: /no simulador/i })).toBeInTheDocument();
 

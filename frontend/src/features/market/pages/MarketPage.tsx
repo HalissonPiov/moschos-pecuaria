@@ -58,9 +58,8 @@ function Marker({ shape, x, y }: { shape: string; x: number; y: number }) {
 function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string }) {
   const width = 760
   const height = 170
-  // O rótulo no fim de cada linha leva o nome da praça: a margem direita cresce com o maior.
-  const longest = Math.max(...rows.map((row) => `${row.market} · ${decimal(row.value)}`.length))
-  const pad = { left: 52, right: Math.min(340, Math.max(130, longest * 7 + 24)), top: 16, bottom: 28 }
+  // Os nomes só aparecem ao passar o cursor (ou focar) num ponto, para não se sobreporem.
+  const pad = { left: 52, right: 24, top: 28, bottom: 28 }
   const today = hojeIso()
   const end = isoTime(today)
   const start =
@@ -75,18 +74,6 @@ function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string 
   const y = (value: number) =>
     pad.top + (1 - (value - min) / Math.max(1, max - min)) * (height - pad.top - pad.bottom)
   const markets = Array.from(new Set(rows.map((row) => row.market)))
-  // Rótulos no fim de cada linha: afasta os que cairiam um sobre o outro.
-  const labelY = new Map<string, number>()
-  const ends = markets
-    .map((market) => {
-      const last = rows.filter((row) => row.market === market).at(-1)!
-      return { market, y: y(last.value) + 4 }
-    })
-    .sort((a, b) => a.y - b.y)
-  ends.forEach((item, index) => {
-    const anterior = index > 0 ? labelY.get(ends[index - 1].market)! : -Infinity
-    labelY.set(item.market, Math.max(item.y, anterior + 15))
-  })
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
@@ -122,12 +109,26 @@ function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string 
               points={points.map((row) => `${x(row.date)},${y(row.value)}`).join(' ')}
               strokeDasharray={style.dash || undefined}
             />
-            {points.map((row) => (
-              <Marker key={row.id} shape={style.marker} x={x(row.date)} y={y(row.value)} />
-            ))}
-            <text x={x(last.date) + 10} y={labelY.get(market)}>
-              {market} · {decimal(last.value)}
-            </text>
+            {points.map((row) => {
+              const px = x(row.date)
+              const py = y(row.value)
+              const texto = `${market} · ${decimal(row.value)} · ${isoToBr(row.date)}`
+              const aEsquerda = px > width - 230
+              return (
+                <g key={row.id} className="quote-history__point" tabIndex={0} aria-label={texto}>
+                  <Marker shape={style.marker} x={px} y={py} />
+                  <circle className="quote-history__hit" cx={px} cy={py} r={10} />
+                  <text
+                    className="quote-history__tip"
+                    x={aEsquerda ? px - 10 : px + 10}
+                    y={py - 10}
+                    textAnchor={aEsquerda ? 'end' : 'start'}
+                  >
+                    {texto}
+                  </text>
+                </g>
+              )
+            })}
           </g>
         )
       })}
@@ -429,208 +430,16 @@ export default function MarketPage() {
         <div className="market-disclaimer">
           <TrendingUp aria-hidden="true" />
           <span>
-            <strong>Integração automática com o CEPEA em breve</strong>
+            <strong>Integração automática com o CEPEA é uma implementação futura</strong>
             <small>
-              O mapa mostra dados ilustrativos. Para as contas, vale a cotação que você registrar.
+              O mapa de praças, no fim da página, é só uma prévia com dados ilustrativos. Para as contas, vale a
+              cotação que você registrar.
             </small>
           </span>
         </div>
         {referencia && (
           <ReferenceQuote quote={quote} market={referencia.praca} onRegister={() => openForm()} />
         )}
-
-        <div className="market-layout">
-          <section className="map-panel">
-            <div className="map-toolbar">
-              <div>
-                <span className="eyebrow">BRASIL · DADOS ILUSTRATIVOS</span>
-                <h2>Preço da arroba por praça</h2>
-              </div>
-              <span className="map-date">
-                <Calendar aria-hidden="true" /> Referência ilustrativa de 08/11/2026
-              </span>
-            </div>
-            <svg
-              className="brazil-map"
-              ref={mapRef}
-              viewBox="0 0 330 350"
-              role="img"
-              aria-label="Mapa do Brasil com cotações ilustrativas por praça"
-            >
-              <path
-                className="map-outline"
-                d="M72 18L194 24L235 64L286 95L317 158L287 206L237 228L216 301L169 340L115 307L80 265L32 247L6 180L13 116L31 72Z"
-              />
-              {states.map((state) => (
-                <polygon
-                  key={state.id}
-                  points={state.path}
-                  tabIndex={0}
-                  role="button"
-                  aria-label={`${state.name}, referência ilustrativa: R$ ${state.quote.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} por arroba`}
-                  aria-pressed={selected.id === state.id}
-                  className={`market-state market-state--${state.tone} ${
-                    selected.id === state.id ? 'selected' : ''
-                  }`}
-                  onClick={() => selectState(state.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      selectState(state.id)
-                    }
-                  }}
-                >
-                  <title>
-                    {state.name}: referência ilustrativa R${' '}
-                    {state.quote.toLocaleString('pt-BR', {
-                      minimumFractionDigits: 2,
-                    })}{' '}
-                    / @
-                  </title>
-                </polygon>
-              ))}
-              <g
-                className="map-marker"
-                tabIndex={0}
-                role="button"
-                aria-label="Selecionar Triângulo Mineiro"
-                onClick={() => selectState('MG')}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') selectState('MG')
-                }}
-              >
-                <circle cx="177" cy="182" r="8" />
-                <circle cx="177" cy="182" r="3" />
-                <text x="188" y="185">
-                  Triângulo
-                </text>
-              </g>
-              <g
-                className="map-marker"
-                tabIndex={0}
-                role="button"
-                aria-label="Selecionar Araçatuba"
-                onClick={() => selectState('SP')}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') selectState('SP')
-                }}
-              >
-                <circle cx="151" cy="250" r="8" />
-                <circle cx="151" cy="250" r="3" />
-                <text x="162" y="253">
-                  Araçatuba
-                </text>
-              </g>
-              <g
-                className="map-marker"
-                tabIndex={0}
-                role="button"
-                aria-label="Selecionar Goiânia"
-                onClick={() => selectState('GO')}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') selectState('GO')
-                }}
-              >
-                <circle cx="150" cy="124" r="8" />
-                <circle cx="150" cy="124" r="3" />
-                <text x="161" y="127">
-                  Goiânia
-                </text>
-              </g>
-            </svg>
-            <div className="map-legend">
-              <span>Menor preço</span>
-              {[1, 2, 3, 4, 5].map((tone) => (
-                <i className={`market-state--${tone}`} key={tone} />
-              ))}
-              <span>Maior preço</span>
-            </div>
-          </section>
-
-          <aside className="quote-panel">
-            <div className="quote-panel__mobile-handle" aria-hidden="true" />
-            <div className="quote-panel__head">
-              <div>
-                <span className="eyebrow">PRAÇA SELECIONADA · DADOS ILUSTRATIVOS</span>
-                <h2>{selected.name}</h2>
-              </div>
-              <button
-                aria-pressed={favorite}
-                className={favorite ? 'favorite active' : 'favorite'}
-                onClick={() => setFavorite(!favorite)}
-                aria-label={favorite ? 'Remover praça dos favoritos' : 'Marcar praça favorita'}
-              >
-                <Heart aria-hidden="true" />
-              </button>
-            </div>
-            <div className="current-quote">
-              <span>Referência ilustrativa</span>
-              <strong>
-                <i>R$</i> {decimal(selected.quote)} <small>/ @</small>
-              </strong>
-              <b>{selected.change} no período · não usada nas contas</b>
-            </div>
-            <div className="quote-period" role="group" aria-label="Período do gráfico ilustrativo">
-              {PERIODS.map((item) => (
-                <button
-                  key={item}
-                  aria-pressed={period === item}
-                  className={period === item ? 'active' : ''}
-                  onClick={() => updateRoute('periodo', item)}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-            <div className="quote-chart">
-              <svg
-                viewBox="0 0 340 120"
-                role="img"
-                aria-label={`Evolução ilustrativa da arroba em ${selected.name}, ${period}`}
-              >
-                <path className="quote-area" d={`${ILLUSTRATIVE_PATHS[period] ?? ILLUSTRATIVE_PATHS['30 dias']} L340 120L0 120Z`} />
-                <path className="quote-line" d={ILLUSTRATIVE_PATHS[period] ?? ILLUSTRATIVE_PATHS['30 dias']} />
-              </svg>
-              <div>
-                <span>{ILLUSTRATIVE_START[period] ?? '10 out'}</span>
-                <span>R$ {decimal(selected.quote)}</span>
-                <span>08 nov</span>
-              </div>
-            </div>
-            <section className="regions-list">
-              <span>PRAÇAS COM DADOS ILUSTRATIVOS</span>
-              <ul>
-                {(selected.id === 'MG'
-                  ? [
-                      ['Triângulo Mineiro', 326.4],
-                      ['Belo Horizonte', 324.1],
-                      ['Norte de Minas', 319.8],
-                    ]
-                  : [['Praça principal', selected.quote]]
-                ).map(([region, value]) => (
-                  <li key={String(region)}>
-                    <MapPin aria-hidden="true" />
-                    <span>
-                      <strong>{region}</strong>
-                      <small>R$ {decimal(Number(value))} / @</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            {recursoLigado('simuladorDeVenda') && quote && (
-              <>
-                <p className="quote-panel__note">
-                  O simulador usa a sua cotação de referência: {quote.market}, {money(quote.value)} / @
-                  em {quote.date} ({quote.source}).
-                </p>
-                <Button onClick={() => navigate(`${base}/vendas?aba=simulador&preco=${quote.value}`)}>
-                  Usar a cotação de referência no simulador
-                </Button>
-              </>
-            )}
-          </aside>
-        </div>
 
         <section className="manual-history" aria-labelledby="registered-quotes-title">
           <div className="finance-panel__heading">
@@ -728,6 +537,208 @@ export default function MarketPage() {
             </>
           )}
         </section>
+
+        <div className="market-future">
+          <div className="market-future__banner" role="note">
+            <strong>Implementação futura</strong>
+            <span>
+              Este mapa e o menu de seleção de praça são apenas uma prévia da integração com o CEPEA. Os valores
+              são ilustrativos, não são cotações reais e não entram em nenhum cálculo do sistema.
+            </span>
+          </div>
+          <div className="market-layout">
+            <section className="map-panel">
+              <div className="map-toolbar">
+                <div>
+                  <span className="eyebrow">IMPLEMENTAÇÃO FUTURA · DADOS ILUSTRATIVOS</span>
+                  <h2>Preço da arroba por praça</h2>
+                </div>
+                <span className="map-date">
+                  <Calendar aria-hidden="true" /> Referência ilustrativa de 08/11/2026
+                </span>
+              </div>
+              <svg
+                className="brazil-map"
+                ref={mapRef}
+                viewBox="0 0 330 350"
+                role="img"
+                aria-label="Mapa do Brasil com cotações ilustrativas por praça"
+              >
+                <path
+                  className="map-outline"
+                  d="M72 18L194 24L235 64L286 95L317 158L287 206L237 228L216 301L169 340L115 307L80 265L32 247L6 180L13 116L31 72Z"
+                />
+                {states.map((state) => (
+                  <polygon
+                    key={state.id}
+                    points={state.path}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={`${state.name}, referência ilustrativa: R$ ${state.quote.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} por arroba`}
+                    aria-pressed={selected.id === state.id}
+                    className={`market-state market-state--${state.tone} ${
+                      selected.id === state.id ? 'selected' : ''
+                    }`}
+                    onClick={() => selectState(state.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        selectState(state.id)
+                      }
+                    }}
+                  >
+                    <title>
+                      {state.name}: referência ilustrativa R${' '}
+                      {state.quote.toLocaleString('pt-BR', {
+                        minimumFractionDigits: 2,
+                      })}{' '}
+                      / @
+                    </title>
+                  </polygon>
+                ))}
+                <g
+                  className="map-marker"
+                  tabIndex={0}
+                  role="button"
+                  aria-label="Selecionar Triângulo Mineiro"
+                  onClick={() => selectState('MG')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') selectState('MG')
+                  }}
+                >
+                  <circle cx="177" cy="182" r="8" />
+                  <circle cx="177" cy="182" r="3" />
+                  <text x="188" y="185">
+                    Triângulo
+                  </text>
+                </g>
+                <g
+                  className="map-marker"
+                  tabIndex={0}
+                  role="button"
+                  aria-label="Selecionar Araçatuba"
+                  onClick={() => selectState('SP')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') selectState('SP')
+                  }}
+                >
+                  <circle cx="151" cy="250" r="8" />
+                  <circle cx="151" cy="250" r="3" />
+                  <text x="162" y="253">
+                    Araçatuba
+                  </text>
+                </g>
+                <g
+                  className="map-marker"
+                  tabIndex={0}
+                  role="button"
+                  aria-label="Selecionar Goiânia"
+                  onClick={() => selectState('GO')}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') selectState('GO')
+                  }}
+                >
+                  <circle cx="150" cy="124" r="8" />
+                  <circle cx="150" cy="124" r="3" />
+                  <text x="161" y="127">
+                    Goiânia
+                  </text>
+                </g>
+              </svg>
+              <div className="map-legend">
+                <span>Menor preço</span>
+                {[1, 2, 3, 4, 5].map((tone) => (
+                  <i className={`market-state--${tone}`} key={tone} />
+                ))}
+                <span>Maior preço</span>
+              </div>
+            </section>
+
+            <aside className="quote-panel">
+              <div className="quote-panel__mobile-handle" aria-hidden="true" />
+              <div className="quote-panel__head">
+                <div>
+                  <span className="eyebrow">PRAÇA SELECIONADA · DADOS ILUSTRATIVOS</span>
+                  <h2>{selected.name}</h2>
+                </div>
+                <button
+                  aria-pressed={favorite}
+                  className={favorite ? 'favorite active' : 'favorite'}
+                  onClick={() => setFavorite(!favorite)}
+                  aria-label={favorite ? 'Remover praça dos favoritos' : 'Marcar praça favorita'}
+                >
+                  <Heart aria-hidden="true" />
+                </button>
+              </div>
+              <div className="current-quote">
+                <span>Referência ilustrativa</span>
+                <strong>
+                  <i>R$</i> {decimal(selected.quote)} <small>/ @</small>
+                </strong>
+                <b>{selected.change} no período · não usada nas contas</b>
+              </div>
+              <div className="quote-period" role="group" aria-label="Período do gráfico ilustrativo">
+                {PERIODS.map((item) => (
+                  <button
+                    key={item}
+                    aria-pressed={period === item}
+                    className={period === item ? 'active' : ''}
+                    onClick={() => updateRoute('periodo', item)}
+                  >
+                    {item}
+                  </button>
+                ))}
+              </div>
+              <div className="quote-chart">
+                <svg
+                  viewBox="0 0 340 120"
+                  role="img"
+                  aria-label={`Evolução ilustrativa da arroba em ${selected.name}, ${period}`}
+                >
+                  <path className="quote-area" d={`${ILLUSTRATIVE_PATHS[period] ?? ILLUSTRATIVE_PATHS['30 dias']} L340 120L0 120Z`} />
+                  <path className="quote-line" d={ILLUSTRATIVE_PATHS[period] ?? ILLUSTRATIVE_PATHS['30 dias']} />
+                </svg>
+                <div>
+                  <span>{ILLUSTRATIVE_START[period] ?? '10 out'}</span>
+                  <span>R$ {decimal(selected.quote)}</span>
+                  <span>08 nov</span>
+                </div>
+              </div>
+              <section className="regions-list">
+                <span>PRAÇAS COM DADOS ILUSTRATIVOS</span>
+                <ul>
+                  {(selected.id === 'MG'
+                    ? [
+                        ['Triângulo Mineiro', 326.4],
+                        ['Belo Horizonte', 324.1],
+                        ['Norte de Minas', 319.8],
+                      ]
+                    : [['Praça principal', selected.quote]]
+                  ).map(([region, value]) => (
+                    <li key={String(region)}>
+                      <MapPin aria-hidden="true" />
+                      <span>
+                        <strong>{region}</strong>
+                        <small>R$ {decimal(Number(value))} / @</small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              {recursoLigado('simuladorDeVenda') && quote && (
+                <>
+                  <p className="quote-panel__note">
+                    O simulador usa a sua cotação de referência: {quote.market}, {money(quote.value)} / @
+                    em {quote.date} ({quote.source}).
+                  </p>
+                  <Button onClick={() => navigate(`${base}/vendas?aba=simulador&preco=${quote.value}`)}>
+                    Usar a cotação de referência no simulador
+                  </Button>
+                </>
+              )}
+            </aside>
+          </div>
+        </div>
       </div>
 
       <Modal
