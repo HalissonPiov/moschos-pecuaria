@@ -42,6 +42,7 @@ import AppShell from '@/shared/layout/AppShell'
 import { ApiError } from '@/shared/api/client'
 import type { SimulacaoApi, VendaApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
+import ReportsSection from '@/features/reports/components/ReportsSection'
 import { listarRegistros, obterRegistro, type Registro, type RegistroDetalhe } from '@/features/herd/api'
 import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
 import {
@@ -174,6 +175,7 @@ function salesTabs(): [string, string][] {
   return [
     ['registradas', 'Registradas'],
     ...(recursoLigado('simuladorDeVenda') ? [['simulador', 'Simulador'] as [string, string]] : []),
+    ...(recursoLigado('relatorios') ? [['relatorios', 'Relatórios'] as [string, string]] : []),
     ...(recursoLigado('ofertasDeCompradores') ? [['ofertas', 'Ofertas'] as [string, string]] : []),
   ]
 }
@@ -354,6 +356,9 @@ export default function SalesPage() {
                 onRegister={openRegister}
                 onHelp={() => setHelpOpen(true)}
               />
+            )}
+            {tab === 'relatorios' && (
+              <ReportsSection propertyId={id} onNotify={(message) => setToast({ message })} />
             )}
             {tab === 'ofertas' && (
               <Offers

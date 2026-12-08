@@ -1,7 +1,7 @@
 /*
  * Configurações (Etapa 5.3 a 5.5).
  * Parâmetros na URL:
- *   ?secao=conta | propriedade | parametros | cadastros | membros | relatorios | calculos | em-breve
+ *   ?secao=conta | propriedade | parametros | cadastros | membros | calculos | em-breve
  *                               rola direto até a seção (link compartilhável)
  *   ?cadastro=pasto | fornecedor | comprador | categoria   aba aberta em Cadastros
  *   ?acao=convidar              abre "Convidar pessoa"
@@ -15,7 +15,6 @@ import {
   ChevronRight,
   Clipboard,
   Edit3,
-  FileSpreadsheet,
   KeyRound,
   Link2,
   LogOut,
@@ -42,7 +41,6 @@ import { iniciais, useSair, useSessao } from '@/features/auth/session'
 import { usePropriedadeAtiva } from '@/features/properties/components/PropriedadeAtivaRoute'
 import { alterarParametros } from '@/features/properties/api'
 import { listarCotacoes } from '@/features/market/api'
-import ReportsSection from '@/features/reports/components/ReportsSection'
 import { ApiError } from '@/shared/api/client'
 import {
   costCategories,
@@ -81,7 +79,6 @@ const sections = [
   ['parametros', 'Parâmetros'],
   ['cadastros', 'Cadastros'],
   ['membros', 'Membros e convites'],
-  ['relatorios', 'Relatórios'],
   ['calculos', 'Como calculamos'],
   ['em-breve', 'Em breve'],
 ] as const
@@ -91,7 +88,6 @@ function hiddenSectionsNow(): Partial<Record<(typeof sections)[number][0], boole
   return {
     cadastros: !recursos.cadastrosDaPropriedade,
     membros: !recursos.gestaoDeMembros,
-    relatorios: !recursos.relatorios,
   }
 }
 
@@ -428,7 +424,7 @@ export default function SettingsPage() {
           <div>
             <span className="eyebrow">ORGANIZAÇÃO DA FAZENDA</span>
             <h1>Configurações</h1>
-            <p>Conta, propriedade, parâmetros, pessoas e relatórios.</p>
+            <p>Conta, propriedade, parâmetros, pessoas.</p>
           </div>
         </header>
         <nav className="settings-section-nav" aria-label="Seções de Configurações">
@@ -844,16 +840,6 @@ export default function SettingsPage() {
                   </ul>
                 )}
               </div>
-            </SettingsSection>
-
-            <SettingsSection
-              hidden={hiddenSections.relatorios}
-              id="relatorios"
-              icon={<FileSpreadsheet aria-hidden="true" />}
-              title="Relatórios"
-              text="Custos e margens por registro e período, em CSV ou PDF."
-            >
-              <ReportsSection propertyId={id} onNotify={notify} />
             </SettingsSection>
 
             <SettingsSection

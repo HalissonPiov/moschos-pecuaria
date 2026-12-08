@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import { editarVenda, estornarVenda, listarVendas, registrarVenda, simularVenda } from "@/features/sales/api";
 import { listarCotacoes } from "@/features/market/api";
+import { baixarRelatorio, obterRelatorio } from "@/features/reports/api";
+import { hojeIso } from "@/features/herd/model";
+import { relatorioDemo } from "@/test/fakes";
 import { comRecursos } from "@/test/recursos";
 import { renderRoute } from "@/test/renderRoute";
 
@@ -42,7 +45,7 @@ describe("Vendas · registradas (RF22)", () => {
     const venda = await screen.findByRole("button", { name: /lote safra 24\s*28\/10\/2026/i });
     expect(listarVendas).toHaveBeenCalledWith("baixada");
     expect(venda).toHaveTextContent("Frigorífico União");
-    expect(screen.getAllByRole("tab").map((aba) => aba.textContent)).toEqual(["Registradas", "Simulador"]);
+    expect(screen.getAllByRole("tab").map((aba) => aba.textContent)).toEqual(["Registradas", "Simulador", "Relatórios"]);
     // RN27: a cotação de referência da praça configurada, com a data.
     expect(screen.getByText(/Minas Gerais · R\$ 318,00 \/ @ · registrada em 06\/11\/2026/)).toBeInTheDocument();
   });
@@ -453,5 +456,114 @@ describe("Vendas · simulador e ofertas (A10 e C2, quando ligados)", () => {
     await abrir("?aba=ofertas");
 
     expect(await screen.findByRole("heading", { name: "Frigorífico União" })).toBeInTheDocument();
+  });
+});
+
+async function abrirRelatorios() {
+  const tela = await abrir("?aba=relatorios");
+  return tela;
+}
+
+function painelRelatorios() {
+  return document.body;
+}
+
+describe("Vendas · relatórios (RF30)", () => {
+  it("mostra a prévia do relatório de custos com os totais, vinda da API", async () => {
+    await abrirRelatorios();
+    const relatorios = painelRelatorios();
+
+    const previa = await within(relatorios).findByRole("table", {
+      name: "Prévia do relatório custos por registro",
+    });
+    expect(within(previa).getByRole("rowheader", { name: "Lote Safra 24" })).toBeInTheDocument();
+    expect(within(previa).getByRole("rowheader", { name: "Boi 047" })).toBeInTheDocument();
+    expect(within(previa).getAllByText("R$ 10.500,00")).toHaveLength(2); // total e acumulado
+    expect(within(previa).getByRole("row", { name: /^Total/ })).toHaveTextContent("R$ 10.700,00");
+    expect(relatorios).toHaveTextContent("Este ano: aquisição e custos lançados no período");
+    const consulta = vi.mocked(obterRelatorio).mock.calls.at(-1)!;
+    expect(consulta[0]).toBe("baixada");
+    expect(consulta[1]).toMatchObject({ tipo: "custos", de: `${hojeIso().slice(0, 4)}-01-01` });
+  });
+
+  it("trocar tipo, período e registro refaz a consulta", async () => {
+    const { user } = await abrirRelatorios();
+    const relatorios = painelRelatorios();
+    await within(relatorios).findByRole("table");
+
+    await user.selectOptions(within(relatorios).getByLabelText("Tipo"), "margens");
+    const margens = await within(relatorios).findByRole("table", {
+      name: "Prévia do relatório margens por registro",
+    });
+    expect(margens).toHaveTextContent("R$ 11.060,00");
+
+    await user.selectOptions(within(relatorios).getByLabelText("Período"), "Ano passado");
+    await user.selectOptions(within(relatorios).getByLabelText("Registros"), "lote-safra-24");
+
+    await waitFor(() =>
+      expect(vi.mocked(obterRelatorio).mock.calls.at(-1)![1]).toMatchObject({
+        tipo: "margens",
+        de: `${Number(hojeIso().slice(0, 4)) - 1}-01-01`,
+        ate: `${Number(hojeIso().slice(0, 4)) - 1}-12-31`,
+        registro_id: expect.any(Number),
+      }),
+    );
+  });
+
+  it("baixa o arquivo no formato escolhido", async () => {
+    const criar = vi.fn(() => "blob:relatorio");
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: criar, revokeObjectURL: vi.fn() }));
+    const { user } = await abrirRelatorios();
+    const relatorios = painelRelatorios();
+    await within(relatorios).findByRole("table");
+
+    await user.selectOptions(within(relatorios).getByLabelText("Formato"), "PDF");
+    await user.click(within(relatorios).getByRole("button", { name: "Baixar PDF" }));
+
+    expect(await screen.findByText("Relatório baixado (PDF).")).toBeInTheDocument();
+    expect(baixarRelatorio).toHaveBeenCalledWith(
+      "baixada",
+      expect.objectContaining({ tipo: "custos" }),
+      "pdf",
+    );
+    expect(criar).toHaveBeenCalled();
+  });
+
+  it("sem dados mostra \"Nenhum dado neste período\" e não deixa baixar", async () => {
+    vi.mocked(obterRelatorio).mockResolvedValueOnce({
+      ...relatorioDemo({ tipo: "custos", de: "2026-01-01", ate: "2026-12-31" }),
+      linhas: [],
+      totais: {},
+    });
+    await abrirRelatorios();
+    const relatorios = painelRelatorios();
+
+    expect(await within(relatorios).findByText("Nenhum dado neste período")).toBeInTheDocument();
+    expect(within(relatorios).queryByRole("table")).not.toBeInTheDocument();
+    expect(within(relatorios).getByRole("button", { name: "Baixar CSV" })).toBeDisabled();
+  });
+
+  it("falha na API permite tentar de novo", async () => {
+    vi.mocked(obterRelatorio).mockRejectedValueOnce(new ApiError("Sem conexão", 0));
+    const { user } = await abrirRelatorios();
+    const relatorios = painelRelatorios();
+
+    expect(await within(relatorios).findByRole("alert")).toHaveTextContent(
+      "Não foi possível gerar o relatório",
+    );
+    await user.click(within(relatorios).getByRole("button", { name: "Tentar de novo" }));
+
+    expect(await within(relatorios).findByRole("table")).toBeInTheDocument();
+  });
+
+  it("período inválido recusado pela API mostra a mensagem dela", async () => {
+    vi.mocked(obterRelatorio).mockRejectedValueOnce(
+      new ApiError("A data inicial não pode ser depois da final.", 422),
+    );
+    await abrirRelatorios();
+
+    expect(await within(painelRelatorios()).findByRole("alert")).toHaveTextContent(
+      "A data inicial não pode ser depois da final.",
+    );
   });
 });
