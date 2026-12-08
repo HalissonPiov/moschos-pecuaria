@@ -15,7 +15,7 @@ export const recursos = {
   anotacoesDoLote: false, // M5
   corDaCategoria: false, // M6
   telefoneDoUsuario: false, // M7
-  graficoDeCotacoes: false, // A11
+  graficoDeCotacoes: true, // A11
   pastos: true, // A3: pastos e filtros por pasto
   edicaoDosAnimais: true, // A3: dados individuais na edição, em massa e seleção
   movimentacoes: true, // A4: movimentações, histórico e atividade recente do lote

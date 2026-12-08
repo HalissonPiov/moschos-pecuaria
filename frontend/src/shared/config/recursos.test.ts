@@ -8,6 +8,7 @@ describe("recursos da v1.0 (risco R13)", () => {
       .map(([nome]) => nome);
 
     expect(ligados).toEqual([
+      "graficoDeCotacoes",
       "pastos",
       "edicaoDosAnimais",
       "movimentacoes",

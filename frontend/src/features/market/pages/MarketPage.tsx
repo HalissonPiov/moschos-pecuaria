@@ -58,7 +58,9 @@ function Marker({ shape, x, y }: { shape: string; x: number; y: number }) {
 function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string }) {
   const width = 760
   const height = 170
-  const pad = { left: 52, right: 130, top: 16, bottom: 28 }
+  // O rótulo no fim de cada linha leva o nome da praça: a margem direita cresce com o maior.
+  const longest = Math.max(...rows.map((row) => `${row.market} · ${decimal(row.value)}`.length))
+  const pad = { left: 52, right: Math.min(340, Math.max(130, longest * 7 + 24)), top: 16, bottom: 28 }
   const today = hojeIso()
   const end = isoTime(today)
   const start =
@@ -73,6 +75,18 @@ function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string 
   const y = (value: number) =>
     pad.top + (1 - (value - min) / Math.max(1, max - min)) * (height - pad.top - pad.bottom)
   const markets = Array.from(new Set(rows.map((row) => row.market)))
+  // Rótulos no fim de cada linha: afasta os que cairiam um sobre o outro.
+  const labelY = new Map<string, number>()
+  const ends = markets
+    .map((market) => {
+      const last = rows.filter((row) => row.market === market).at(-1)!
+      return { market, y: y(last.value) + 4 }
+    })
+    .sort((a, b) => a.y - b.y)
+  ends.forEach((item, index) => {
+    const anterior = index > 0 ? labelY.get(ends[index - 1].market)! : -Infinity
+    labelY.set(item.market, Math.max(item.y, anterior + 15))
+  })
   return (
     <svg
       viewBox={`0 0 ${width} ${height}`}
@@ -111,7 +125,7 @@ function QuoteHistoryChart({ rows, period }: { rows: QuoteRow[]; period: string 
             {points.map((row) => (
               <Marker key={row.id} shape={style.marker} x={x(row.date)} y={y(row.value)} />
             ))}
-            <text x={x(last.date) + 10} y={y(last.value) + 4}>
+            <text x={x(last.date) + 10} y={labelY.get(market)}>
               {market} · {decimal(last.value)}
             </text>
           </g>

@@ -38,7 +38,7 @@ function historico() {
 }
 
 describe("Mercado · cotações da API (RF25, RN27)", () => {
-  it("lista as cotações da propriedade, com a sub-praça e sem o gráfico (A11)", async () => {
+  it("lista as cotações da propriedade, com a sub-praça e o gráfico (A11)", async () => {
     await abrirMercado("/fazenda/baixada/mercado?historico=Tudo");
 
     expect(listarCotacoes).toHaveBeenCalledWith("baixada");
@@ -46,7 +46,7 @@ describe("Mercado · cotações da API (RF25, RN27)", () => {
     expect(historico()).toHaveTextContent("Minas Gerais · Escritório local");
     expect(historico()).toHaveTextContent("Minas Gerais › Triângulo Mineiro · Sindicato rural");
     expect(historico()).toHaveTextContent("R$ 318,00 / @");
-    expect(within(historico()).queryByRole("img")).not.toBeInTheDocument();
+    expect(within(historico()).getByRole("img", { name: /Histórico das cotações registradas/ })).toBeInTheDocument();
   });
 
   it("mostra a cotação de referência da praça configurada, com a data e o aviso de desatualizada", async () => {
@@ -300,6 +300,20 @@ describe("Mercado · mapa ilustrativo", () => {
 
 describe("Mercado · gráfico (A11, quando ligado)", () => {
   comRecursos("graficoDeCotacoes");
+
+  it("o filtro de período vale para o gráfico e para a lista", async () => {
+    const { user } = await abrirMercado("/fazenda/baixada/mercado?historico=Tudo");
+    expect(
+      within(historico()).getByRole("img", { name: /Triângulo Mineiro, última R\$ 315,50/ }),
+    ).toBeInTheDocument();
+
+    await user.click(within(historico()).getByRole("button", { name: "30 dias" }));
+
+    expect(
+      within(historico()).getByRole("img", { name: /30 dias: Minas Gerais, última R\$ 318,00/ }),
+    ).toBeInTheDocument();
+    expect(historico()).not.toHaveTextContent("Triângulo Mineiro");
+  });
 
   it("separa o histórico por praça e sub-praça", async () => {
     await abrirMercado("/fazenda/baixada/mercado?historico=Tudo");
