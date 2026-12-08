@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 06/12/2026 (preparação da publicação) |
+| Atualizado em | 08/12/2026 (fechamento da etapa de conformidade) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -38,7 +38,8 @@
 | C3 Relatórios | Concluído | Etapa de conformidade (RF30); `GET /properties/{id}/reports?tipo=custos\|margens&de&ate&registro_id&formato=json\|csv\|pdf`; o período vale para o que foi lançado nele (custos pela data da compra, aquisição pela formação ou entrada, margens pela data da venda, sem estornos); CSV com ponto e vírgula e BOM para o Excel em português; PDF com fpdf2 (dependência nova); validado no navegador |
 | A3 Dados do animal, pastos e atributos | Concluído | Etapa de conformidade (RF06); edição do animal e em massa, pastos e seleção manual na venda (RN32); migration 0005. Em 08/12 as características livres saíram (migration 0006) e entraram observações do lote (até 1000 caracteres), cadastro animal por animal e data de nascimento aproximada só pelo ano; branch feature/dados-do-animal; falta validar no navegador contra a API real |
 | A9 Filtros de custos | Concluído | Etapa de conformidade (RF17); período, fornecedor, pagamento e destino ligados; branch feature/filtros-de-custos; falta validar no navegador contra a API real |
-| 10 Encerramento | Não iniciado | Depois da fila da Ampliação |
+| Fechamento | Concluído | Etapa de conformidade (RNF03, RNF10, RNF17); auditoria de acessibilidade no navegador (contraste e áreas de toque corrigidos em `.sidebar__foot`, `.back-link`, `.favorite`, `.balance-tag` e nos textos de cotação); RNF10 verificado; RNF17 sem teste fora do Chromium, com roteiro manual no relatório; relatório de conformidade atualizado (28 de 29 RF cumpridos); branch feature/fechamento-de-conformidade |
+| 10 Encerramento | Não iniciado | Depois da publicação |
 
 O que os pacotes 3 a 9 e a Ampliação entregam:
 
@@ -58,7 +59,7 @@ O que os pacotes 3 a 9 e a Ampliação entregam:
 - **Simulação de venda (A10):** sub-aba Simulador em Vendas, com atalhos no Resumo, em Mercado (leva a cotação de referência) e no detalhe do lote. Lote, quantidade, peso, rendimento, data, preço e despesas (em reais ou em % da receita) dão receita, custo alocado estimado, margens, custo por arroba e ponto de equilíbrio pelas mesmas regras da venda real (RF28, RN17 a RN25). O custo soma os previstos e as recorrências estimadas até a data. Nada é gravado e a tela diz "Estimativa — não altera os dados." (RN29). "Transformar em venda" abre o registro já preenchido.
 - **Correção justificada (A13):** depois da venda total, custos e vendas do lote só mudam com uma justificativa de pelo menos 10 caracteres (RN05). "Corrigir com justificativa" e "Estornar com justificativa" no detalhe do lançamento e da venda; custo novo em lote vendido entra por Registrar compra, com a justificativa na revisão. Cada correção grava o autor, a data, o motivo e os valores de antes, e aparece no fim do detalhe do lote. O custo alocado e as margens são recalculados como em qualquer edição.
 - **Edição da propriedade e capa (05/12):** em Minhas propriedades (menu do cartão, "Editar dados") e em Configurações > Propriedade ativa, qualquer membro edita nome, município, UF e área e envia, troca ou remove a foto de capa. A foto é reduzida no aparelho, guardada como as fotos das notas e só aparece para os membros (RNF06); o cartão da propriedade passa a mostrá-la. O titular continua mudando só com o A5, e o logo com o M2.
-- **Testes:** 383 no back-end e 417 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
+- **Testes:** 480 no back-end e 458 no front-end. Os testes de banco não pulam mais em silêncio: credencial errada faz a suíte falhar.
 
 ## Decisões e mudanças de escopo aprovadas
 

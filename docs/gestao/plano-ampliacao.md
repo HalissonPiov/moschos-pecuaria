@@ -264,7 +264,7 @@ Por decisão do responsável, esta etapa **não estima horas**: só ordena a pri
 | 7 | C4 Recuperação de senha | RF02 (Baixa) | Parcial | Pedido e redefinição de senha por link de uso único com prazo de 60 minutos; e-mail pela API HTTP do Brevo ou por SMTP configurável (sem nenhum dos dois, o link vai só para o log da API) | `recuperacaoDeSenha` | feature/recuperacao-de-senha | Concluído
 | 8 | C1 Pesagens | RF08 (Baixa) | Não feito | Pesagens por animal ao longo do tempo (registrar, listar e excluir), histórico e gráfico no detalhe do animal e peso atual (última pesagem) alimentando a arroba estimada do saldo | `pesagens` | feature/pesagens | Concluído
 | 9 | C3 Relatórios | RF30 (Baixa) | Não feito | Relatórios de custos e margens por registro e por período (Configurações > Relatórios), com prévia em tela e exportação em CSV e PDF | `relatorios` | feature/relatorios | Concluído
-| 10 | Fechamento | RNF03, RNF10, RNF17 | Não verificados | Conferir acessibilidade e Edge e Safari, repetir o roteiro de aceitação com os novos passos, atualizar o relatório de conformidade e o status | — | feature/fechamento-de-conformidade | Fila |
+| 10 | Fechamento | RNF03, RNF10, RNF17 | Não verificados | Conferir acessibilidade e Edge e Safari, repetir o roteiro de aceitação com os novos passos, atualizar o relatório de conformidade e o status | — | feature/fechamento-de-conformidade | Concluído |
 
 Regras desta etapa:
 
