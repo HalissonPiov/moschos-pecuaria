@@ -121,6 +121,29 @@ class FornecedorRepository:
             )
         )
 
+    def ultimo_lancamento(
+        self, propriedade_id: int, nome: str
+    ) -> tuple[str, CategoriaCusto] | None:
+        """RF12: descrição e categoria do último custo realizado e não estornado do fornecedor.
+
+        Só vale categoria ativa; sem lançamento, ou com a categoria inativada, não há sugestão.
+        """
+        linha = self.session.execute(
+            select(Custo.descricao, CategoriaCusto)
+            .join(Fornecedor, Fornecedor.id == Custo.fornecedor_id)
+            .join(CategoriaCusto, CategoriaCusto.id == Custo.categoria_custo_id)
+            .where(
+                Fornecedor.propriedade_id == propriedade_id,
+                func.lower(Fornecedor.nome) == nome.strip().lower(),
+                Custo.natureza == NaturezaCusto.REALIZADO.value,
+                Custo.estornado_em.is_(None),
+                CategoriaCusto.ativa.is_(True),
+            )
+            .order_by(Custo.data_compra.desc(), Custo.id.desc())
+            .limit(1)
+        ).first()
+        return None if linha is None else (linha[0], linha[1])
+
     def obter_ou_criar(self, propriedade_id: int, nome: str) -> Fornecedor:
         """O fornecedor é escolhido ou criado no próprio lançamento (escopo, seção 5.5)."""
         fornecedor = self.session.scalar(

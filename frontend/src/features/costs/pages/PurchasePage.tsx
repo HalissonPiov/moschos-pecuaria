@@ -62,6 +62,7 @@ import {
   criarCategoria,
   listarCategorias,
   listarFornecedores,
+  obterSugestaoDoFornecedor,
   registrarCompra,
   registrarNota,
 } from '@/features/costs/api'
@@ -102,14 +103,6 @@ type NoteState = {
   date: string
   total: string
   payment: PaymentState
-}
-
-/** Última compra de cada fornecedor (para a sugestão RN15). */
-const lastPurchase: Record<string, { description: string; category: string }> = {
-  'Agropecuária Ponte Nova': { description: 'Sal mineral proteinado', category: 'Suplemento' },
-  'Vet Rural': { description: 'Vacina contra clostridiose', category: 'Medicamento' },
-  'Casa do Criador': { description: 'Ração de recria 18%', category: 'Ração' },
-  'Carlos Andrade': { description: 'Locação de pasto', category: 'Locação de pasto' },
 }
 
 function initialNote(): NoteState {
@@ -1215,8 +1208,30 @@ function ItemEditor({
   const [creating, setCreating] = useState(false)
   const [newCategory, setNewCategory] = useState('')
   const [newCategoryError, setNewCategoryError] = useState('')
+  const { id: propertyId } = useActiveProperty()
   const supplierKey = note.supplier.replace(' (locação)', '').trim()
-  const suggestion = lastPurchase[supplierKey]
+  const [suggestion, setSuggestion] = useState<{ description: string; category: string } | null>(null)
+  // RF12: busca a sugestão do fornecedor digitado; nada é gravado até a compra ser confirmada.
+  useEffect(() => {
+    if (!suggestionsOn || !supplierKey) {
+      setSuggestion(null)
+      return
+    }
+    let atual = true
+    const espera = setTimeout(() => {
+      obterSugestaoDoFornecedor(propertyId, supplierKey)
+        .then((achada) => {
+          if (atual) setSuggestion(achada ? { description: achada.descricao, category: achada.categoria } : null)
+        })
+        .catch(() => {
+          if (atual) setSuggestion(null)
+        })
+    }, 250)
+    return () => {
+      atual = false
+      clearTimeout(espera)
+    }
+  }, [suggestionsOn, supplierKey, propertyId])
   const showSuggestion = suggestionsOn && suggestion && !item.category
   // A divisão entre lotes é só entre os que não foram vendidos.
   const lots = destinations.filter((record) => record.kind === 'Lote' && !record.sold)

@@ -108,6 +108,13 @@ def listar_fornecedores(session: Session, propriedade_id: int) -> list[Fornecedo
     return FornecedorRepository(session).listar(propriedade_id)
 
 
+def sugerir_pelo_fornecedor(
+    session: Session, propriedade_id: int, nome: str
+) -> tuple[str, CategoriaCusto] | None:
+    """RF12 e RN15: só sugere; nada é gravado até o usuário confirmar a compra."""
+    return FornecedorRepository(session).ultimo_lancamento(propriedade_id, nome)
+
+
 # Compras e custos (RF10, RF16, RN05, RN07 a RN10) -----------------------------
 
 

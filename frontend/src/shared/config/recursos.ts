@@ -23,7 +23,7 @@ export const recursos = {
   recorrencia: true, // A7
   projecaoDeSaidas: true, // A8
   filtrosDeCustos: true, // A9: período, fornecedor, pagamento e destino
-  sugestaoPorFornecedor: false, // A12
+  sugestaoPorFornecedor: true, // A12
   rascunhoDaCompra: false, // A14: rascunho e aviso de conexão
   correcaoJustificada: true, // A13
   simuladorDeVenda: true, // A10

@@ -15,6 +15,7 @@ describe("recursos da v1.0 (risco R13)", () => {
       "recorrencia",
       "projecaoDeSaidas",
       "filtrosDeCustos",
+      "sugestaoPorFornecedor",
       "correcaoJustificada",
       "simuladorDeVenda",
       "edicaoDaPropriedade",

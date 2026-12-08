@@ -667,6 +667,11 @@ export function fakeCostsApi() {
       { id: 1, nome: "Agropecuária Ponte Nova" },
       { id: 2, nome: "Vet Rural" },
     ]),
+    obterSugestaoDoFornecedor: vi.fn(async (_p: string, nome: string) =>
+      nome === "Vet Rural"
+        ? { descricao: "Sal mineral proteinado", categoria_id: 1, categoria: "Suplementos" }
+        : null,
+    ),
     registrarCompra: vi.fn(async (_p: string, compra: CompraApi) =>
       compra.itens.map((item, indice) =>
         custoDemo({

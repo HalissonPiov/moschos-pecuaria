@@ -68,6 +68,14 @@ class FornecedorOut(BaseModel):
         return cls(id=fornecedor.id, nome=fornecedor.nome)
 
 
+class SugestaoDoFornecedorOut(BaseModel):
+    """RF12: o que o último lançamento do fornecedor sugere para o próximo item."""
+
+    descricao: str
+    categoria_id: int
+    categoria: str
+
+
 class PagamentoIn(BaseModel):
     """RF15 (A2): "a_pagar" com vencimento ou "pago" (sem data, vale a da compra)."""
 

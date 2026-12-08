@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
-import { criarCategoria, registrarCompra, registrarNota } from "@/features/costs/api";
+import { criarCategoria, obterSugestaoDoFornecedor, registrarCompra, registrarNota } from "@/features/costs/api";
 import { comprimirImagem } from "@/shared/media/comprimirImagem";
 import { listarRegistros } from "@/features/herd/api";
 import { demoParaRegistro } from "@/test/fakes";
@@ -212,7 +212,7 @@ describe("Registrar compra — itens (RF10, RN07, RN08)", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Escolha a categoria");
   });
 
-  it("com recorrência (A7), sem sugestão (A12) nem boleto; o pagamento pode mudar por item (A2)", async () => {
+  it("com recorrência (A7) e sem sugestão para fornecedor novo (A12), nem boleto; o pagamento pode mudar por item (A2)", async () => {
     const { user } = await abrir();
     await preencher(user, screen.getByLabelText(/fornecedor/i), "Agropecuária Ponte Nova");
     await irParaItens(user);
@@ -221,6 +221,23 @@ describe("Registrar compra — itens (RF10, RN07, RN08)", () => {
     expect(screen.queryByText(/sugerido pela última compra/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /definir por item/i })).toBeInTheDocument();
     expect(screen.queryByText(/boleto/i)).not.toBeInTheDocument();
+  });
+
+  it("sugere descrição e categoria pelo último lançamento do fornecedor e só aplica ao aceitar (A12: RF12)", async () => {
+    const { user } = await abrir();
+    await preencher(user, screen.getByLabelText(/fornecedor/i), "Vet Rural");
+    await irParaItens(user);
+
+    expect(await screen.findByText(/sugerido pela última compra de vet rural/i)).toBeInTheDocument();
+    expect(obterSugestaoDoFornecedor).toHaveBeenCalledWith("baixada", "Vet Rural");
+    expect(screen.getByLabelText("Descrição do item")).toHaveValue("");
+    expect(screen.queryByRole("button", { name: "Suplementos", pressed: true })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /usar sugestão/i }));
+
+    expect(screen.getByLabelText("Descrição do item")).toHaveValue("Sal mineral proteinado");
+    expect(await screen.findByRole("button", { name: "Suplementos", pressed: true })).toBeInTheDocument();
+    expect(registrarCompra).not.toHaveBeenCalled();
   });
 
   it("nova categoria é criada na API e já fica escolhida", async () => {

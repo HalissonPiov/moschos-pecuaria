@@ -272,6 +272,9 @@ export type CategoriaApi = {
 
 export type FornecedorApi = { id: number; nome: string };
 
+/** RF12: descrição e categoria do último lançamento do fornecedor. */
+export type SugestaoDoFornecedorApi = { descricao: string; categoria_id: number; categoria: string };
+
 export type CustoApi = {
   id: number;
   /** Previsto não entra no custo acumulado; realizado entra (RN11, A6). */

@@ -455,3 +455,41 @@ def test_estorno_registra_a_hora(fazenda: Fazenda) -> None:
 
     momento = datetime.fromisoformat(estornado["estornado_em"])
     assert abs(datetime.now(UTC) - momento).total_seconds() < 60
+
+
+# Sugestão pelo fornecedor (RF12, RN15) ----------------------------------------
+
+
+def test_sugestao_vem_do_ultimo_lancamento_do_fornecedor(fazenda: Fazenda) -> None:
+    lote = fazenda.registro()
+    fazenda.comprar((lote["id"], "Sanidade", "50"), fornecedor="Vet Rural")
+    ultimo = fazenda.comprar((lote["id"], "Alimentação", "80"), fornecedor="vet rural").json()[0]
+
+    resposta = fazenda.get("/suppliers/suggestion", params={"name": " VET RURAL "})
+
+    assert resposta.status_code == 200
+    assert resposta.json() == {
+        "descricao": "Alimentação do mês",
+        "categoria_id": ultimo["categoria_id"],
+        "categoria": "Alimentação",
+    }
+    # Só sugere: nenhum custo novo foi gravado.
+    assert len(fazenda.get("/costs").json()) == 2
+
+
+def test_sem_historico_ou_com_custo_estornado_nao_ha_sugestao(fazenda: Fazenda) -> None:
+    lote = fazenda.registro()
+    assert fazenda.get("/suppliers/suggestion", params={"name": "Ninguém"}).json() is None
+    custo = fazenda.comprar((lote["id"], "Sanidade", "50"), fornecedor="Vet Rural").json()[0]
+    fazenda.post(f"/costs/{custo['id']}/estorno")
+
+    assert fazenda.get("/suppliers/suggestion", params={"name": "Vet Rural"}).json() is None
+
+
+def test_sugestao_ignora_categoria_inativa_e_outra_propriedade(fazenda: Fazenda) -> None:
+    lote = fazenda.registro()
+    fazenda.comprar((lote["id"], "Sanidade", "50"), fornecedor="Vet Rural")
+    fazenda.put(f"/categories/{fazenda.categoria('Sanidade')}/ativa", {"ativa": False})
+
+    assert fazenda.get("/suppliers/suggestion", params={"name": "Vet Rural"}).json() is None
+    assert fazenda.get("/suppliers/suggestion", params={"name": ""}).status_code == 422

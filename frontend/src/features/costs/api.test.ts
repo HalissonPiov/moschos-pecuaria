@@ -16,6 +16,7 @@ const {
   listarCategorias,
   listarCustos,
   listarFornecedores,
+  obterSugestaoDoFornecedor,
   registrarCompra,
   renomearCategoria,
 } = await import("./api");
@@ -70,6 +71,7 @@ describe("adaptador de custos", () => {
     await listarCustos("12");
     await listarCustos("12", "7");
     await listarFornecedores("12");
+    await obterSugestaoDoFornecedor("12", "Vet Rural & Cia");
     await editarCusto("12", 40, { descricao: "Vacina", valor: "120.00", categoria_id: 2 });
     await estornarCusto("12", 40);
 
@@ -82,6 +84,11 @@ describe("adaptador de custos", () => {
         corpo: undefined,
       },
       { url: "/properties/12/suppliers", metodo: "GET", corpo: undefined },
+      {
+        url: "/properties/12/suppliers/suggestion?name=Vet%20Rural%20%26%20Cia",
+        metodo: "GET",
+        corpo: undefined,
+      },
       {
         url: "/properties/12/costs/40",
         metodo: "PATCH",
