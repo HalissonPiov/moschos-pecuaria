@@ -6,9 +6,9 @@
  *   ?estornadas=1   mostra as baixas estornadas (ocultas por padrão)
  * Entradas e baixas vêm da API; cada uma recarrega o saldo do registro. Entrada não se estorna.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowDown, ArrowUp, Beef, Check, LockKeyhole, RotateCcw, Sprout, Users } from 'lucide-react'
+import { ArrowDown, ArrowUp, Beef, Check, LockKeyhole, RotateCcw, Users } from 'lucide-react'
 import { ApiError } from '@/shared/api/client'
 import type { AnimalApi, MovimentacaoApi, PastoApi } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
@@ -33,6 +33,7 @@ import {
   type RegistroDetalhe,
 } from '@/features/herd/api'
 import { usePastos, useMovimentacoes } from '@/features/herd/hooks'
+import { History } from '@/features/herd/components/LotHistory'
 import { decimalParaApi, hojeIso, isoParaBr, padraoDecimal } from '@/features/herd/model'
 
 type Movement = {
@@ -49,7 +50,6 @@ type Movement = {
   reversedAt?: string
 }
 
-const sortKey = (iso: string) => iso
 
 /** RN06 e RN32: o mesmo critério do back-end para "tem dados individuais". */
 function animalHasData(animal: AnimalApi) {
@@ -91,16 +91,17 @@ function failureText(erro: unknown) {
 export default function LotMovements({
   registro,
   record,
+  historico,
   onChange,
 }: {
   registro: RegistroDetalhe
   record: LivestockRecord
+  historico: ComponentProps<typeof History>['carga']
   onChange: (registro: RegistroDetalhe) => void
 }) {
   const { id: propertyId } = useActiveProperty()
   const individual = record.kind === 'Individual'
   const [params, setParams] = useSearchParams()
-  const showReversed = params.get('estornadas') === '1'
   const { carga, recarregar, definir } = useMovimentacoes(propertyId, registro.id)
   const [action, setAction] = useState<'entry' | 'removal' | null>(null)
   const [reverseTarget, setReverseTarget] = useState<Movement | null>(null)
@@ -142,18 +143,6 @@ export default function LotMovements({
     ...carga.dados.map(toMovement),
   ]
   const canChange = !record.locked && !record.inactive
-  const visible = movements
-    .filter((m) => showReversed || !m.reversedAt)
-    .sort((a, b) => sortKey(b.isoDate).localeCompare(sortKey(a.isoDate)))
-  const hiddenReversed = movements.filter((m) => m.reversedAt).length
-
-  function toggleReversed(value: boolean) {
-    const next = new URLSearchParams(params)
-    if (value) next.set('estornadas', '1')
-    else next.delete('estornadas')
-    setParams(next)
-  }
-
   /** Depois de cada movimentação: lista e saldo do registro vêm de novo da API. */
   async function refresh() {
     const [lista, detalhe] = await Promise.all([
@@ -202,83 +191,15 @@ export default function LotMovements({
         </div>
       ) : null}
 
-      {hiddenReversed > 0 && (
-        <label className={`filter-chip rb-reversed-toggle ${showReversed ? 'active' : ''}`}>
-          <input
-            className="chip-checkbox"
-            type="checkbox"
-            checked={showReversed}
-            onChange={(event) => toggleReversed(event.target.checked)}
-          />
-          Mostrar estornadas ({hiddenReversed})
-        </label>
-      )}
-
-      {visible.length === 0 ? (
-        <StateView
-          type="empty"
-          title="Nenhuma movimentação ainda"
-          text={
-            individual
-              ? 'Baixas por morte ou descarte deste animal aparecem aqui.'
-              : 'Entradas de animais e baixas por morte ou descarte aparecem aqui.'
-          }
-          actionLabel=""
-        />
-      ) : (
-        <div className="movement-list">
-          {visible.map((movement) => (
-            <div key={movement.id} className={movement.reversedAt ? 'is-reversed' : ''}>
-              <span
-                className={`movement-icon ${movement.kind === 'baixa' ? 'removal' : 'entry'}`}
-                aria-hidden="true"
-              >
-                {movement.kind === 'formacao' ? <Sprout /> : movement.kind === 'entrada' ? <ArrowUp /> : <ArrowDown />}
-              </span>
-              <p>
-                <strong>
-                  {movement.kind === 'formacao'
-                    ? individual
-                      ? 'Cadastro do animal'
-                      : `Formação do lote · ${movement.heads} animais`
-                    : movement.kind === 'entrada'
-                      ? `Entrada de ${movement.heads} ${movement.heads === 1 ? 'animal' : 'animais'}`
-                      : `Baixa por ${movement.type?.toLowerCase()}`}
-                </strong>
-                <small>
-                  {movement.date}
-                  {movement.kind === 'baixa'
-                    ? ` · ${movement.heads} ${movement.heads === 1 ? 'animal' : 'animais'}`
-                    : ''}
-                  {movement.cost ? ` · custo de aquisição ${money(movement.cost)}` : ''}
-                  {movement.loss && !movement.reversedAt ? ` · perda de ${money(movement.loss)}` : ''}
-                  {movement.kind === 'formacao' ? '' : ` · lançado por ${movement.author}`}
-                </small>
-                {movement.note && <small>{movement.note}</small>}
-              </p>
-              <b>
-                {movement.kind === 'baixa' ? '−' : '+'} {movement.heads}
-              </b>
-              {movement.reversedAt ? (
-                <em className="rb-reversed-badge">
-                  <RotateCcw aria-hidden="true" /> Estornada em {movement.reversedAt}
-                </em>
-              ) : movement.kind !== 'baixa' ? (
-                movement.kind === 'entrada' ? (
-                  <em>Não pode ser estornada</em>
-                ) : null
-              ) : canChange ? (
-                <button type="button" onClick={() => setReverseTarget(movement)}>
-                  <RotateCcw aria-hidden="true" />
-                  Estornar baixa
-                </button>
-              ) : (
-                <em>Somente leitura</em>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      <History
+        individual={individual}
+        carga={historico}
+        onEstornar={
+          canChange
+            ? (movId) => setReverseTarget(movements.find((m) => m.id === movId) ?? null)
+            : undefined
+        }
+      />
       <p className="movement-cost-note">
         Animais baixados não levam custo. O custo continua no lote e passa para os que ficaram.
       </p>
@@ -341,7 +262,7 @@ export default function LotMovements({
         <p className="modal-copy">
           {reverseTarget?.heads === 1 ? 'O animal volta' : `Os ${reverseTarget?.heads} animais voltam`}{' '}
           ao saldo do lote e o custo volta a ser dividido entre {reverseTarget?.heads === 1 ? 'ele' : 'eles'}.
-          A baixa continua na lista, esmaecida, com o selo “Estornada”.
+          A baixa continua no histórico, esmaecida, com o selo “Estornada”.
         </p>
         {reverseError && (
           <p className="field__error" role="alert">
