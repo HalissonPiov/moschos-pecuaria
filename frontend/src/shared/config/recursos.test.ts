@@ -21,6 +21,7 @@ describe("recursos da v1.0 (risco R13)", () => {
       "correcaoJustificada",
       "simuladorDeVenda",
       "pesagens",
+      "relatorios",
       "recuperacaoDeSenha",
       "edicaoDaPropriedade",
     ]);

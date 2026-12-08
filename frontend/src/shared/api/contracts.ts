@@ -674,3 +674,31 @@ export type ParametrosApi = {
   praca_padrao: string;
   dias_alerta_vencimento: number;
 };
+
+// Relatórios de custos e margens por registro e por período (RF30) -------------------------
+
+export type TipoRelatorioApi = "custos" | "margens";
+
+export type ColunaRelatorioApi = {
+  chave: string;
+  rotulo: string;
+  formato: "texto" | "inteiro" | "dinheiro";
+};
+
+export type RelatorioApi = {
+  tipo: TipoRelatorioApi;
+  titulo: string;
+  de: string;
+  ate: string;
+  colunas: ColunaRelatorioApi[];
+  /** Dinheiro vem como texto com 2 casas ("10500.00"); inteiros como número. */
+  linhas: Record<string, string | number | null>[];
+  totais: Record<string, string | number | null>;
+};
+
+export type ConsultaRelatorioApi = {
+  tipo: TipoRelatorioApi;
+  de: string;
+  ate: string;
+  registro_id?: number;
+};

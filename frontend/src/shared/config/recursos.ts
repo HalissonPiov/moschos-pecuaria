@@ -30,7 +30,7 @@ export const recursos = {
   ofertasDeCompradores: false, // C2
   gestaoDeMembros: false, // A5: membros, convites, inativar propriedade e alterar titular
   pesagens: true, // C1
-  relatorios: false, // C3
+  relatorios: true, // C3
   recuperacaoDeSenha: true, // C4
   cadastrosDaPropriedade: false, // categorias (5), pastos (A3), fornecedores e compradores
   edicaoDoPerfil: false, // sem requisito
