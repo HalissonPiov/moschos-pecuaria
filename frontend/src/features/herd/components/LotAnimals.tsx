@@ -9,19 +9,26 @@
  *   ?dados=         Com dados | Sem dados
  *   ?animal=07      abre o detalhe do animal #07
  * Os animais e os pastos vêm da API pelo LotDetailPage (pacotes 4 e A3). A edição de um animal,
- * a edição em massa e o pasto de cada animal gravam pela API (RF06); pesagens chegam com o C1.
+ * a edição em massa, o pasto e as pesagens de cada animal gravam pela API (RF06 e RF08).
  */
 import BirthDateField from '@/features/herd/components/BirthDateField'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Beef, Check, ChevronDown, Edit3, Plus, Scale, Search, TrendingUp, X } from 'lucide-react'
+import { Beef, Check, ChevronDown, Edit3, Plus, Scale, Search, Trash2, TrendingUp, X } from 'lucide-react'
 import { decimal, salesForRecord, type LivestockRecord } from '@/shared/demo/data'
 import { hojeIso } from '@/features/herd/model'
 import { safraAnimals, type LotAnimal } from '@/shared/demo/livestock'
 import { ApiError } from '@/shared/api/client'
 import type { AnimaisEmMassaApi, PastoApi, Sexo } from '@/shared/api/contracts'
 import { recursoLigado } from '@/shared/config/recursos'
-import { editarAnimaisEmMassa, editarAnimal, type RegistroDetalhe } from '@/features/herd/api'
+import {
+  editarAnimaisEmMassa,
+  editarAnimal,
+  excluirPesagem,
+  listarPesagens,
+  registrarPesagem,
+  type RegistroDetalhe,
+} from '@/features/herd/api'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 
 // ---------------------------------------------------------------------------
@@ -62,17 +69,8 @@ export function animalHasData(animal: LotAnimal) {
   return Boolean(animal.name || animal.tag)
 }
 
-type Weighing = { date: string; weight: number; note: string }
-
-/** Pesagens de exemplo coerentes com o peso atual do animal (a última é o peso atual). */
-function initialWeighings(animal: LotAnimal): Weighing[] {
-  if (!animal.currentWeight) return []
-  return [
-    { date: '15/02/2026', weight: animal.currentWeight - 54, note: 'Pesagem após manejo.' },
-    { date: '18/06/2026', weight: animal.currentWeight - 20, note: 'Bom ganho no período.' },
-    { date: '05/11/2026', weight: animal.currentWeight, note: 'Última pesagem.' },
-  ]
-}
+/** Pesagem do animal (RF08); a data vai em ISO e aparece como dd/mm/aaaa. */
+type Weighing = { id: number; date: string; weight: number; note: string }
 
 /** Brincos em uso fora deste lote (inclui animal vendido). */
 /** "o animal #02" → "pelo animal #02"; "um animal …" → "por um animal …". */
@@ -392,6 +390,7 @@ export default function LotAnimals({
           propertyId={propertyId}
           pastos={pastos}
           onClose={() => update('animal', '')}
+          onWeighed={onChange}
           onSaved={(registro, message) => {
             onChange(registro)
             update('animal', '')
@@ -576,7 +575,7 @@ function WeightChart({ items }: { items: Weighing[] }) {
       className="weight-chart"
       viewBox="0 0 360 100"
       role="img"
-      aria-label={`Evolução de peso: de ${weights[0]} kg em ${items[0].date} para ${weights[weights.length - 1]} kg em ${items[items.length - 1].date}`}
+      aria-label={`Evolução de peso: de ${weights[0]} kg em ${isoToBr(items[0].date)} para ${weights[weights.length - 1]} kg em ${isoToBr(items[items.length - 1].date)}`}
     >
       <path d={`M${points.map(([x, y]) => `${x} ${y}`).join(' L')}`} />
       {points.map(([x, y], index) => (
@@ -596,6 +595,7 @@ function AnimalDetail({
   pastos,
   onClose,
   onSaved,
+  onWeighed,
 }: {
   animal: LotAnimal
   animals: LotAnimal[]
@@ -607,6 +607,8 @@ function AnimalDetail({
   pastos: PastoApi[]
   onClose: () => void
   onSaved: (registro: RegistroDetalhe, message: string) => void
+  /** Pesagem gravada ou excluída: o registro volta com o peso atual e as arrobas do saldo. */
+  onWeighed: (registro: RegistroDetalhe) => void
 }) {
   const pastureOptions = pastos
     .filter((pasto) => pasto.ativo || pasto.nome === animal.pasture)
@@ -624,7 +626,11 @@ function AnimalDetail({
   const approximate = birth.estimado
   const [pasture, setPasture] = useState(animal.pasture)
   const [note, setNote] = useState(animal.note)
-  const [items, setItems] = useState<Weighing[]>(() => initialWeighings(animal))
+  const weighingsOn = recursoLigado('pesagens')
+  const [items, setItems] = useState<Weighing[]>([])
+  const [weighingsState, setWeighingsState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [weighingError, setWeighingError] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
   const [weightOpen, setWeightOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
 
@@ -644,7 +650,23 @@ function AnimalDetail({
         ? serverError.message
         : undefined
   const age = ageFrom(birthDate)
-  const current = items.length ? items[items.length - 1].weight : animal.initialWeight
+  useEffect(() => {
+    if (!weighingsOn) return
+    let active = true
+    listarPesagens(propertyId, recordSlug, animal.id)
+      .then((lista) => {
+        if (!active) return
+        setItems(
+          lista.map((p) => ({ id: p.id, date: p.data_pesagem, weight: Number(p.peso_kg), note: p.observacao ?? '' })),
+        )
+        setWeighingsState('ready')
+      })
+      .catch(() => active && setWeighingsState('error'))
+    return () => {
+      active = false
+    }
+  }, [weighingsOn, propertyId, recordSlug, animal.id, reload])
+  const current = animal.currentWeight
   const sale = animal.situation === 'Vendido' ? getSaleText(recordSlug) : null
 
   return (
@@ -786,6 +808,11 @@ function AnimalDetail({
                 )}
               </div>
               <p className="weighing-note">A pesagem é por animal; o lote não tem pesagem coletiva.</p>
+              {weighingError && (
+                <p className="field__error" role="alert">
+                  {weighingError}
+                </p>
+              )}
               <div className="weight-current">
                 <Scale aria-hidden="true" />
                 <span>
@@ -793,7 +820,11 @@ function AnimalDetail({
                   <strong>{current ? `${decimal(current, 0)} kg` : 'Não informado'}</strong>
                 </span>
               </div>
-              {items.length === 0 ? (
+              {weighingsState === 'error' ? (
+                <p className="rb-empty-line">Não foi possível carregar as pesagens agora.</p>
+              ) : weighingsState === 'loading' ? (
+                <p className="rb-empty-line">Carregando as pesagens...</p>
+              ) : items.length === 0 ? (
                 <p className="rb-empty-line">
                   Nenhuma pesagem registrada ainda.
                   {!readonly && ' Use “Registrar pesagem” para acompanhar o ganho de peso.'}
@@ -803,10 +834,33 @@ function AnimalDetail({
                   <WeightChart items={items} />
                   <div className="weighing-list">
                     {[...items].reverse().map((item) => (
-                      <div key={item.date + item.weight}>
-                        <time>{item.date}</time>
-                        <strong>{item.weight} kg</strong>
+                      <div key={item.id}>
+                        <time>{isoToBr(item.date)}</time>
+                        <strong>{decimal(item.weight, item.weight % 1 ? 2 : 0)} kg</strong>
                         <span>{item.note || '—'}</span>
+                        {!readonly && (
+                          <button
+                            type="button"
+                            className="weighing-remove"
+                            aria-label={`Excluir a pesagem de ${isoToBr(item.date)}`}
+                            onClick={async () => {
+                              setWeighingError(null)
+                              try {
+                                onWeighed(await excluirPesagem(propertyId, recordSlug, animal.id, item.id))
+                                setReload((n) => n + 1)
+                                setToast('Pesagem excluída. O peso atual foi atualizado.')
+                              } catch (erro) {
+                                setWeighingError(
+                                  erro instanceof ApiError && [404, 409, 422].includes(erro.status)
+                                    ? erro.message
+                                    : 'Não foi possível excluir agora. Tente de novo em instantes.',
+                                )
+                              }
+                            }}
+                          >
+                            <Trash2 aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -842,12 +896,14 @@ function AnimalDetail({
       <WeighingModal
         open={weightOpen}
         onClose={() => setWeightOpen(false)}
-        onSave={(item) => {
-          setItems(
-            [...items, item].sort((a, b) =>
-              a.date.split('/').reverse().join('').localeCompare(b.date.split('/').reverse().join('')),
-            ),
-          )
+        onSave={async (item) => {
+          const registro = await registrarPesagem(propertyId, recordSlug, animal.id, {
+            data_pesagem: item.date,
+            peso_kg: String(item.weight),
+            observacao: item.note || null,
+          })
+          onWeighed(registro)
+          setReload((n) => n + 1)
           setWeightOpen(false)
           setToast('Pesagem registrada. O peso atual foi atualizado.')
         }}
@@ -869,14 +925,18 @@ function WeighingModal({
 }: {
   open: boolean
   onClose: () => void
-  onSave: (item: Weighing) => void
+  onSave: (item: Omit<Weighing, 'id'>) => Promise<void>
 }) {
   const [date, setDate] = useState(TODAY_ISO)
   const [weight, setWeight] = useState('')
   const [note, setNote] = useState('')
   const [submitted, setSubmitted] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [serverError, setServerError] = useState<string | null>(null)
   useEffect(() => {
     if (open) {
+      setSaving(false)
+      setServerError(null)
       setDate(TODAY_ISO)
       setWeight('')
       setNote('')
@@ -897,12 +957,22 @@ function WeighingModal({
       <form
         className="form-stack"
         noValidate
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
           setSubmitted(true)
           if (!(value > 0) || !date || date > TODAY_ISO) return
-          // TODO(integração): gravar a pesagem do animal.
-          onSave({ date: isoToBr(date), weight: value, note: note.trim() })
+          setSaving(true)
+          setServerError(null)
+          try {
+            await onSave({ date, weight: value, note: note.trim() })
+          } catch (erro) {
+            setServerError(
+              erro instanceof ApiError && [404, 409, 422].includes(erro.status)
+                ? erro.message
+                : 'Não foi possível registrar agora. Tente de novo em instantes.',
+            )
+            setSaving(false)
+          }
         }}
       >
         <Field
@@ -922,13 +992,18 @@ function WeighingModal({
           suffix={<span className="field-suffix">kg</span>}
           error={weightError}
         />
-        <Field label="Observação (opcional)" value={note} onChange={(e) => setNote(e.target.value)} />
+        <Field label="Observação (opcional)" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+        {serverError && (
+          <p className="field__error" role="alert">
+            {serverError}
+          </p>
+        )}
         <div className="modal__actions">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" icon={<TrendingUp />}>
-            Registrar pesagem
+          <Button type="submit" icon={<TrendingUp />} disabled={saving}>
+            {saving ? 'Registrando...' : 'Registrar pesagem'}
           </Button>
         </div>
       </form>

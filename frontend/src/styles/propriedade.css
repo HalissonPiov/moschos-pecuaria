@@ -56,34 +56,121 @@
 }
 .role-choices button { cursor: pointer; }
 
-/* ---- Detalhe do animal/lote: status e saldo alinhados no cabeçalho ----------- */
+/* ---- Detalhe do animal/lote: cartão principal ---------------------------------
+   Identificação e status à esquerda; edição e saldo de animais no canto direito; o botão
+   de mudar o status fica dentro do cartão, em destaque. ---- */
+.lot-hero {
+  gap: 26px 32px;
+  padding: 36px 40px;
+}
 .lot-hero__identity {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
 }
+.lot-hero .kind-badge {
+  font-size: 15px;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 14px;
+}
+.lot-hero .kind-badge svg {
+  width: 17px;
+}
 .lot-hero__identity h1 {
   line-height: 1;
-  margin: 14px 0 10px;
+  margin: 18px 0 14px;
+}
+.lot-hero__identity > p {
+  font-size: 17px;
+  gap: 8px 26px;
+}
+.lot-hero__identity > p svg {
+  width: 18px;
 }
 .lot-hero__status {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 20px;
+  gap: 16px 20px;
+  margin-top: 26px;
 }
-.lot-hero__status .balance-tag {
-  margin-top: 0;
-  padding: 9px 16px;
+.lot-hero .status-badge {
+  font-size: 15px;
+  min-height: 42px;
+  padding: 0 18px;
 }
-.lot-hero__status .balance-tag strong {
+.lot-hero .status-badge svg {
+  width: 17px;
+}
+.lot-hero .status-action {
+  align-items: flex-start;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.lot-hero .status-action .button {
+  font-size: 17px;
+  min-height: 52px;
+  padding: 0 26px;
+}
+.lot-hero .status-action small,
+.lot-hero .status-explainer {
+  color: rgba(255, 255, 255, 0.62);
+  font-size: 13px;
+  margin: 0;
+}
+.lot-hero__actions {
+  align-items: flex-end;
+  flex-direction: column;
+  gap: 24px;
+  justify-content: space-between;
+}
+.lot-hero__actions .balance-tag {
+  border-radius: 12px 28px 12px 28px;
+  gap: 16px;
+  margin: 0 0 0 auto;
+  padding: 18px 30px;
+}
+.lot-hero__actions .balance-tag strong {
+  font-size: 64px;
   line-height: 1;
 }
-.lot-hero__status .balance-tag span {
-  font-size: 12px;
+.lot-hero__actions .balance-tag span {
+  font-size: 17px;
   line-height: 1.35;
   white-space: nowrap;
+}
+.lot-hero .lot-numbers span {
+  font-size: 14px;
+}
+.lot-hero .lot-numbers small {
+  font-size: 13px;
+}
+.lot-hero .lot-numbers strong {
+  font-size: clamp(26px, 2.6vw, 42px);
+}
+@media (max-width: 760px) {
+  .lot-hero {
+    padding: 24px 20px;
+  }
+  .lot-hero__identity > p {
+    font-size: 15px;
+  }
+  .lot-hero__actions {
+    align-items: stretch;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .lot-hero__actions .balance-tag {
+    margin: 0;
+  }
+  .lot-hero__actions .balance-tag strong {
+    font-size: 48px;
+  }
+  .lot-hero__actions .balance-tag span {
+    font-size: 14px;
+  }
 }
 
 /* ---- Cadastro no rebanho: espaçamento entre os blocos da seção --------------- */

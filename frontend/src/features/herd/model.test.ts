@@ -92,6 +92,7 @@ describe("modelo do rebanho", () => {
       data_nascimento: null,
       nascimento_estimado: false,
       peso_inicial_kg: "320.00",
+      peso_atual_kg: "335.50",
       pasto_id: null,
       observacao: null,
       situacao: "baixado_morte",
@@ -103,7 +104,7 @@ describe("modelo do rebanho", () => {
       name: "",
       tag: "0471",
       sex: "Fêmea",
-      currentWeight: 320,
+      currentWeight: 335.5,
       situation: "Baixado (morte)",
     });
   });

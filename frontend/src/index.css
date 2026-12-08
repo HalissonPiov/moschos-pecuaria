@@ -4331,6 +4331,24 @@ button:disabled {
   grid-template-columns: repeat(4, 1fr);
   margin: 0 0 20px;
 }
+.record-review h3 {
+  border-top: 1px dashed var(--line);
+  font-size: 15px;
+  margin: 8px 0 12px;
+  padding-top: 18px;
+}
+.record-review dd {
+  overflow-wrap: anywhere;
+}
+.record-review .review-empty {
+  color: var(--muted);
+  font-weight: 400;
+}
+.review-animal > strong {
+  display: block;
+  font-size: 12px;
+  margin: 4px 0 2px;
+}
 .record-review dl div {
   border-right: 1px dashed var(--line);
   display: flex;
@@ -4350,18 +4368,6 @@ button:disabled {
 }
 .lot-numbers {
   grid-template-columns: repeat(4, 1fr);
-}
-.lot-status-row {
-  display: flex;
-  justify-content: flex-end;
-  margin: 13px 0 -4px;
-}
-.lot-status-row .status-action {
-  align-items: center;
-  border: 0;
-  flex-direction: row;
-  margin: 0;
-  padding: 0;
 }
 .free-characteristics,
 .record-documents {
@@ -4602,8 +4608,25 @@ button:disabled {
   display: grid;
   font-size: 10px;
   gap: 9px;
-  grid-template-columns: 90px 65px 1fr;
+  grid-template-columns: 90px 65px 1fr auto;
   min-height: 46px;
+}
+.weighing-remove {
+  background: none;
+  border: 0;
+  color: var(--muted);
+  cursor: pointer;
+  display: grid;
+  min-height: 32px;
+  min-width: 32px;
+  place-items: center;
+}
+.weighing-remove svg {
+  height: 16px;
+  width: 16px;
+}
+.weighing-remove:hover {
+  color: var(--danger, #b3261e);
 }
 .weighing-list time,
 .weighing-list span {
@@ -5039,6 +5062,10 @@ button:disabled {
   color: var(--green-dark);
   height: 37px;
   width: 37px;
+}
+.type-choices button > svg.herd-icon {
+  height: 37px;
+  width: 74px;
 }
 .type-choices button span {
   display: flex;
@@ -10386,14 +10413,6 @@ button:disabled {
   .record-review dl div {
     border-bottom: 1px dashed var(--line);
     border-right: 0;
-  }
-  .lot-status-row {
-    justify-content: stretch;
-  }
-  .lot-status-row .status-action {
-    align-items: stretch;
-    flex-direction: column;
-    width: 100%;
   }
   .animals-heading {
     align-items: stretch;

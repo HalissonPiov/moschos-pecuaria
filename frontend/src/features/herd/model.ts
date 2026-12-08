@@ -145,9 +145,10 @@ export function paraLivestockRecord(
   }
 }
 
-/** Animal da API no formato da aba Animais. O peso atual é o inicial até haver pesagens (C1). */
+/** Animal da API no formato da aba Animais. O peso atual é o da última pesagem (C1) ou o inicial. */
 export function paraLotAnimal(animal: AnimalApi, pastos: PastoApi[] = []): LotAnimal {
   const peso = animal.peso_inicial_kg === null ? null : Number(animal.peso_inicial_kg)
+  const atual = animal.peso_atual_kg === null ? peso : Number(animal.peso_atual_kg)
   return {
     id: animal.id,
     order: `#${String(animal.ordem).padStart(2, '0')}`,
@@ -161,7 +162,7 @@ export function paraLotAnimal(animal: AnimalApi, pastos: PastoApi[] = []): LotAn
     pasture: pastos.find((pasto) => pasto.id === animal.pasto_id)?.nome ?? '',
     pastureId: animal.pasto_id,
     initialWeight: peso,
-    currentWeight: peso,
+    currentWeight: atual,
     note: animal.observacao ?? '',
     situation: rotuloSituacao[animal.situacao],
   }

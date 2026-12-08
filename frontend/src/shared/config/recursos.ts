@@ -29,7 +29,7 @@ export const recursos = {
   simuladorDeVenda: true, // A10
   ofertasDeCompradores: false, // C2
   gestaoDeMembros: false, // A5: membros, convites, inativar propriedade e alterar titular
-  pesagens: false, // C1
+  pesagens: true, // C1
   relatorios: false, // C3
   recuperacaoDeSenha: true, // C4
   cadastrosDaPropriedade: false, // categorias (5), pastos (A3), fornecedores e compradores

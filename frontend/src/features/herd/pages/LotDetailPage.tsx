@@ -22,11 +22,8 @@ import {
   FileSpreadsheet,
   FileText,
   LockKeyhole,
-  MoreHorizontal,
   Power,
-  RotateCcw,
   Scale,
-  Trash2,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react'
@@ -58,7 +55,7 @@ import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
 import { History, useHistorico, type HistoryEvent } from '@/features/herd/components/LotHistory'
 import LotCorrections from '@/features/herd/components/LotCorrections'
-import { alterarAtivo, alterarSituacao, excluirRegistro, type RegistroDetalhe } from '@/features/herd/api'
+import { alterarAtivo, alterarSituacao, type RegistroDetalhe } from '@/features/herd/api'
 import { usePastos, useRegistro } from '@/features/herd/hooks'
 import { listarCustos } from '@/features/costs/api'
 import { listarVendas } from '@/features/sales/api'
@@ -164,13 +161,10 @@ function LotDetail({
   const pastos = cargaPastos.estado === 'pronto' ? cargaPastos.dados : []
   const [params, setParams] = useSearchParams()
   const [helpOpen, setHelpOpen] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [dangerOpen, setDangerOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(() => {
     const saved = params.get('salvo')
     return saved && saved in savedMessages ? savedMessages[saved](registro) : null
   })
-  const menuRef = useRef<HTMLDivElement>(null)
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({})
 
   useEffect(() => {
@@ -181,29 +175,11 @@ function LotDetail({
     setParams(updated, { replace: true })
   }, [params, setParams])
 
-  useEffect(() => {
-    if (!menuOpen) return
-    function close(event: MouseEvent | globalThis.KeyboardEvent) {
-      if (event instanceof globalThis.KeyboardEvent) {
-        if (event.key === 'Escape') setMenuOpen(false)
-        return
-      }
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    document.addEventListener('mousedown', close)
-    document.addEventListener('keydown', close)
-    return () => {
-      document.removeEventListener('mousedown', close)
-      document.removeEventListener('keydown', close)
-    }
-  }, [menuOpen])
-
   const individual = record.kind === 'Individual'
   const noun = individual ? 'animal' : 'lote'
   const tabs = allTabs.filter(([key]) => tabOn(key) && !(individual && key === 'animais'))
   const requested = params.get('aba') || 'geral'
   const tab = tabs.some(([key]) => key === requested) ? requested : 'geral'
-  const linked = registro.tem_vinculos
   const historico = useHistorico(propertyId, registro, recursoLigado('movimentacoes'))
   const eventos = historico.estado === 'pronto' ? historico.eventos : []
   const canSell = record.balance > 0 && !record.inactive && !record.locked
@@ -250,29 +226,11 @@ function LotDetail({
   }
 
   async function reactivate() {
-    setMenuOpen(false)
     try {
       onChange(await alterarAtivo(propertyId, registro.id, true))
       setToast(`${record.name} reativado.`)
     } catch {
       setToast(`Não foi possível reativar ${record.name}. Tente de novo.`)
-    }
-  }
-
-  async function confirmDanger() {
-    try {
-      if (linked) await alterarAtivo(propertyId, registro.id, false)
-      else await excluirRegistro(propertyId, registro.id)
-      navigate(`${base}/rebanho`, {
-        state: { aviso: linked ? `${record.name} inativado.` : `${record.name} excluído.` },
-      })
-    } catch (erro) {
-      setDangerOpen(false)
-      setToast(
-        erro instanceof ApiError && erro.status === 409
-          ? erro.message
-          : `Não foi possível ${linked ? 'inativar' : 'excluir'} agora. Tente de novo.`,
-      )
     }
   }
 
@@ -324,14 +282,11 @@ function LotDetail({
             </p>
             <div className="lot-hero__status">
               <StatusBadge status={record.status} />
-              <div className="balance-tag">
-                <strong>{record.balance}</strong>
-                <span>
-                  de {record.original} {record.original === 1 ? 'animal' : 'animais'}
-                  <br />
-                  no saldo
-                </span>
-              </div>
+              {record.inactive ? (
+                <p className="status-explainer">Reative o {noun} para mudar o status.</p>
+              ) : (
+                <StatusAction status={record.status} kind={record.kind} onChange={changeStatus} prominent />
+              )}
             </div>
           </div>
           <div className="lot-hero__actions">
@@ -344,48 +299,13 @@ function LotDetail({
                 Editar {noun}
               </Button>
             )}
-            <div className="rb-menu" ref={menuRef}>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Mais opções"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen(!menuOpen)}
-              >
-                <MoreHorizontal aria-hidden="true" />
-              </button>
-              {menuOpen && (
-                <div className="rb-menu__list" role="menu">
-                  {!record.locked && !record.inactive && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => navigate(`${base}/rebanho/${record.slug}/editar`)}
-                    >
-                      <Edit3 aria-hidden="true" /> Editar {noun}
-                    </button>
-                  )}
-                  {record.inactive ? (
-                    <button type="button" role="menuitem" onClick={reactivate}>
-                      <RotateCcw aria-hidden="true" /> Reativar
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={linked ? '' : 'rb-danger-link'}
-                      onClick={() => {
-                        setMenuOpen(false)
-                        setDangerOpen(true)
-                      }}
-                    >
-                      {linked ? <Power aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-                      {linked ? `Inativar ${noun}` : `Excluir ${noun}`}
-                    </button>
-                  )}
-                </div>
-              )}
+            <div className="balance-tag">
+              <strong>{record.balance}</strong>
+              <span>
+                de {record.original} {record.original === 1 ? 'animal' : 'animais'}
+                <br />
+                no saldo
+              </span>
             </div>
           </div>
           <div className="lot-numbers">
@@ -436,13 +356,6 @@ function LotDetail({
             />
           </div>
         </header>
-        <div className="lot-status-row">
-          {record.inactive ? (
-            <p className="status-explainer">Reative o {noun} para mudar o status.</p>
-          ) : (
-            <StatusAction status={record.status} kind={record.kind} onChange={changeStatus} />
-          )}
-        </div>
         {quote &&
           (record.balance > 0 ? (
             <QuoteComparison
@@ -569,25 +482,6 @@ function LotDetail({
 
       <Modal open={helpOpen} onClose={() => setHelpOpen(false)} title="Como calculamos">
         <CalculationContent />
-      </Modal>
-      <Modal
-        open={dangerOpen}
-        onClose={() => setDangerOpen(false)}
-        title={linked ? `Inativar ${record.name}?` : `Excluir ${record.name}?`}
-      >
-        <p className="modal-copy">
-          {linked
-            ? `O ${noun} sai das listas de escolha, mas animais, custos, vendas e movimentações são preservados. Você pode reativá-lo com “Mostrar inativos” no Rebanho.`
-            : `O ${noun} não tem custos, vendas nem movimentações e será removido com os animais dele. Esta ação não pode ser desfeita.`}
-        </p>
-        <div className="modal__actions">
-          <Button variant="ghost" onClick={() => setDangerOpen(false)}>
-            Cancelar
-          </Button>
-          <Button variant="danger" icon={linked ? <Power /> : <Trash2 />} onClick={confirmDanger}>
-            {linked ? `Inativar ${noun}` : `Excluir ${noun}`}
-          </Button>
-        </div>
       </Modal>
       <Toast message={toast} onClose={() => setToast(null)} />
     </AppShell>

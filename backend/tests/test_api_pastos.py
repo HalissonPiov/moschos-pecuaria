@@ -378,3 +378,49 @@ def test_registro_lista_os_pastos_dos_animais_em_estoque(
     assert detalhe["pastos"] == ["Mata", "Serra"]
     assert lista[0]["pastos"] == ["Mata", "Serra"]
     assert all(a["pasto_id"] in (mata["id"], serra["id"]) for a in detalhe["animais"])
+
+
+def _animal_avulso(pasto_id: int | None) -> dict:
+    return {
+        "identificacao": "Boi 048",
+        "modo_registro": "individual",
+        "quantidade": 1,
+        "data_formacao": "2026-10-01",
+        "origem": "aquisicao",
+        "custo_aquisicao": "5000.00",
+        "animal": {"nome": "Mimoso", "pasto_id": pasto_id},
+    }
+
+
+def test_animal_avulso_e_criado_ja_no_pasto_escolhido(
+    api: TestClient, fazenda: tuple[dict[str, str], str]
+) -> None:
+    cabecalho, base = fazenda
+    pasto = criar_pasto(api, fazenda)
+
+    resposta = api.post(f"{base}/records", json=_animal_avulso(pasto["id"]), headers=cabecalho)
+
+    assert resposta.status_code == 201, resposta.text
+    assert resposta.json()["animais"][0]["pasto_id"] == pasto["id"]
+    assert resposta.json()["pastos"] == ["Pasto 1"]
+
+
+def test_animal_avulso_recusa_pasto_inativo_ou_de_outra_propriedade(
+    api: TestClient, fazenda: tuple[dict[str, str], str]
+) -> None:
+    cabecalho, base = fazenda
+    inativo = criar_pasto(api, fazenda)
+    assert (
+        api.put(
+            f"{base}/pastures/{inativo['id']}/ativo", json={"ativo": False}, headers=cabecalho
+        ).status_code
+        == 200
+    )
+    ana = entrar(api, "ana@exemplo.com")
+    alheia = f"/properties/{cadastrar(api, ana)['id']}"
+    pasto_alheio = api.post(f"{alheia}/pastures", json={"nome": "Dela"}, headers=ana).json()
+
+    for pasto_id in (inativo["id"], pasto_alheio["id"]):
+        resposta = api.post(f"{base}/records", json=_animal_avulso(pasto_id), headers=cabecalho)
+        assert resposta.status_code == 422
+        assert resposta.json()["campo"] == "pasto_id"

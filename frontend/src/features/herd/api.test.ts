@@ -12,6 +12,9 @@ const {
   editarPasto,
   editarRegistro,
   excluirPasto,
+  excluirPesagem,
+  listarPesagens,
+  registrarPesagem,
   listarPastos,
   excluirRegistro,
   listarRegistros,
@@ -157,5 +160,30 @@ describe("adaptador do rebanho: animais, características e pastos (A3)", () => 
       corpo: { ativo: false },
     });
     expect(chamada(fetchMock, 4)).toMatchObject({ url: "/properties/12/pastures/3", metodo: "DELETE" });
+  });
+});
+
+describe("adaptador do rebanho: pesagens do animal (C1)", () => {
+  it("lista com GET, registra com POST e exclui com DELETE", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json(daApi));
+
+    await listarPesagens("12", "7", 31);
+    const nova = { data_pesagem: "2026-11-05", peso_kg: "472.5", observacao: null };
+    await registrarPesagem("12", "7", 31, nova);
+    await excluirPesagem("12", "7", 31, 9);
+
+    expect(chamada(fetchMock, 0)).toMatchObject({
+      url: "/properties/12/records/7/animals/31/weighings",
+      metodo: "GET",
+    });
+    expect(chamada(fetchMock, 1)).toMatchObject({
+      url: "/properties/12/records/7/animals/31/weighings",
+      metodo: "POST",
+      corpo: nova,
+    });
+    expect(chamada(fetchMock, 2)).toMatchObject({
+      url: "/properties/12/records/7/animals/31/weighings/9",
+      metodo: "DELETE",
+    });
   });
 });

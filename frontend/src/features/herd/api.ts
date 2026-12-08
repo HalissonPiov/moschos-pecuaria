@@ -5,9 +5,11 @@ import type {
   DadosDoRegistroApi,
   MovimentacaoApi,
   NovaBaixaApi,
+  NovaPesagemApi,
   NovaEntradaApi,
   NovoRegistroApi,
   PastoApi,
+  PesagemApi,
   RegistroApi,
   RegistroDetalheApi,
   SituacaoProducao,
@@ -117,6 +119,48 @@ export async function editarAnimaisEmMassa(
       method: "PATCH",
       body: dados,
     }),
+  );
+}
+
+// Pesagens do animal (RF08) ---------------------------------------------------------------
+
+const caminhoPesagens = (propriedadeId: string, registroId: string, animalId: number, resto = "") =>
+  `${caminho(propriedadeId, registroId)}/animals/${animalId}/weighings${resto}`;
+
+export function listarPesagens(
+  propriedadeId: string,
+  registroId: string,
+  animalId: number,
+): Promise<PesagemApi[]> {
+  return apiClient<PesagemApi[]>(caminhoPesagens(propriedadeId, registroId, animalId));
+}
+
+/** Devolve o registro com o peso atual e as arrobas do saldo recalculados. */
+export async function registrarPesagem(
+  propriedadeId: string,
+  registroId: string,
+  animalId: number,
+  dados: NovaPesagemApi,
+): Promise<RegistroDetalhe> {
+  return doApi(
+    await apiClient<RegistroDetalheApi>(caminhoPesagens(propriedadeId, registroId, animalId), {
+      method: "POST",
+      body: dados,
+    }),
+  );
+}
+
+export async function excluirPesagem(
+  propriedadeId: string,
+  registroId: string,
+  animalId: number,
+  pesagemId: number,
+): Promise<RegistroDetalhe> {
+  return doApi(
+    await apiClient<RegistroDetalheApi>(
+      caminhoPesagens(propriedadeId, registroId, animalId, `/${pesagemId}`),
+      { method: "DELETE" },
+    ),
   );
 }
 

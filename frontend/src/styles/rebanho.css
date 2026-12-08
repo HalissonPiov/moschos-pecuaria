@@ -583,12 +583,6 @@
   }
 }
 
-/* ---- Pacote 4: sem os números de custo (ocultos até o pacote 5), os botões do topo
-   não podem esticar até a altura do bloco de identificação. ---- */
-.lot-hero__actions {
-  align-items: flex-start;
-}
-
 /* Com os painéis de custos, cotação e atividade ocultos, o resumo ocupa a linha toda. */
 .overview-grid > .detail-panel:only-child {
   grid-column: 1 / -1;
@@ -666,4 +660,76 @@
 /* Barra fixa do lote: rótulos dos botões numa linha só. */
 .lot-fixed-actions .button {
   white-space: nowrap;
+}
+
+/* ---- Baixa e entrada de animais: seletor e avisos no tamanho do restante da interface ---- */
+.exit-selector > div {
+  padding: 16px 12px 12px;
+}
+.exit-selector > div strong {
+  font-size: 18px;
+}
+.exit-selector > div span {
+  font-size: 14px;
+}
+.selection-ok svg {
+  height: 18px;
+  width: 18px;
+}
+.exit-selector label {
+  gap: 14px;
+  grid-template-columns: 26px 1fr 22px;
+  min-height: 64px;
+  padding: 10px 12px;
+}
+.exit-selector label input,
+.exit-selector input {
+  height: 24px;
+  width: 24px;
+}
+.exit-selector label span {
+  font-size: 16px;
+  gap: 4px;
+}
+.exit-selector label strong {
+  font-size: 16px;
+}
+.exit-selector label small,
+.exit-selector small {
+  font-size: 14px;
+}
+.exit-selector label > svg {
+  height: 22px;
+  width: 22px;
+}
+.automatic-selection {
+  gap: 14px;
+  padding: 18px;
+}
+.automatic-selection p {
+  gap: 6px;
+}
+.automatic-selection strong {
+  font-size: 16px;
+}
+.automatic-selection span,
+.automatic-selection small {
+  font-size: 14px;
+}
+.automatic-selection svg {
+  height: 22px;
+  width: 22px;
+}
+
+.modal .textarea-field > span {
+  font-size: 14px;
+}
+.modal .help-note {
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 16px;
+}
+.movement-cost-note {
+  font-size: 13px;
+  line-height: 1.5;
 }

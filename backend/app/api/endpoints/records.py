@@ -14,6 +14,8 @@ from app.api.schemas.records import (
     DadosDoAnimalIn,
     DadosDoRegistroIn,
     NovoRegistroIn,
+    PesagemIn,
+    PesagemOut,
     RegistroDetalheOut,
     RegistroOut,
     SituacaoIn,
@@ -34,6 +36,12 @@ from app.application.herd.casos_de_uso import (
     excluir_registro,
     listar_registros,
     obter_registro,
+)
+from app.application.herd.pesagens import (
+    DadosDaPesagem,
+    excluir_pesagem,
+    listar_pesagens,
+    registrar_pesagem,
 )
 from app.application.market.casos_de_uso import cotacao_de_referencia
 from app.core.datas import hoje
@@ -66,6 +74,7 @@ def _animal(dados: DadosDoAnimalIn | None) -> DadosDoAnimal:
         cor=_vazio_vira_nulo(dados.cor),
         data_nascimento=dados.data_nascimento,
         nascimento_estimado=dados.nascimento_estimado and dados.data_nascimento is not None,
+        pasto_id=dados.pasto_id,
         observacao=_vazio_vira_nulo(dados.observacao),
     )
 
@@ -186,6 +195,67 @@ def update_animal(
     return RegistroDetalheOut.com_animais(
         executar(
             lambda: editar_animal(db, membro.propriedade.id, record_id, animal_id, novos, hoje())
+        ),
+        _cotacao(db, membro),
+    )
+
+
+@router.get(
+    "/{record_id}/animals/{animal_id}/weighings",
+    summary="Lista as pesagens de um animal (RF08)",
+)
+def list_weighings(
+    record_id: RegistroId,
+    animal_id: Annotated[int, Path(gt=0)],
+    membro: CurrentMembership,
+    db: DbSession,
+) -> list[PesagemOut]:
+    pesagens = executar(lambda: listar_pesagens(db, membro.propriedade.id, record_id, animal_id))
+    return [
+        PesagemOut(id=p.id, data_pesagem=p.data_pesagem, peso_kg=p.peso_kg, observacao=p.observacao)
+        for p in pesagens
+    ]
+
+
+@router.post(
+    "/{record_id}/animals/{animal_id}/weighings",
+    status_code=status.HTTP_201_CREATED,
+    summary="Registra uma pesagem do animal (RF08)",
+)
+def create_weighing(
+    record_id: RegistroId,
+    animal_id: Annotated[int, Path(gt=0)],
+    dados: PesagemIn,
+    membro: CurrentMembership,
+    db: DbSession,
+) -> RegistroDetalheOut:
+    nova = DadosDaPesagem(
+        data_pesagem=dados.data_pesagem,
+        peso_kg=dados.peso_kg,
+        observacao=_vazio_vira_nulo(dados.observacao),
+    )
+    return RegistroDetalheOut.com_animais(
+        executar(
+            lambda: registrar_pesagem(db, membro.propriedade.id, record_id, animal_id, nova, hoje())
+        ),
+        _cotacao(db, membro),
+    )
+
+
+@router.delete(
+    "/{record_id}/animals/{animal_id}/weighings/{weighing_id}",
+    summary="Exclui uma pesagem do animal (RF08)",
+)
+def delete_weighing(
+    record_id: RegistroId,
+    animal_id: Annotated[int, Path(gt=0)],
+    weighing_id: Annotated[int, Path(gt=0)],
+    membro: CurrentMembership,
+    db: DbSession,
+) -> RegistroDetalheOut:
+    return RegistroDetalheOut.com_animais(
+        executar(
+            lambda: excluir_pesagem(db, membro.propriedade.id, record_id, animal_id, weighing_id)
         ),
         _cotacao(db, membro),
     )
