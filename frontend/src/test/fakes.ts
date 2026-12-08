@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
 import type {
   AnimalApi,
+  MovimentacaoApi,
   CategoriaApi,
   PastoApi,
   CompraApi,
@@ -25,6 +26,8 @@ import type {
   NovaPropriedadeApi,
   NovaSimulacaoApi,
   NovaVendaApi,
+  NovaBaixaApi,
+  NovaEntradaApi,
   SimulacaoApi,
   VendaApi,
   CotacaoApi,
@@ -241,6 +244,7 @@ export function demoParaRegistro(record: LivestockRecord): RegistroDetalhe {
     criado_em: "2026-01-01T12:00:00Z",
     custo_acumulado: record.accumulatedCost.toFixed(2),
     custo_alocado: record.allocatedCost.toFixed(2),
+    perda_por_mortes: (record.deathLoss ?? 0).toFixed(2),
     custo_por_cabeca: record.balance > 0 ? record.costPerHead.toFixed(2) : null,
     ...indicadoresDemo(record),
     observacao: record.notes || null,
@@ -258,6 +262,23 @@ function registroDemo(propriedadeId: string, registroId: string) {
     throw new ApiError("Lote ou animal não encontrado.", 404);
   }
   return demoParaRegistro(record);
+}
+
+/** Baixas de exemplo do registro, como a API as devolve. */
+export function movimentacoesDemo(record: LivestockRecord): MovimentacaoApi[] {
+  return record.writeOffs.map((baixa, indice) => ({
+    id: indice + 1,
+    tipo: baixa.type === "Morte" ? "baixa_morte" : "baixa_descarte",
+    data_movimentacao: baixa.date.split("/").reverse().join("-"),
+    quantidade: baixa.heads,
+    custo_aquisicao: "0.00",
+    custo_perdido: baixa.type === "Morte" ? "150.00" : "0.00",
+    observacao: null,
+    estornada_em: null,
+    autor: "Ana Batista",
+    animais: [],
+    criado_em: "2026-01-01T12:00:00Z",
+  }));
 }
 
 export function fakeHerdApi() {
@@ -289,6 +310,7 @@ export function fakeHerdApi() {
         criado_em: "2026-11-20T12:00:00Z",
         custo_acumulado: dados.custo_aquisicao,
         custo_alocado: "0.00",
+        perda_por_mortes: "0.00",
         custo_por_cabeca: (Number(dados.custo_aquisicao) / dados.quantidade).toFixed(2),
         receita: "0.00",
         margem_bruta: null,
@@ -330,6 +352,45 @@ export function fakeHerdApi() {
     editarAnimaisEmMassa: vi.fn(async (propriedadeId: string, registroId: string) =>
       registroDemo(propriedadeId, registroId),
     ),
+    listarMovimentacoes: vi.fn(async (propriedadeId: string, registroId: string) => {
+      registroDemo(propriedadeId, registroId);
+      return movimentacoesDemo(getRecord(registroId)!);
+    }),
+    registrarEntrada: vi.fn(
+      async (_p: string, _r: string, dados: NovaEntradaApi): Promise<MovimentacaoApi> => ({
+        id: 900,
+        tipo: "entrada",
+        data_movimentacao: dados.data_movimentacao,
+        quantidade: dados.quantidade,
+        custo_aquisicao: dados.custo_aquisicao,
+        custo_perdido: "0.00",
+        observacao: dados.observacao,
+        estornada_em: null,
+        autor: "João Batista",
+        animais: [],
+        criado_em: "2026-11-20T12:00:00Z",
+      }),
+    ),
+    registrarBaixa: vi.fn(
+      async (_p: string, _r: string, dados: NovaBaixaApi): Promise<MovimentacaoApi> => ({
+        id: 901,
+        tipo: dados.tipo === "morte" ? "baixa_morte" : "baixa_descarte",
+        data_movimentacao: dados.data_movimentacao,
+        quantidade: dados.quantidade,
+        custo_aquisicao: "0.00",
+        custo_perdido: dados.tipo === "morte" ? "150.00" : "0.00",
+        observacao: dados.observacao,
+        estornada_em: null,
+        autor: "João Batista",
+        animais: [],
+        criado_em: "2026-11-20T12:00:00Z",
+      }),
+    ),
+    estornarMovimentacao: vi.fn(async (_p: string, _r: string, id: number): Promise<MovimentacaoApi> => ({
+      ...movimentacoesDemo(getRecord("lote-descarte-22")!)[0],
+      id,
+      estornada_em: "2026-11-20T12:00:00Z",
+    })),
     listarPastos: vi.fn(async (): Promise<PastoApi[]> => pastosDemo.map((pasto) => ({ ...pasto }))),
     criarPasto: vi.fn(
       async (_p: string, dados: { nome: string; area_hectares: string | null }): Promise<PastoApi> => ({

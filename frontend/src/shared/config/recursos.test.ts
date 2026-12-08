@@ -10,6 +10,7 @@ describe("recursos da v1.0 (risco R13)", () => {
     expect(ligados).toEqual([
       "pastos",
       "edicaoDosAnimais",
+      "movimentacoes",
       "custosPrevistos",
       "recorrencia",
       "projecaoDeSaidas",

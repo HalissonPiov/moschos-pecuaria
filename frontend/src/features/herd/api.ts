@@ -3,6 +3,9 @@ import type {
   AnimaisEmMassaApi,
   DadosDoAnimalEditadoApi,
   DadosDoRegistroApi,
+  MovimentacaoApi,
+  NovaBaixaApi,
+  NovaEntradaApi,
   NovoRegistroApi,
   PastoApi,
   RegistroApi,
@@ -114,6 +117,51 @@ export async function editarAnimaisEmMassa(
       method: "PATCH",
       body: dados,
     }),
+  );
+}
+
+// Movimentações: entradas e baixas (RF07) ------------------------------------------------
+
+const caminhoMovimentacoes = (propriedadeId: string, registroId: string, resto = "") =>
+  `${caminho(propriedadeId, registroId)}/movements${resto}`;
+
+export function listarMovimentacoes(
+  propriedadeId: string,
+  registroId: string,
+): Promise<MovimentacaoApi[]> {
+  return apiClient<MovimentacaoApi[]>(caminhoMovimentacoes(propriedadeId, registroId));
+}
+
+export function registrarEntrada(
+  propriedadeId: string,
+  registroId: string,
+  dados: NovaEntradaApi,
+): Promise<MovimentacaoApi> {
+  return apiClient<MovimentacaoApi>(caminhoMovimentacoes(propriedadeId, registroId, "/entries"), {
+    method: "POST",
+    body: dados,
+  });
+}
+
+export function registrarBaixa(
+  propriedadeId: string,
+  registroId: string,
+  dados: NovaBaixaApi,
+): Promise<MovimentacaoApi> {
+  return apiClient<MovimentacaoApi>(caminhoMovimentacoes(propriedadeId, registroId, "/write-offs"), {
+    method: "POST",
+    body: dados,
+  });
+}
+
+export function estornarMovimentacao(
+  propriedadeId: string,
+  registroId: string,
+  movimentacaoId: number,
+): Promise<MovimentacaoApi> {
+  return apiClient<MovimentacaoApi>(
+    caminhoMovimentacoes(propriedadeId, registroId, `/${movimentacaoId}/estorno`),
+    { method: "POST" },
   );
 }
 

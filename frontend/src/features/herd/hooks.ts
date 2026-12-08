@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '@/shared/api/client'
-import type { PastoApi } from '@/shared/api/contracts'
+import type { MovimentacaoApi, PastoApi } from '@/shared/api/contracts'
 import {
+  listarMovimentacoes,
   listarPastos,
   listarRegistros,
   obterRegistro,
@@ -67,4 +68,11 @@ export function useRegistro(propriedadeId: string, registroId: string | undefine
 /** RF06: pastos da propriedade, com `definir` para trocar a lista depois de uma alteração. */
 export function usePastos(propriedadeId: string) {
   return useCarga<PastoApi[]>(propriedadeId, () => listarPastos(propriedadeId))
+}
+
+/** RF07: entradas e baixas do registro. */
+export function useMovimentacoes(propriedadeId: string, registroId: string) {
+  return useCarga<MovimentacaoApi[]>(`${propriedadeId}/${registroId}/movimentacoes`, () =>
+    listarMovimentacoes(propriedadeId, registroId),
+  )
 }

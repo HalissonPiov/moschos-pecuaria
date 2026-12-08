@@ -108,6 +108,8 @@ export type RegistroApi = {
   custo_acumulado: string;
   /** Custo que saiu com as vendas não estornadas (RN17). */
   custo_alocado: string;
+  /** RF07: custo das cabeças que morreram (baixas por morte não estornadas). */
+  perda_por_mortes: string;
   /** Custo do saldo ÷ cabeças no saldo; null sem saldo. */
   custo_por_cabeca: string | null;
   /** Soma das receitas das vendas não estornadas (RN19). */
@@ -156,6 +158,43 @@ export type RegistroDetalheApi = RegistroApi & {
   aquisicao: string;
   /** RF18: custos que entram no acumulado, por categoria, sem a aquisição. */
   custos_por_categoria: CustoPorCategoriaApi[];
+};
+
+// Movimentações: entradas e baixas (RF07, RN03, RN34) -------------------------------------
+
+export type TipoMovimentacaoApi = "entrada" | "baixa_morte" | "baixa_descarte";
+
+export type MovimentacaoApi = {
+  id: number;
+  tipo: TipoMovimentacaoApi;
+  data_movimentacao: string;
+  quantidade: number;
+  /** Só na entrada. */
+  custo_aquisicao: string;
+  /** Só na baixa por morte: o custo que ficou perdido. */
+  custo_perdido: string;
+  observacao: string | null;
+  estornada_em: string | null;
+  autor: string | null;
+  /** Ordem no registro dos animais ligados (vazio na baixa estornada). */
+  animais: number[];
+  criado_em: string;
+};
+
+export type NovaEntradaApi = {
+  data_movimentacao: string;
+  quantidade: number;
+  custo_aquisicao: string;
+  observacao: string | null;
+};
+
+export type NovaBaixaApi = {
+  tipo: "morte" | "descarte";
+  data_movimentacao: string;
+  quantidade: number;
+  /** RN32: ids dos animais, quando o lote tem dados individuais e a baixa é parcial. */
+  animais: number[] | null;
+  observacao: string | null;
 };
 
 export type DadosDoAnimalApi = {

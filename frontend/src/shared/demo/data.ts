@@ -338,6 +338,8 @@ export type LivestockRecord = {
   allocatedCost: number
   /** Custo ainda não alocado (custo do saldo). */
   balanceCost: number
+  /** RF07: custo perdido nas baixas por morte (ausente nos dados de exemplo). */
+  deathLoss?: number
   /** Custo do saldo ÷ cabeças no saldo (0 sem saldo). Para Recria 23 mantém o último valor. */
   costPerHead: number
   /** Peso médio atual (kg) dos animais no saldo; null sem saldo. */

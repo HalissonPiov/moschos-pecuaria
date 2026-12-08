@@ -112,6 +112,7 @@ export function paraLivestockRecord(
     acquisitionCost: aquisicao,
     accumulatedCost: acumulado,
     allocatedCost: alocado,
+    deathLoss: Number(registro.perda_por_mortes ?? 0),
     balanceCost: acumulado - alocado,
     costPerHead: registro.custo_por_cabeca === null ? 0 : Number(registro.custo_por_cabeca),
     avgWeightKg: registro.peso_medio_kg === null ? null : Number(registro.peso_medio_kg),
