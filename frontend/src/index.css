@@ -2106,17 +2106,17 @@ button:disabled {
   border-radius: 50%;
   display: flex;
   flex: 0 0 auto;
-  height: 172px;
+  height: var(--donut-size, 172px);
   justify-content: center;
-  width: 172px;
+  width: var(--donut-size, 172px);
 }
 .donut::before {
   background: var(--paper);
   border-radius: 50%;
   content: '';
-  height: 112px;
+  height: var(--donut-inner, 112px);
   position: absolute;
-  width: 112px;
+  width: var(--donut-inner, 112px);
 }
 .donut > div {
   display: flex;
