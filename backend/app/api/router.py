@@ -10,6 +10,7 @@ from app.api.endpoints.movements import router as movements_router
 from app.api.endpoints.pastures import router as pastures_router
 from app.api.endpoints.properties import router as properties_router
 from app.api.endpoints.records import router as records_router
+from app.api.endpoints.reports import router as reports_router
 from app.api.endpoints.sales import router as sales_router
 
 api_router = APIRouter()
@@ -24,3 +25,4 @@ api_router.include_router(invoices_router, tags=["invoices"])
 api_router.include_router(sales_router, tags=["sales"])
 api_router.include_router(market_router, tags=["market"])
 api_router.include_router(dashboard_router, tags=["dashboard"])
+api_router.include_router(reports_router, tags=["reports"])
