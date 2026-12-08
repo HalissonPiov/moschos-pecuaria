@@ -218,6 +218,8 @@ class AnimalDoRegistro:
     animal: Animal
     ordem: int
     situacao: SituacaoAnimal
+    peso_atual_kg: Decimal | None = None
+    """A última pesagem (C1) ou o peso inicial (RN24)."""
 
 
 class RegistroRepository:
@@ -338,13 +340,18 @@ class RegistroRepository:
             else_=literal(SituacaoAnimal.EM_ESTOQUE.value),
         )
         linhas = self.session.execute(
-            select(Animal, situacao.label("situacao"))
+            select(Animal, situacao.label("situacao"), _peso_atual.label("peso_atual"))
             .outerjoin(MovimentacaoEstoque, MovimentacaoEstoque.id == Animal.movimentacao_baixa_id)
             .where(Animal.registro_estoque_id == registro_id)
             .order_by(Animal.id)
         ).all()
         return [
-            AnimalDoRegistro(animal=linha[0], ordem=indice, situacao=SituacaoAnimal(linha.situacao))
+            AnimalDoRegistro(
+                animal=linha[0],
+                ordem=indice,
+                situacao=SituacaoAnimal(linha.situacao),
+                peso_atual_kg=linha.peso_atual,
+            )
             for indice, linha in enumerate(linhas, start=1)
         ]
 

@@ -54,6 +54,21 @@ class AnimalIn(BaseModel):
     observacao: Annotated[str, _opcional(1000)] | None = None
 
 
+class PesagemIn(BaseModel):
+    """RF08: uma pesagem do animal."""
+
+    data_pesagem: date
+    peso_kg: Peso
+    observacao: Annotated[str, _opcional(200)] | None = None
+
+
+class PesagemOut(BaseModel):
+    id: int
+    data_pesagem: date
+    peso_kg: Decimal
+    observacao: str | None
+
+
 class AnimaisEmMassaIn(BaseModel):
     """RF06: preenche vários animais de uma vez. Só os campos enviados mudam; nome e brinco
     são de cada animal e não entram aqui."""
@@ -203,6 +218,7 @@ class AnimalOut(BaseModel):
     data_nascimento: date | None
     nascimento_estimado: bool
     peso_inicial_kg: Decimal | None
+    peso_atual_kg: Decimal | None = Field(description="Última pesagem ou, sem ela, o peso inicial.")
     pasto_id: int | None
     observacao: str | None
     situacao: SituacaoAnimal
@@ -221,6 +237,7 @@ class AnimalOut(BaseModel):
             data_nascimento=a.data_nascimento,
             nascimento_estimado=a.nascimento_estimado,
             peso_inicial_kg=a.peso_inicial_kg,
+            peso_atual_kg=item.peso_atual_kg,
             pasto_id=a.pasto_id,
             observacao=a.observacao,
             situacao=item.situacao,
