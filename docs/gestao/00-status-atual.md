@@ -2,7 +2,7 @@
 
 | Item | Valor |
 | --- | --- |
-| Atualizado em | 08/12/2026 (fechamento da etapa de conformidade) |
+| Atualizado em | 08/12/2026 (fazenda de teste no cadastro) |
 | Como usar | Retrato curto do andamento. É atualizado e versionado ao fim de cada pacote e na revisão semanal. Não substitui as fontes abaixo. |
 | Fontes da verdade | Requisitos: Documento-Requisitos-Moschos-Pecuaria.md · Escopo e fila: escopo.md · Datas e riscos: cronograma.md · Decisões: docs/adr · Modelo: db/ e docs/db/modelo-de-dados.md · Estrutura: docs/arquitetura.md |
 
@@ -39,6 +39,7 @@
 | A3 Dados do animal, pastos e atributos | Concluído | Etapa de conformidade (RF06); edição do animal e em massa, pastos e seleção manual na venda (RN32); migration 0005. Em 08/12 as características livres saíram (migration 0006) e entraram observações do lote (até 1000 caracteres), cadastro animal por animal e data de nascimento aproximada só pelo ano; branch feature/dados-do-animal; falta validar no navegador contra a API real |
 | A9 Filtros de custos | Concluído | Etapa de conformidade (RF17); período, fornecedor, pagamento e destino ligados; branch feature/filtros-de-custos; falta validar no navegador contra a API real |
 | Fechamento | Concluído | Etapa de conformidade (RNF03, RNF10, RNF17); auditoria de acessibilidade no navegador (contraste e áreas de toque corrigidos em `.sidebar__foot`, `.back-link`, `.favorite`, `.balance-tag` e nos textos de cotação); RNF10 verificado; RNF17 sem teste fora do Chromium, com roteiro manual no relatório; relatório de conformidade atualizado (28 de 29 RF cumpridos); branch feature/fechamento-de-conformidade |
+| Fazenda de teste no cadastro | Concluído | Pedido de 08/12, fora da fila; cada conta nova recebe a sua "Fazenda da Baixada (Dados Fictícios para Teste)", montada em segundo plano pelos próprios endpoints (FAZENDA_DE_TESTE_NO_CADASTRO, ligada no render.yaml e no docker-compose); `GET /properties/fazenda-de-teste` diz se ainda está sendo criada e Minhas propriedades mostra o carregamento com legenda; contas já existentes não recebem; sem migration; branch feature/fazenda-de-teste; validado no Docker local, falta validar em produção |
 | 10 Encerramento | Não iniciado | Depois da publicação |
 
 O que os pacotes 3 a 9 e a Ampliação entregam:

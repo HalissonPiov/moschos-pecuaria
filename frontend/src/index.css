@@ -2474,6 +2474,46 @@ button:disabled {
   border-radius: var(--radius-lg);
   height: 110px;
 }
+.test-farm-loading__caption {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 22px;
+}
+.test-farm-loading__caption strong {
+  color: var(--green-dark);
+  font-size: 16px;
+}
+.test-farm-loading__caption span {
+  color: var(--muted);
+  font-size: 14px;
+}
+.property-card--skeleton {
+  min-height: 300px;
+}
+.property-card--skeleton__body {
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+}
+.skeleton-block {
+  animation: skeleton-pulse 1.5s ease-in-out infinite alternate;
+  background: var(--line-soft);
+  border-radius: var(--radius-lg);
+  display: block;
+  height: 14px;
+}
+.skeleton-block--cover {
+  border-radius: 0;
+  height: 150px;
+}
+.skeleton-block--title {
+  height: 22px;
+  width: 70%;
+}
+.skeleton-block--short {
+  width: 45%;
+}
 @keyframes skeleton-pulse {
   to {
     opacity: 0.45;

@@ -15,6 +15,9 @@ services:
         value: database
       - key: FUSO_HORARIO
         value: America/Sao_Paulo
+      # Cada conta nova recebe a sua cópia da fazenda de teste.
+      - key: FAZENDA_DE_TESTE_NO_CADASTRO
+        value: "true"
       - key: SECRET_KEY
         generateValue: true
       # Connection string do Neon (com -pooler e sslmode=require), no formato

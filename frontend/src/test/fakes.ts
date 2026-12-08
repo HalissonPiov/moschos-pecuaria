@@ -117,6 +117,7 @@ export function fakeAuthApi() {
 export function fakePropertiesApi() {
   return {
     listarPropriedades: vi.fn(async () => listableProperties.map(demoParaPropriedade)),
+    fazendaDeTesteEmCriacao: vi.fn(async () => false),
     obterPropriedade: vi.fn(async (id: string) => {
       if (!isPropertyId(id)) throw new ApiError("Propriedade não encontrada.", 404);
       return demoParaPropriedade(properties[id]);

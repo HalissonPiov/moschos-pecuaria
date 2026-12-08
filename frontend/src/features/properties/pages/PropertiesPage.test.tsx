@@ -7,6 +7,7 @@ import {
   cadastrarPropriedade,
   editarPropriedade,
   enviarCapa,
+  fazendaDeTesteEmCriacao,
   listarPropriedades,
   removerCapa,
 } from "@/features/properties/api";
@@ -22,12 +23,27 @@ vi.mock("@/shared/media/comprimirImagem", async (original) => ({
 }));
 
 /** O cartão (article) de uma propriedade, achado pelo nome. */
-async function cartao(nome: string) {
-  const titulo = await screen.findByRole("heading", { level: 2, name: nome });
+async function cartao(nome: string, timeout?: number) {
+  const titulo = await screen.findByRole("heading", { level: 2, name: nome }, { timeout });
   return titulo.closest("article") as HTMLElement;
 }
 
 describe("minhas propriedades", () => {
+  it("conta nova espera a fazenda de teste com o carregamento e a legenda", async () => {
+    vi.mocked(fazendaDeTesteEmCriacao).mockResolvedValueOnce(true);
+    renderRoute("/propriedades");
+
+    expect(
+      await screen.findByText(/estamos criando uma propriedade para você testar a aplicação/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /adicionar propriedade/i })).not.toBeInTheDocument();
+    expect(listarPropriedades).not.toHaveBeenCalled();
+
+    expect(await cartao("Fazenda da Baixada", 5000)).toBeInTheDocument();
+    expect(screen.queryByText(/estamos criando uma propriedade/i)).not.toBeInTheDocument();
+  });
+
   it.each([
     ["Fazenda da Baixada", "Você é proprietário", "Titularidade confirmada", "João Batista e Maria Aparecida Batista"],
     ["Sítio Serra Bonita", "Você é gestor", "Declarada por gestor", "Geraldo Fonseca"],
