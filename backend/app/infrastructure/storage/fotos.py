@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 from app.infrastructure.database.models import Foto
 
 # Tipos aceitos e a extensão gravada. O tipo é conferido pelo conteúdo, não pelo nome.
-EXTENSOES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+EXTENSOES = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "application/pdf": "pdf",
+    "application/xml": "xml",
+}
 
 
 class FotoInvalida(Exception):
@@ -31,6 +37,18 @@ def tipo_da_imagem(conteudo: bytes) -> str | None:
         return "image/png"
     if conteudo[:4] == b"RIFF" and conteudo[8:12] == b"WEBP":
         return "image/webp"
+    return None
+
+
+def tipo_do_documento(conteudo: bytes) -> str | None:
+    """Imagem, PDF ou XML (GTA), reconhecidos pelo começo do arquivo, não pelo nome."""
+    if tipo := tipo_da_imagem(conteudo):
+        return tipo
+    if conteudo.startswith(b"%PDF-"):
+        return "application/pdf"
+    inicio = conteudo.removeprefix(b"\xef\xbb\xbf").lstrip()
+    if inicio.startswith(b"<?xml"):
+        return "application/xml"
     return None
 
 

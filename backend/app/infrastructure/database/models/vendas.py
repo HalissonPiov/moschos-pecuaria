@@ -61,6 +61,10 @@ class Venda(Base):
     # Calculado e gravado pelo serviço de domínio (RN17, ADR 0004).
     custo_alocado: Mapped[Decimal]
     observacao: Mapped[str | None] = mapped_column(String(200))
+    # Guia de Trânsito Animal (GTA), opcional: imagem, PDF ou XML no armazenamento privado.
+    gta_caminho: Mapped[str | None] = mapped_column(String(500))
+    gta_mime: Mapped[str | None] = mapped_column(String(60))
+    gta_nome: Mapped[str | None] = mapped_column(String(200))
     estornada_em: Mapped[datetime | None]
     criado_por: Mapped[int | None] = mapped_column(ForeignKey("usuario.id"))
     criado_em: Mapped[datetime] = criado_em()

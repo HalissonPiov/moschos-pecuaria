@@ -174,7 +174,12 @@ export type RegistroDetalheApi = RegistroApi & {
   aquisicao: string;
   /** RF18: custos que entram no acumulado, por categoria, sem a aquisição. */
   custos_por_categoria: CustoPorCategoriaApi[];
+  /** Guia de Trânsito Animal anexada no cadastro, se houver. */
+  gta?: GtaApi | null;
 };
+
+/** GTA anexada (imagem, PDF ou XML): o arquivo vem pela rota /gta do registro ou da venda. */
+export type GtaApi = { nome: string; tipo: string };
 
 // Movimentações: entradas e baixas (RF07, RN03, RN34) -------------------------------------
 
@@ -514,6 +519,8 @@ export type VendaApi = {
   /** RF22: cabeças no registro logo depois desta venda; null se estornada. */
   saldo_apos: number | null;
   criado_em: string;
+  /** Guia de Trânsito Animal da venda, se anexada. */
+  gta?: GtaApi | null;
 };
 
 /** RF20 e RF21: peso vivo (convertido pelo rendimento) ou arrobas de carcaça, um dos dois. */

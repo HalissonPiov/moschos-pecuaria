@@ -34,6 +34,7 @@ export function paraSaleRecord(venda: VendaApi, saldoAtual?: number): SaleRecord
     costPerArroba: Number(venda.custo_por_arroba),
     breakEven: Number(venda.ponto_de_equilibrio),
     author: venda.autor ?? '—',
+    gta: venda.gta ?? null,
     reversed: venda.estornada_em !== null,
     closesRecord: venda.saldo_apos !== null ? venda.saldo_apos === 0 : saldoAtual === 0,
   }

@@ -7,6 +7,7 @@ import {
   editarAnimaisEmMassa,
   editarAnimal,
   editarRegistro,
+  enviarGtaDoRegistro,
   listarPastos,
   excluirRegistro,
   obterRegistro,
@@ -50,7 +51,7 @@ function registroSalvo(dados: Partial<ReturnType<typeof demoParaRegistro>> = {})
 }
 
 describe("Cadastro no rebanho (RF03, RN01)", () => {
-  it("começa em lote com 10 cabeças, em três passos, e leva o passo para a URL", async () => {
+  it("começa em lote com 10 cabeças, em quatro passos, e leva o passo para a URL", async () => {
     const { user, router } = await abrirNovo();
 
     expect(screen.getByRole("radio", { name: /um lote de animais/i })).toHaveAttribute(
@@ -58,8 +59,8 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
       "true",
     );
     expect(screen.getByLabelText("Quantas cabeças?")).toHaveValue("10");
-    // Documentos e anotações (M4 e M5) ficam fora da v1.0.
-    expect(passos()).toEqual(["Como acompanha", "Dados", "Revisar"]);
+    // Documentação é o passo da GTA, opcional; outros documentos e anotações (M4, M5) ficam fora.
+    expect(passos()).toEqual(["Como acompanha", "Dados", "Documentação", "Revisar"]);
 
     await user.click(screen.getByRole("button", { name: "Continuar" }));
 
@@ -132,6 +133,8 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await user.selectOptions(screen.getByLabelText("Pasto"), "Piquete da Serra");
     await preencher(user, screen.getByLabelText(/^observações/i), "Lote comprado em Ponte Nova.");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    // Documentação (GTA) é opcional: segue direto para a revisão.
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar lote" }));
 
     await waitFor(() => expect(editarAnimaisEmMassa).toHaveBeenCalled());
@@ -182,6 +185,7 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await preencher(user, within(linhas[2]).getByLabelText("Nome"), "Mimosa");
 
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     expect(await screen.findByText(/2 de 3\s+preenchidos/)).toBeInTheDocument();
     const revisao = within(screen.getByText("REVISE ANTES DE SALVAR").closest("section")!);
     expect(revisao.getByText("Animal #01")).toBeInTheDocument();
@@ -235,6 +239,8 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
 
     await preencher(user, screen.getByLabelText("Identificação"), "Boi 049");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    // Documentação (GTA) é opcional: segue direto para a revisão.
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar animal" }));
 
     expect(vi.mocked(cadastrarRegistro).mock.calls[0][1].animal).toMatchObject({
@@ -268,6 +274,7 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await preencher(user, screen.getByLabelText("Custo de aquisição (opcional)"), "41.800,00");
     await preencher(user, screen.getByLabelText("Peso médio inicial (opcional)"), "320");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
 
     expect(await screen.findByText("Vamos criar 12 animais neste lote.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cadastrar lote" }));
@@ -284,6 +291,40 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     });
     expect(await screen.findByText("Lote cadastrado. 12 animais criados.")).toBeInTheDocument();
     expect(pathname()).toBe("/fazenda/baixada/rebanho/novo-registro");
+  });
+
+  it("Documentação: anexa a GTA (opcional) e envia depois de criar o registro", async () => {
+    vi.mocked(obterRegistro).mockResolvedValueOnce(registroSalvo({ identificacao: "Lote Safra 25" }));
+    const { user } = await abrirNovo("?passo=2");
+    await preencher(user, screen.getByLabelText("Identificação"), "Lote Safra 25");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+
+    expect(await screen.findByRole("heading", { name: "Documentação" })).toBeInTheDocument();
+    const gta = new File(["%PDF-1.7"], "GTA 123.pdf", { type: "application/pdf" });
+    await user.upload(screen.getByLabelText("Arquivo da GTA"), gta);
+    expect(screen.getByText("GTA 123.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Revisar" }));
+    const revisao = within((await screen.findByText("REVISE ANTES DE SALVAR")).closest("section")!);
+    expect(revisao.getByText("GTA 123.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cadastrar lote" }));
+
+    await waitFor(() =>
+      expect(enviarGtaDoRegistro).toHaveBeenCalledWith("baixada", expect.any(String), gta),
+    );
+    expect(await screen.findByText(/lote cadastrado/i)).toBeInTheDocument();
+  });
+
+  it("sem GTA, o cadastro segue sem enviar arquivo", async () => {
+    vi.mocked(obterRegistro).mockResolvedValueOnce(registroSalvo());
+    const { user } = await abrirNovo("?passo=2");
+    await preencher(user, screen.getByLabelText("Identificação"), "Lote Safra 26");
+    await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
+    expect(await screen.findByText("Não anexada")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cadastrar lote" }));
+
+    expect(await screen.findByText(/lote cadastrado/i)).toBeInTheDocument();
+    expect(enviarGtaDoRegistro).not.toHaveBeenCalled();
   });
 
   it("um animal envia os dados opcionais dele junto com o cadastro", async () => {
@@ -303,6 +344,7 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     fireEvent.change(screen.getByLabelText("Data de nascimento"), { target: { value: "2024-04-15" } });
     await user.click(screen.getByRole("checkbox", { name: /data aproximada/i }));
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     const revisao = within((await screen.findByText("REVISE ANTES DE SALVAR")).closest("section")!);
     for (const texto of ["Mimoso", "0048", "Macho", "Nelore", "Nascimento na propriedade"]) {
       expect(revisao.getByText(texto)).toBeInTheDocument();
@@ -345,6 +387,8 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await preencher(user, await screen.findByLabelText("Identificação"), "Boi 047");
     await preencher(user, screen.getByLabelText("Brinco"), "0047");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    // Documentação (GTA) é opcional: segue direto para a revisão.
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar animal" }));
 
     expect(await screen.findByLabelText(rotulo)).toHaveAccessibleDescription(mensagem);
@@ -358,6 +402,8 @@ describe("Cadastro no rebanho (RF03, RN01)", () => {
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     await preencher(user, await screen.findByLabelText("Identificação"), "Lote Safra 25");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    // Documentação (GTA) é opcional: segue direto para a revisão.
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Cadastrar lote" }));
 
     expect(await screen.findByText(/não foi possível salvar agora/i)).toBeInTheDocument();
@@ -376,7 +422,7 @@ describe("Edição de registro do rebanho (RF04, RN04)", () => {
     expect(screen.getByLabelText("Identificação")).toHaveValue("Lote Safra 24");
     expect(screen.getByLabelText("Custo de aquisição (opcional)")).toHaveValue("41.800,00");
     expect(screen.getByText(/o modo e a quantidade não mudam na edição/i)).toBeInTheDocument();
-    expect(passos()).toEqual(["Dados", "Revisar"]);
+    expect(passos()).toEqual(["Dados", "Documentação", "Revisar"]);
     expect(screen.queryByLabelText("Quantas cabeças?")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Peso médio inicial (opcional)")).not.toBeInTheDocument();
   });
@@ -391,6 +437,8 @@ describe("Edição de registro do rebanho (RF04, RN04)", () => {
     await user.clear(nome);
     await preencher(user, nome, "Bezerros do Sul");
     await user.click(screen.getByRole("button", { name: "Continuar" }));
+    // Documentação (GTA) é opcional: segue direto para a revisão.
+    await user.click(await screen.findByRole("button", { name: "Revisar" }));
     await user.click(await screen.findByRole("button", { name: "Salvar alterações" }));
 
     expect(editarRegistro).toHaveBeenCalledWith("baixada", "lote-bezerros-sul", {

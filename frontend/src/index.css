@@ -10692,3 +10692,41 @@ button:disabled {
   padding: 3px 10px;
   text-transform: uppercase;
 }
+
+/* Guia de Trânsito Animal (GTA): campo opcional do cadastro e da venda. */
+.gta-field {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.gta-field .attachment-list {
+  margin: 0;
+}
+.attachment-list .gta-field__download {
+  color: var(--green-dark);
+}
+.gta-link {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: var(--green-dark);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: 700;
+  gap: 6px;
+  padding: 0;
+  text-decoration: underline;
+}
+.gta-link svg {
+  height: 16px;
+  width: 16px;
+}
+.gta-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gta-section > .field-help {
+  margin: 0 0 6px;
+}
