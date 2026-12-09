@@ -43,7 +43,7 @@ from app.infrastructure.database.session import SessionLocal
 
 log = logging.getLogger("moschos.fazenda_de_teste")
 
-VERSAO_DO_MODELO = 1
+VERSAO_DO_MODELO = 2
 NOME_DO_MODELO = f"Fazenda da Baixada (modelo v{VERSAO_DO_MODELO})"
 # Domínio .invalid: nenhum e-mail chega lá, nem o de recuperação de senha.
 EMAIL_DO_MODELO = "modelo-da-fazenda-de-teste@moschos.invalid"

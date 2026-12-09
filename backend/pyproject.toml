@@ -41,3 +41,7 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["app*"]
+
+[tool.setuptools.package-data]
+# Capa da fazenda de teste.
+"app.application.demo" = ["*.jpg"]

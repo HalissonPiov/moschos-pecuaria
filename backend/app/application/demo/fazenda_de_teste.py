@@ -1,4 +1,4 @@
-"""Fazenda de teste: "Fazenda da Baixada (Dados Fictícios para Teste)".
+"""Fazenda de teste: "Fazenda da Baixada", com dados fictícios.
 
 Monta a fazenda chamando os endpoints da própria API em processo, então valem as mesmas regras
 de negócio do uso normal. As datas são relativas ao dia da montagem: a fazenda tem cerca de um
@@ -14,6 +14,7 @@ import zlib
 from contextvars import ContextVar
 from datetime import date, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -21,7 +22,9 @@ from fastapi.testclient import TestClient
 from app.core.datas import hoje
 from app.core.security import criar_token
 
-NOME_DA_FAZENDA = "Fazenda da Baixada (Dados Fictícios para Teste)"
+NOME_DA_FAZENDA = "Fazenda da Baixada"
+# Foto aérea da fazenda, usada como capa.
+CAPA = Path(__file__).with_name("capa-fazenda-da-baixada.jpg")
 _hoje: ContextVar[date] = ContextVar("hoje_da_fazenda_de_teste")
 
 
@@ -105,7 +108,7 @@ def criar_fazenda(api: Api) -> dict[str, Any]:
         "/properties",
         {
             "nome": NOME_DA_FAZENDA,
-            "municipio": "Montes Claros",
+            "municipio": "Piedade de Ponte Nova",
             "uf": "MG",
             "area_hectares": "480",
             "titular_nome": "Titular Fictício da Silva",
@@ -124,8 +127,7 @@ def criar_fazenda(api: Api) -> dict[str, Any]:
             "dias_alerta_vencimento": 7,
         },
     )
-    capa = png(960, 540, (168, 205, 140), (62, 104, 58), listras=False)
-    api.put("/cover", files={"foto": ("capa.png", capa, "image/png")})
+    api.put("/cover", files={"foto": (CAPA.name, CAPA.read_bytes(), "image/jpeg")})
     return {"id": fazenda_id}
 
 
