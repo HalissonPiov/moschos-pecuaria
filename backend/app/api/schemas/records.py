@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.api.schemas.gta import GtaOut
 from app.application.herd.casos_de_uso import RegistroComAnimais
 from app.domain.costs.regras import custo_do_saldo, custo_por_cabeca
 from app.domain.herd.enums import ModoRegistro, OrigemRegistro, Sexo, SituacaoProducao
@@ -253,6 +254,7 @@ class RegistroDetalheOut(RegistroOut):
     animais: list[AnimalOut]
     aquisicao: Decimal = Field(description="Custo de aquisição da formação e das entradas.")
     custos_por_categoria: list[CustoPorCategoriaOut] = Field(description="RF18, sem a aquisição.")
+    gta: GtaOut | None = Field(default=None, description="GTA do cadastro, se anexada.")
 
     @classmethod
     def com_animais(
@@ -267,4 +269,5 @@ class RegistroDetalheOut(RegistroOut):
                 CustoPorCategoriaOut(categoria=linha.categoria, valor=linha.valor)
                 for linha in dados.custos_por_categoria
             ],
+            gta=GtaOut.ou_nada(resumo.registro),
         )

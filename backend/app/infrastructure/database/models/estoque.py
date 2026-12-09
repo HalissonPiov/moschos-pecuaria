@@ -55,6 +55,10 @@ class RegistroEstoque(Base):
         server_default=SituacaoProducao.EM_PRODUCAO.value,
     )
     observacao: Mapped[str | None] = mapped_column(String(1000))
+    # Guia de Trânsito Animal (GTA), opcional: imagem, PDF ou XML no armazenamento privado.
+    gta_caminho: Mapped[str | None] = mapped_column(String(500))
+    gta_mime: Mapped[str | None] = mapped_column(String(60))
+    gta_nome: Mapped[str | None] = mapped_column(String(200))
     ativo: Mapped[bool] = mapped_column(server_default=text("true"))
     criado_em: Mapped[datetime] = criado_em()
     atualizado_em: Mapped[datetime] = atualizado_em()

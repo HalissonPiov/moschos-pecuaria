@@ -234,6 +234,8 @@ def copiar_modelo(modelo_id: int, usuario_id: int) -> int:
                     else:
                         valor = mover(valor)
                     nova[coluna.name] = valor
+                if "gta_caminho" in nova:
+                    nova.update(gta_caminho=None, gta_mime=None, gta_nome=None)
                 if tabela.name == NotaFiscal.__tablename__:
                     nova["imagem_caminho"] = armazenamento.save(
                         nova_id,

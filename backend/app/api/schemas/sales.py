@@ -4,6 +4,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from app.api.schemas.gta import GtaOut
 from app.application.sales.simulacao import NovaSimulacao, Simulacao
 from app.domain.sales.regras import resultado_da_venda
 from app.infrastructure.database.models import Comprador
@@ -77,6 +78,7 @@ class VendaOut(BaseModel):
         default=None, description="Cabeças no registro logo depois desta venda; nulo se estornada."
     )
     criado_em: datetime
+    gta: GtaOut | None = None
 
     @classmethod
     def de(cls, item: VendaDetalhada) -> "VendaOut":
@@ -115,6 +117,7 @@ class VendaOut(BaseModel):
             estornada_em=v.estornada_em,
             saldo_apos=item.saldo_apos,
             criado_em=v.criado_em,
+            gta=GtaOut.ou_nada(v),
         )
 
 
