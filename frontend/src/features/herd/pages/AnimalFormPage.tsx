@@ -4,8 +4,9 @@
  * Rotas: /fazenda/:propriedadeId/rebanho/novo  e  /fazenda/:propriedadeId/rebanho/:registroId/editar
  * Parâmetros de URL:
  *   ?passo=1..4     passo do cadastro (na edição começa no 2; modo e quantidade não mudam).
- *                   O passo 3 (documentos e anotações, M4 e M5) continua oculto, e sem ele a
- *                   revisão vira o passo 3.
+ *                   O passo 3 é a Documentação: a Guia de Trânsito Animal (GTA), opcional, em
+ *                   imagem, PDF ou XML. Os outros documentos e as anotações (M4 e M5) continuam
+ *                   ocultos atrás dos recursos.
  *   ?modo=animal    começa o cadastro em "Um animal"
  */
 import { useEffect, useRef, useState } from 'react'
@@ -31,13 +32,17 @@ import { SoldLockBanner } from '@/shared/ui/BusinessRules'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
 import {
   alterarAtivo,
+  baixarGtaDoRegistro,
   cadastrarRegistro,
   editarAnimaisEmMassa,
   editarAnimal,
   editarRegistro,
+  enviarGtaDoRegistro,
   excluirRegistro,
+  removerGtaDoRegistro,
   type RegistroDetalhe,
 } from '@/features/herd/api'
+import { GtaField, salvarArquivo } from '@/shared/ui/GtaField'
 import BirthDateField from '@/features/herd/components/BirthDateField'
 import {
   type AnimalFields,
@@ -183,7 +188,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
   const steps = [
     ...(editing ? [] : [{ number: 1, label: 'Como acompanha' }]),
     { number: 2, label: 'Dados' },
-    ...(detailsOn ? [{ number: 3, label: 'Detalhes' }] : []),
+    { number: 3, label: 'Documentação' },
     { number: 4, label: 'Revisar' },
   ]
   const requested = Number(params.get('passo')) || steps[0].number
@@ -198,7 +203,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
     updated.set('passo', String(next))
     setParams(updated)
   }
-  const afterData = detailsOn ? 3 : 4
+  const afterData = 3
 
   const [mode, setMode] = useState<'individual' | 'lot'>(
     record ? (record.modo_registro === 'individual' ? 'individual' : 'lot') : params.get('modo') === 'animal' ? 'individual' : 'lot',
@@ -219,6 +224,9 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
   const nextUid = useRef(1)
   const [bulk, setBulk] = useState({ pasto: '', raca: '', sexo: '' as '' | Sexo })
   const [files, setFiles] = useState<Attachment[]>([])
+  const [gtaFile, setGtaFile] = useState<File | null>(null)
+  const [gtaError, setGtaError] = useState<string | null>(null)
+  const [removeGta, setRemoveGta] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
   const [serverErrors, setServerErrors] = useState<Partial<Record<ServerField, string>>>({})
@@ -369,6 +377,9 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
         ...(pasturesOn && pastoId(bulk.pasto) !== undefined ? { pasto_id: pastoId(bulk.pasto) } : {}),
       }
       try {
+        // GTA opcional: vai depois do registro, que precisa existir para recebê-la.
+        if (gtaFile) await enviarGtaDoRegistro(propertyId, saved.id, gtaFile)
+        else if (removeGta && record?.gta) await removerGtaDoRegistro(propertyId, saved.id)
         if (todos && Object.keys(campos).length > 0) {
           await editarAnimaisEmMassa(propertyId, saved.id, {
             animais: saved.animais.map((item) => item.id),
@@ -808,7 +819,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                 </motion.section>
               )}
 
-              {step === 3 && detailsOn && (
+              {step === 3 && (
                 <motion.section
                   className="record-form"
                   key="details"
@@ -819,9 +830,33 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                     <div className="form-section__heading">
                       <span>03</span>
                       <div>
-                        <h2>Documentos e anotações</h2>
-                        <p>Informações opcionais do {noun}.</p>
+                        <h2>Documentação</h2>
+                        <p>Tudo aqui é opcional. Você pode pular e anexar depois.</p>
                       </div>
+                    </div>
+                    <div className="gta-section">
+                      <strong>Guia de Trânsito Animal (GTA)</strong>
+                      <p className="field-help">
+                        Anexe a GTA que acompanhou {mode === 'lot' ? 'os animais' : 'o animal'}: foto, PDF ou o XML
+                        emitido.
+                      </p>
+                      <GtaField
+                        arquivo={gtaFile}
+                        onArquivo={setGtaFile}
+                        anexada={record?.gta && !removeGta ? record.gta : null}
+                        onRemoverAnexada={() => setRemoveGta(true)}
+                        onBaixarAnexada={
+                          record?.gta
+                            ? () => {
+                                void salvarArquivo(baixarGtaDoRegistro(propertyId, record.id), record.gta!.nome).catch(
+                                  () => setToast('Não foi possível baixar a GTA agora.'),
+                                )
+                              }
+                            : undefined
+                        }
+                        erro={gtaError}
+                        onErro={setGtaError}
+                      />
                     </div>
                     {documentsOn && (
                     <>
@@ -916,6 +951,10 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                           ? ([['Peso médio inicial', weight.trim() ? `${weight.trim()} kg` : NAO_INFORMADO]] as ReviewItem[])
                           : []),
                         ...(mode === 'lot' ? ([['Observação do lote', observation.trim() || NAO_INFORMADO]] as ReviewItem[]) : []),
+                        [
+                          'GTA',
+                          gtaFile?.name ?? (record?.gta && !removeGta ? record.gta.nome : 'Não anexada'),
+                        ],
                       ]}
                     />
                     {!editing && mode === 'individual' && (
@@ -965,7 +1004,7 @@ function RecordForm({ record }: { record?: RegistroDetalhe }) {
                     )}
                   </section>
                   <div className="form-footer">
-                    <Button variant="ghost" onClick={() => setStep(detailsOn ? 3 : 2)}>
+                    <Button variant="ghost" onClick={() => setStep(3)}>
                       Voltar
                     </Button>
                     <Button onClick={finish} disabled={saving}>

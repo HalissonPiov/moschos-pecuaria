@@ -1,8 +1,9 @@
-import { apiClient } from "@/shared/api/client";
+import { apiClient, baixarArquivo } from "@/shared/api/client";
 import type {
   AnimaisEmMassaApi,
   DadosDoAnimalEditadoApi,
   DadosDoRegistroApi,
+  GtaApi,
   MovimentacaoApi,
   NovaBaixaApi,
   NovaPesagemApi,
@@ -249,4 +250,28 @@ export async function alterarPastoAtivo(
 
 export async function excluirPasto(propriedadeId: string, pastoId: number): Promise<void> {
   await apiClient<void>(caminhoPastos(propriedadeId, pastoId), { method: "DELETE" });
+}
+
+// Guia de Trânsito Animal (GTA) do registro: imagem, PDF ou XML, opcional -----------------
+
+export function enviarGtaDoRegistro(
+  propriedadeId: string,
+  registroId: string,
+  arquivo: File,
+): Promise<GtaApi> {
+  const formulario = new FormData();
+  formulario.append("gta", arquivo, arquivo.name);
+  return apiClient<GtaApi>(`${caminho(propriedadeId, registroId)}/gta`, {
+    method: "PUT",
+    body: formulario,
+  });
+}
+
+export async function removerGtaDoRegistro(propriedadeId: string, registroId: string): Promise<void> {
+  await apiClient<void>(`${caminho(propriedadeId, registroId)}/gta`, { method: "DELETE" });
+}
+
+/** A GTA vem pela API autenticada (RNF06): um link comum não envia o token. */
+export function baixarGtaDoRegistro(propriedadeId: string, registroId: string): Promise<Blob> {
+  return baixarArquivo(`${caminho(propriedadeId, registroId)}/gta`);
 }

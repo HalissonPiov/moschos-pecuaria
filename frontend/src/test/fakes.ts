@@ -292,6 +292,12 @@ export function movimentacoesDemo(record: LivestockRecord): MovimentacaoApi[] {
 
 export function fakeHerdApi() {
   return {
+    enviarGtaDoRegistro: vi.fn(async (_p: string, _r: string, arquivo: File) => ({
+      nome: arquivo.name,
+      tipo: arquivo.type || "application/pdf",
+    })),
+    removerGtaDoRegistro: vi.fn(async () => {}),
+    baixarGtaDoRegistro: vi.fn(async () => new Blob(["%PDF-1.7"], { type: "application/pdf" })),
     listarRegistros: vi.fn(async (propriedadeId: string): Promise<Registro[]> =>
       recordsForProperty(propriedadeId, { includeInactive: true }).map(demoParaRegistro),
     ),
@@ -876,6 +882,12 @@ export function simulacaoDemo(registroId: string, dados: NovaSimulacaoApi): Simu
 
 export function fakeSalesApi() {
   return {
+    enviarGtaDaVenda: vi.fn(async (_p: string, _v: string, arquivo: File) => ({
+      nome: arquivo.name,
+      tipo: arquivo.type || "application/pdf",
+    })),
+    removerGtaDaVenda: vi.fn(async () => {}),
+    baixarGtaDaVenda: vi.fn(async () => new Blob(["%PDF-1.7"], { type: "application/pdf" })),
     listarVendas: vi.fn(async (propriedadeId: string, registroId?: string) => {
       const slugs = new Set(recordsForProperty(propriedadeId, { includeInactive: true }).map((r) => r.slug));
       return sales

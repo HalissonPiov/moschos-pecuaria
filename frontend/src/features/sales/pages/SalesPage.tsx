@@ -46,11 +46,14 @@ import ReportsSection from '@/features/reports/components/ReportsSection'
 import { listarRegistros, obterRegistro, type Registro, type RegistroDetalhe } from '@/features/herd/api'
 import { hojeIso, isoParaBr, paraLivestockRecord } from '@/features/herd/model'
 import {
+  baixarGtaDaVenda,
   editarVenda,
+  enviarGtaDaVenda,
   estornarVenda,
   listarCompradores,
   listarVendas,
   registrarVenda,
+  removerGtaDaVenda,
   simularVenda,
 } from '@/features/sales/api'
 import { SavedQuotePicker } from '@/features/sales/components/SavedQuotePicker'
@@ -63,6 +66,7 @@ import {
 } from '@/features/market/model'
 import { ordensDosAnimais, paraSaleRecord } from '@/features/sales/model'
 import { Button, Field, Modal, StateView, Toast } from '@/shared/ui/UI'
+import { GtaField, IconeDaGta, salvarArquivo } from '@/shared/ui/GtaField'
 import {
   DEFAULT_YIELD,
   TODAY,
@@ -686,6 +690,24 @@ function RegisteredSales({
               <h3>Animais vendidos</h3>
               <p>{ordensDosAnimais(animalsOf(detail)) || '—'}</p>
             </section>
+            <section className="sold-animals">
+              <h3>Documentação</h3>
+              {detail.gta ? (
+                <button
+                  type="button"
+                  className="gta-link"
+                  onClick={() => {
+                    void salvarArquivo(baixarGtaDaVenda(propertyId, detail.id), detail.gta!.nome).catch(() =>
+                      onToast({ message: 'Não foi possível baixar a GTA agora.', tone: 'error' }),
+                    )
+                  }}
+                >
+                  <IconeDaGta nome={detail.gta.nome} /> Baixar GTA ({detail.gta.nome})
+                </button>
+              ) : (
+                <p>Nenhuma GTA anexada.</p>
+              )}
+            </section>
             <p className="authorship">
               Registrada por {detail.author} em {detail.date}.
             </p>
@@ -981,6 +1003,9 @@ function RegisterSale({
     editing?.expenseLines.map((line) => ({ ...line })) ?? [{ name: 'Frete', value: 0 }],
   )
   const [note, setNote] = useState(editingNote)
+  const [gtaFile, setGtaFile] = useState<File | null>(null)
+  const [gtaError, setGtaError] = useState<string | null>(null)
+  const [removeGta, setRemoveGta] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -1167,8 +1192,16 @@ function RegisterSale({
       const venda = editing
         ? await editarVenda(propertyId, editing.id, dados)
         : await registrarVenda(propertyId, record!.slug, dados)
+      // GTA opcional: vai depois da venda, que precisa existir para recebê-la.
+      let avisoDaGta = ''
+      try {
+        if (gtaFile) await enviarGtaDaVenda(propertyId, String(venda.id), gtaFile)
+        else if (removeGta && editing?.gta) await removerGtaDaVenda(propertyId, String(venda.id))
+      } catch {
+        avisoDaGta = ' A GTA não foi gravada: anexe de novo editando a venda.'
+      }
       onSaved(
-        `${correcting ? 'Correção salva com a justificativa' : editing ? 'Venda atualizada' : 'Venda registrada'}: ${venda.quantidade} ${venda.quantidade === 1 ? 'animal' : 'animais'} do ${venda.registro}, ${decimal(Number(venda.arrobas))} @ por ${money(Number(venda.receita))}.`,
+        `${correcting ? 'Correção salva com a justificativa' : editing ? 'Venda atualizada' : 'Venda registrada'}: ${venda.quantidade} ${venda.quantidade === 1 ? 'animal' : 'animais'} do ${venda.registro}, ${decimal(Number(venda.arrobas))} @ por ${money(Number(venda.receita))}.${avisoDaGta}`,
       )
     } catch (erro) {
       setSaving(false)
@@ -1467,6 +1500,32 @@ function RegisterSale({
                 value={note}
                 onChange={(e) => touch(setNote)(e.target.value)}
                 placeholder="Condições combinadas, prazo ou detalhes"
+              />
+            </section>
+            <section className="sim-section">
+              <div className="sim-section__heading">
+                <span>03</span>
+                <div>
+                  <h2>Documentação</h2>
+                  <p>Opcional: a Guia de Trânsito Animal (GTA) da venda, em imagem, PDF ou XML.</p>
+                </div>
+              </div>
+              <GtaField
+                arquivo={gtaFile}
+                onArquivo={touch(setGtaFile)}
+                anexada={editing?.gta && !removeGta ? editing.gta : null}
+                onRemoverAnexada={() => touch(setRemoveGta)(true)}
+                onBaixarAnexada={
+                  editing?.gta
+                    ? () => {
+                        void salvarArquivo(baixarGtaDaVenda(propertyId, editing.id), editing.gta!.nome).catch(
+                          () => setSaveError('Não foi possível baixar a GTA agora.'),
+                        )
+                      }
+                    : undefined
+                }
+                erro={gtaError}
+                onErro={setGtaError}
               />
             </section>
           </div>

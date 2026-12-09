@@ -1,7 +1,8 @@
-import { apiClient } from "@/shared/api/client";
+import { apiClient, baixarArquivo } from "@/shared/api/client";
 import type {
   CorrecaoApi,
   CompradorApi,
+  GtaApi,
   NovaSimulacaoApi,
   NovaVendaApi,
   SimulacaoApi,
@@ -73,4 +74,23 @@ export function listarVendas(propriedadeId: string, registroId?: string): Promis
 
 export function listarCompradores(propriedadeId: string): Promise<CompradorApi[]> {
   return apiClient<CompradorApi[]>(`${base(propriedadeId)}/buyers`);
+}
+
+// Guia de Trânsito Animal (GTA) da venda: imagem, PDF ou XML, opcional --------------------
+
+const gtaDaVenda = (propriedadeId: string, vendaId: string) =>
+  `${base(propriedadeId)}/sales/${encodeURIComponent(vendaId)}/gta`;
+
+export function enviarGtaDaVenda(propriedadeId: string, vendaId: string, arquivo: File): Promise<GtaApi> {
+  const formulario = new FormData();
+  formulario.append("gta", arquivo, arquivo.name);
+  return apiClient<GtaApi>(gtaDaVenda(propriedadeId, vendaId), { method: "PUT", body: formulario });
+}
+
+export async function removerGtaDaVenda(propriedadeId: string, vendaId: string): Promise<void> {
+  await apiClient<void>(gtaDaVenda(propriedadeId, vendaId), { method: "DELETE" });
+}
+
+export function baixarGtaDaVenda(propriedadeId: string, vendaId: string): Promise<Blob> {
+  return baixarArquivo(gtaDaVenda(propriedadeId, vendaId));
 }

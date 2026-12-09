@@ -30,6 +30,7 @@ import {
 import GrassIcon from '@/features/herd/components/GrassIcon'
 import { motion } from 'motion/react'
 import AppShell from '@/shared/layout/AppShell'
+import { IconeDaGta, salvarArquivo } from '@/shared/ui/GtaField'
 import { Button, Modal, StateView, Toast } from '@/shared/ui/UI'
 import {
   DEFAULT_YIELD,
@@ -55,7 +56,7 @@ import LotAnimals from '@/features/herd/components/LotAnimals'
 import LotMovements from '@/features/herd/components/LotMovements'
 import { useHistorico, type HistoryEvent } from '@/features/herd/components/LotHistory'
 import LotCorrections from '@/features/herd/components/LotCorrections'
-import { alterarAtivo, alterarSituacao, type RegistroDetalhe } from '@/features/herd/api'
+import { alterarAtivo, alterarSituacao, baixarGtaDoRegistro, type RegistroDetalhe } from '@/features/herd/api'
 import { usePastos, useRegistro } from '@/features/herd/hooks'
 import { listarCustos } from '@/features/costs/api'
 import { listarVendas } from '@/features/sales/api'
@@ -555,6 +556,7 @@ function Overview({
   referencia: Referencia | undefined
   eventos: HistoryEvent[]
 }) {
+  const { id: propertyId } = useActiveProperty()
   const individual = record.kind === 'Individual'
   const animal: AnimalApi | undefined = individual ? registro.animais[0] : undefined
   const maxValue = Math.max(...record.costsByCategory.map((line) => line.value), 1)
@@ -640,6 +642,26 @@ function Overview({
         <div className="lot-note">
           <strong>Observações</strong>
           <p>{record.notes || animal?.observacao || 'Nenhuma observação.'}</p>
+        </div>
+        <div className="lot-note">
+          <strong>Documentação</strong>
+          {registro.gta ? (
+            <p>
+              <button
+                type="button"
+                className="gta-link"
+                onClick={() => {
+                  void salvarArquivo(baixarGtaDoRegistro(propertyId, registro.id), registro.gta!.nome).catch(
+                    () => window.alert('Não foi possível baixar a GTA agora.'),
+                  )
+                }}
+              >
+                <IconeDaGta nome={registro.gta.nome} /> Baixar GTA ({registro.gta.nome})
+              </button>
+            </p>
+          ) : (
+            <p>Nenhuma GTA anexada. Para anexar, edite o {individual ? 'animal' : 'lote'}.</p>
+          )}
         </div>
         {recursoLigado('documentosDoLote') && (
           <div className="record-documents">

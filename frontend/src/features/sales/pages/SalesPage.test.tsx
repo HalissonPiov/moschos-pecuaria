@@ -1,7 +1,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/shared/api/client";
-import { editarVenda, estornarVenda, listarVendas, registrarVenda, simularVenda } from "@/features/sales/api";
+import {
+  editarVenda,
+  enviarGtaDaVenda,
+  estornarVenda,
+  listarVendas,
+  registrarVenda,
+  simularVenda,
+} from "@/features/sales/api";
 import { listarCotacoes } from "@/features/market/api";
 import { baixarRelatorio, obterRelatorio } from "@/features/reports/api";
 import { hojeIso } from "@/features/herd/model";
@@ -295,6 +302,21 @@ describe("Vendas · registrar venda (RF20, RF21, RN32)", () => {
       "lote-bezerros-sul",
       expect.objectContaining({ peso_vivo_kg: null, arrobas_carcaca: "52.40", rendimento_pct: null }),
     );
+  });
+
+  it("Documentação: a GTA da venda é opcional e vai depois de salvar a venda", async () => {
+    const { painel, user } = await abrirRegistro("&lote=lote-bezerros-sul&qtd=5&passo=2");
+
+    expect(painel.getByRole("heading", { name: "Documentação" })).toBeInTheDocument();
+    const gta = new File(["<?xml version='1.0'?><gta/>"], "gta-venda.xml", { type: "text/xml" });
+    await user.upload(painel.getByLabelText("Arquivo da GTA"), gta);
+    expect(painel.getByText("gta-venda.xml")).toBeInTheDocument();
+    await preencher(user, painel.getByLabelText("Peso vivo total"), "2250");
+    await preencher(user, painel.getByLabelText("Preço por arroba"), "320");
+    await user.click(painel.getByRole("button", { name: "Salvar venda" }));
+
+    await waitFor(() => expect(enviarGtaDaVenda).toHaveBeenCalledWith("baixada", expect.any(String), gta));
+    expect(await screen.findByText(/venda registrada: 5 animais/i)).toBeInTheDocument();
   });
 
   it("vender todo o saldo pede confirmação, porque encerra o lote", async () => {

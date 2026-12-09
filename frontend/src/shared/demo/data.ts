@@ -309,6 +309,8 @@ export type SaleRecord = {
   reversed: boolean
   /** true quando a venda zerou o saldo. */
   closesRecord: boolean
+  /** Guia de Trânsito Animal anexada à venda, se houver. */
+  gta?: { nome: string; tipo: string } | null
 }
 
 export type LivestockRecord = {
